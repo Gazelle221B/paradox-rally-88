@@ -316,6 +316,7 @@ def simulate(plan="CCCC", bars0=0.0, era=ERA80, line_loss=0.0, release=(), after
                 c["s"] = x
         # ---- 6. 消える地点(ミスあり。届いたことがある過去車だけ)
         if any_miss:
+            linked_before = len(train)
             for c in cars:
                 if c["miss"] is not None and c["arrived"] and c["s"] >= c["miss"] and c["st"] != 'gone' and c["st"] != 'behind':
                     if c["st"] == 'link':
@@ -326,6 +327,11 @@ def simulate(plan="CCCC", bars0=0.0, era=ERA80, line_loss=0.0, release=(), after
                     ev(sn, f"{c['k'] + 1}台目がミス地点で消える(位置 {c['s']:.1f} m。残り {c['energy']:.2f} 本を失う)")
                     c["st"] = 'gone'; c["energy"] = 0.0
                     dirty = True
+            if len(train) != linked_before:             # 列の順番が詰まる。この先の判定は、この回から新しい位置を使う
+                x = sn
+                for c in train:
+                    x += G_
+                    c["s"] = x
         linked_now = 0
         if not quiet:
             # ---- 7. 接触(狙いに当たればスマッシュ)

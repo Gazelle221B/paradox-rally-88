@@ -361,7 +361,7 @@ if __name__ == "__main__":
         vin = ps[0]["v"] / MPH
         vmin = min(min(q["v"] for q in ps) / MPH, vout); vmax = max(max(q["v"] for q in ps) / MPH, vout)
         rows.append(dict(id=c["id"], name=c["name"], kind=c["kind"], L=c["L"], R=c["R"], ang=c["ang"], dz=c["dz"],
-                         grade=100 * c["dz"] / c["L"], w=c["w"], vin=vin, vmin=vmin, vmax=vmax, vout=vout,
+                         grade=100 * c["dz"] / c["L"], w=c["w"], bank=c["bank"], vin=vin, vmin=vmin, vmax=vmax, vout=vout,
                          dt=t1 - ps[0]["t"], t1=t1, s0=ps[0]["s"] - c["L"] / len(ps) / 2))
         r = rows[-1]
         print(f"{r['id']:<3} {r['name']:<10} {r['kind']} {r['L']:6.1f} {r['R']:5.0f} {r['ang']:4.0f} {r['dz']:+6.1f} {r['grade']:+6.1f} {r['w']:4.0f}"
