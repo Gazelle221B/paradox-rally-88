@@ -594,7 +594,7 @@ flowchart LR
 | 対向車と街の車 | HQ Car Collection、50s 60s and 70s Variant Car Pack |
 | エンジン音と砂利の音 | Rally Engine Sounds、Wheel Debris Sounds |
 
-**【決定】 主役の車は、次の3台を使います。** 発行元はどれも TheKnightsKing、規約は Unity Asset Store の標準 EULA です(2026-12-23 に商品ページで確認)。同日、AssetBank の手順で3台ともダウンロードしました。
+**【決定】 主役の車は、次の3台を使います。** 発行元はどれも TheKnightsKing、規約は Unity Asset Store の標準 EULA です(2026-12-23 に商品ページで確認)。同日、AssetBank に3台とも読み込み、glb への書き出しと描画まで確認しました。結果は[素材一覧](asset-list.md)にあります。
 
 | 商品 | 見た目 | 価格 | 三角形の数(近い順に4段階) | 動かせる部分 | もとになったと見られる実在の車 |
 |---|---|---:|---|---|---|
