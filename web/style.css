@@ -1,0 +1,88 @@
+:root {
+  --graphite: #17191a;
+  --warm-white: #f3ebdd;
+  --orange-red: #ff5226;
+  color-scheme: dark;
+  background: var(--graphite);
+  color: var(--warm-white);
+  font: 1rem/1.7 "BIZ UDPGothic", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+#game {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  align-content: safe center;
+  justify-items: start;
+  gap: 1.5rem;
+  padding: 2rem clamp(2rem, 8vw, 8rem);
+  overflow: auto;
+  background: var(--graphite);
+}
+
+#loading[hidden] {
+  display: none;
+}
+
+/* 車のドアに貼る番号の札。 */
+h1 {
+  display: grid;
+  margin: 0;
+  background: var(--warm-white);
+  color: var(--graphite);
+  font-family: Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif;
+  font-size: clamp(.6rem, 2.4vh, 1rem);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.name {
+  padding: .4em .55em .35em;
+  background: var(--orange-red);
+  font-size: 2em;
+}
+
+.number {
+  padding: .1em .12em 0;
+  font-size: 13em;
+  text-align: center;
+}
+
+#progress {
+  max-width: 36em;
+  margin: 0;
+}
+
+#retry {
+  padding: .6em 1.6em;
+  border: 0;
+  background: var(--orange-red);
+  color: var(--graphite);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#retry[hidden] {
+  display: none;
+}
+
+#retry:hover {
+  background: var(--warm-white);
+}
+
+#retry:focus-visible {
+  outline: 3px solid var(--warm-white);
+  outline-offset: 3px;
+}

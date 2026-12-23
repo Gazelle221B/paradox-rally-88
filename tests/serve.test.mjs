@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { get } from 'node:http';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { servePages } from '../tools/serve-pages.mjs';
+import { serve } from '../tools/serve.mjs';
+
+const folder = fileURLToPath(new URL('../web/', import.meta.url));
+
+async function start(t, launch) {
+  const app = await launch({ folder });
+  t.after(() => app.close());
+  // fetch は Host を変えられず、パスの .. も先に直すので、node:http で送る。
+  const ask = (path, headers) => new Promise((resolve, reject) => {
+    get({ host: '127.0.0.1', port: new URL(app.url).port, path, headers }, response => {
+      response.resume();
+      resolve({ status: response.statusCode, headers: response.headers });
+    }).on('error', reject);
+  });
+  return { url: app.url, ask };
+}
+
+test('手元のサーバーは、Service Worker と同じ見出しを付ける', async t => {
+  const { ask } = await start(t, serve);
+  const { status, headers } = await ask('/?instrument=on');
+  assert.equal(status, 200);
+  assert.equal(headers['content-type'], 'text/html; charset=utf-8');
+  assert.equal(headers['cross-origin-opener-policy'], 'same-origin');
+  assert.equal(headers['cross-origin-embedder-policy'], 'require-corp');
+  assert.equal(headers['cross-origin-resource-policy'], 'same-origin');
+  const script = await readFile(new URL('../web/pr88-sw.js', import.meta.url), 'utf8');
+  const policy = script.split("'Content-Security-Policy': ")[1].split('\n};')[0];
+  assert.equal(headers['content-security-policy'], [...policy.matchAll(/"([^"]*)"/g)].map(match => match[1]).join(''));
+});
+
+test('配布版のサーバーは、サブパスだけに答え、分離の見出しも CSP も付けない', async t => {
+  const { ask, url } = await start(t, servePages);
+  assert.equal(new URL(url).pathname, '/paradox-rally-88/');
+  const { status, headers } = await ask('/paradox-rally-88/');
+  assert.equal(status, 200);
+  assert.deepEqual(Object.keys(headers).filter(name => /^cross-origin|^content-security/.test(name)), []);
+  assert.equal((await ask('/')).status, 404);
+  assert.equal((await ask('/index.html')).status, 404);
+});
+
+test('ほかの名前で来た要求と、フォルダの外は断る', async t => {
+  const { ask } = await start(t, serve);
+  assert.equal((await ask('/', { Host: 'example.invalid' })).status, 403);
+  for (const path of ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json', '/..%5cpackage.json', '/pkg']) {
+    assert.equal((await ask(path)).status, 404, path);
+  }
+});

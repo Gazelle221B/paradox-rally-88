@@ -1,0 +1,134 @@
+//! Windows 版の窓。
+use crate::{Options, capture::block};
+use pr88::{
+    gpu::{self, Context},
+    play::Play,
+    scene::Models,
+    screen::{Screen, Shown},
+};
+use std::{
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
+use winit::{
+    application::ApplicationHandler,
+    dpi::PhysicalSize,
+    event::WindowEvent,
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    window::{Window, WindowId},
+};
+
+struct Running {
+    window: Arc<Window>,
+    instance: wgpu::Instance,
+    screen: Screen,
+    play: Play,
+    last: Instant,
+    tried: u32,
+}
+impl Running {
+    fn new(el: &ActiveEventLoop, options: &Options) -> Result<Self, String> {
+        let unattended = options.frames.is_some();
+        let attributes = Window::default_attributes()
+            .with_title("PARADOX RALLY 88")
+            .with_visible(false)
+            .with_active(!unattended)
+            .with_inner_size(PhysicalSize::new(options.width, options.height));
+        let window = Arc::new(el.create_window(attributes).map_err(|e| e.to_string())?);
+        let instance = gpu::instance();
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| e.to_string())?;
+        let ctx = block(Context::request(&instance, Some(&surface)))?;
+        let mut models = Models::default();
+        let play = Play::new(&mut models);
+        let screen = Screen::new(ctx, surface, models, window.inner_size().into())?;
+        let (w, h) = screen.size();
+        println!("{w}x{h} adapter=\"{}\"", screen.adapter());
+        if !unattended {
+            window.set_visible(true);
+        }
+        Ok(Self {
+            window,
+            instance,
+            screen,
+            play,
+            last: Instant::now(),
+            tried: 0,
+        })
+    }
+    fn draw(&mut self) -> Result<(), String> {
+        let now = Instant::now();
+        self.play.advance((now - self.last).as_secs_f32());
+        self.last = now;
+        self.tried += 1;
+        match self.screen.frame(&mut self.play)? {
+            Shown::Presented => {}
+            // 隠れている間は、画面の更新を待たずに戻るので、回しすぎないように休む。
+            Shown::Skipped => thread::sleep(Duration::from_millis(50)),
+            Shown::Lost => self.screen.replace_surface(
+                self.instance
+                    .create_surface(self.window.clone())
+                    .map_err(|e| e.to_string())?,
+            ),
+        }
+        Ok(())
+    }
+}
+
+struct App {
+    options: Options,
+    running: Option<Running>,
+    result: Result<(), String>,
+}
+impl App {
+    fn stop(&mut self, el: &ActiveEventLoop, result: Result<(), String>) {
+        self.result = result;
+        el.exit();
+    }
+}
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.running.is_none() {
+            match Running::new(el, &self.options) {
+                Ok(r) => self.running = Some(r),
+                Err(e) => self.stop(el, Err(e)),
+            }
+        }
+    }
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match (event, &mut self.running) {
+            (WindowEvent::CloseRequested, _) => el.exit(),
+            (WindowEvent::Resized(size), Some(r)) => r.screen.resize(size.width, size.height),
+            _ => {}
+        }
+    }
+    // 見せていない窓には、描き直しの知らせが来ない。どちらの窓も、ここで描く。
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let Some(r) = self.running.as_mut().filter(|_| !el.exiting()) else {
+            return;
+        };
+        let drawn = r.draw();
+        let (tried, presented) = (r.tried, r.screen.presented());
+        if drawn.is_err() {
+            self.stop(el, drawn);
+        } else if self.options.frames.is_some_and(|n| tried >= n) {
+            println!("frames={tried} presented={presented}");
+            let shown = (presented > 0).then_some(());
+            self.stop(el, shown.ok_or("1フレームも画面に出せなかった".into()));
+        }
+    }
+}
+
+pub fn run(options: Options) -> Result<(), String> {
+    let events = EventLoop::new().map_err(|e| e.to_string())?;
+    events.set_control_flow(ControlFlow::Poll);
+    let mut app = App {
+        options,
+        running: None,
+        result: Ok(()),
+    };
+    events.run_app(&mut app).map_err(|e| e.to_string())?;
+    app.result
+}
