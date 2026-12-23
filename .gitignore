@@ -12,7 +12,13 @@ desktop.ini
 .env.*
 !.env.example
 
-# エンジン固有の除外設定は、エンジン決定後に追加する
+# ビルドの出力(wasm は、設定が違うので別の置き場)
+/target/
+/web-target/
+/web/pkg/
+/dist/
+node_modules/
+*.pdb
 
 # 曲のつなぎの試作で使う音源と出力
 tools/mix-prototype/songs/
