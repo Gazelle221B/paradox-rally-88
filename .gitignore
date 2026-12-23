@@ -13,3 +13,13 @@ desktop.ini
 !.env.example
 
 # エンジン固有の除外設定は、エンジン決定後に追加する
+
+# 曲のつなぎの試作で使う音源と出力
+tools/mix-prototype/songs/
+tools/mix-prototype/*.mp3
+tools/mix-prototype/*.png
+tools/mix-prototype/*.json
+__pycache__/
+
+# 手元だけに置く映像など(仮素材のため公開しない)
+local/
