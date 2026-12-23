@@ -196,5 +196,41 @@
     "bpm": 170,
     "prompt": "happy hardcore, 170 BPM, D minor, hard bouncy four-on-the-floor kick, offbeat bass, rave piano chords, breakbeat layers, hoover and supersaw leads, bright high-energy female lead vocal, euphoric hands-in-the-air chorus, cosmic racing game theme",
     "lyrics": "[Verse]\nStars in my pocket and light in my shoes\nNothing to fear now and nothing to lose\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nFly with me, fly with me, over the rainbow\nAll of our yesterdays shine in a halo\nHands to the sky, never say die\nSing till we touch the light\n[Outro]"
+  },
+  {
+    "id": "ukgarage",
+    "era": "未定(2000年代)",
+    "genre": "ネオ・UKガラージ / 2ステップ",
+    "language": "en",
+    "bpm": 132,
+    "prompt": "UK garage 2-step, 132 BPM, D minor, shuffled syncopated drums with skipping kick and swung hi-hats, warm rolling sub bass, chopped vocal samples, lush Rhodes chords, soft airy intimate female R&B lead vocal, bittersweet and light, late night city, crisp clean modern mix, racing game theme",
+    "lyrics": "[Verse]\nLast bus is gone and the streetlights are low\nYour name on my screen with a soft blue glow\n[Pre-Chorus]\nEvery corner takes me back to you\n[Chorus]\nTwo steps behind you, I'm running in time\nMe and my yesterday crossing the line\nSay that you'll wait, say that you're mine\nGone by the morning light\n[Outro]"
+  },
+  {
+    "id": "ambientjungle",
+    "era": "未定(2000年代)",
+    "genre": "アンビエント・ジャングル",
+    "language": "en",
+    "bpm": 165,
+    "prompt": "ambient jungle, atmospheric drum and bass, 165 BPM, D minor, fast crisp chopped breakbeats, deep smooth sub bass, glassy bell pads, water droplet sounds, shimmering early 2000s console menu synths, wide airy reverb, breathy ethereal female lead vocal, clear blue sky and water, weightless and serene, racing game theme",
+    "lyrics": "[Verse]\nBlue on the water, the glass and the sky\nSlow as a cloud while the seconds rush by\n[Chorus]\nFloat with me, float with me, under the light\nRipples of yesterday, clear and bright\nBreathe in the blue\nI'm gliding with you\n[Outro]"
+  },
+  {
+    "id": "electroclash",
+    "era": "未定(2000年代)",
+    "genre": "エレクトロクラッシュ",
+    "language": "en",
+    "bpm": 130,
+    "prompt": "electroclash, 130 BPM, D minor, gritty distorted analog synth bass riff, punchy dry drum machine, buzzing sawtooth stabs, harsh electro house energy, deadpan cool half-spoken female lead vocal, shouted gang hook, sweaty basement club, raw, flashy and edgy, racing game theme",
+    "lyrics": "[Verse]\nChrome on my lips and the flash in my eyes\nNobody's sleeping and nobody's shy\nI like it loud and I like it wrong\nDrive it like you stole this song\n[Chorus]\nTurn it up, tear it up, light me up, go\nEighty-eight, don't be late, start the show\nTurn it up, tear it up, light me up, go\nLook at me, look at me, now you know\n[Outro]"
+  },
+  {
+    "id": "jerseyclub",
+    "era": "未定(2000年代)",
+    "genre": "ジャージークラブ融合型",
+    "language": "ja",
+    "bpm": 140,
+    "prompt": "Jersey club pop, 140 BPM, D minor, bouncy triplet kick pattern, heavy bouncing 808 bass, chopped vocal chants, bed squeak style percussion, handclaps, sparkling bright synth plucks, sweet confident female group vocal in Japanese with English hooks, clear diction, catchy dance challenge chorus, racing game theme",
+    "lyrics": "[Verse]\n鏡の前で 合図を待って\nかかとが先に 走り出すの\n[Pre-Chorus]\nスリー、ツー、ワン 離さないで\n[Chorus]\nJump, jump 昨日のわたしと\nJump, jump 並んで踊ろう\n光のなかへ ついてきて\nもっと もっと 速くなる\n[Outro]"
   }
 ]
