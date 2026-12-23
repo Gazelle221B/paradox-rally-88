@@ -179,19 +179,66 @@
 | 光と空気 | 反射、霧、雨、土煙、動きのぼけ。写実に見えるかは、形の細かさより光で決まる |
 | 景色 | コースから見える範囲だけ作る。購入素材や3Dスキャン素材を活用する |
 | 過去車 | 主役の車の形を使い回し、材質だけ変える |
-| コ・ドライバー | 写実に寄せすぎると、歌う顔が不気味に見えやすい。サングラスと大きな身ぶりで見せる |
+| 相棒 | 写実の顔で歌わせると不気味に見えやすい。アニメ調の VRM キャラを写実の車に乗せる |
 
 **この決定で増える負担**
 
 - 写実の景色を6時代分作るのは、少人数にはいちばん重い作業になる。まず1時代を完成品質で作り、かかった時間を測ってから残りの数を決める。
-- 目標の画質で毎秒60フレームを保てるかを、早めに確かめる。過去車と残骸で車が多く映るため。
+- ブラウザで毎秒60フレームを保てるかを、早めに確かめる。過去車と残骸で車が多く映るため。
 - 箱の車で手触りを確かめる順番は変えない。画質の検証は、M3 と並行して1場面だけで行う。
 
 ## 6. 技術方針
 
-**候補(2026-12-23)**: Rust + wgpu の自作構成。以前の Unity 6 + URP 案は、比較用の代案に下げます。まだ決定ではありません。
+**前提(2026-12-23 決定)**: サークル([tik-choco](https://github.com/tik-choco)、[tik-choco-lab](https://github.com/tik-choco-lab))のスタックとエコシステムをフル活用します。
 
-ブラウザで URL を開けばすぐ遊べるのが、この構成のいちばんの強みです。Fun Test を配りやすく、「友だちの過去と走る」遊びとも合います。代わりに、市販エンジンが持つ描画機能と編集画面を自分たちで作ります。目標が『ニード・フォー・スピード』級なので、この負担は大きくなります。
+**候補**: ゲーム本体は Rust + wgpu。以前の Unity 6 + URP 案は取り下げます。
+
+ブラウザで URL を開けばすぐ遊べて、サーバーを持たずに友だちの過去と走れる。サークルの資産を使うと、このゲームはこの形になります。
+
+### 全体の形
+
+```mermaid
+flowchart TB
+  subgraph Page[ブラウザのページ]
+    Shell[外枠 TypeScript<br/>Preact + Vite<br/>メニュー・ID・通信] <-->|バイト列だけを渡す| Core[ゲーム本体 Rust / WASM<br/>走り・記録・音・描画]
+    Shell --- Seed[mistseed<br/>mistlib・mistai・mistsign を同梱]
+  end
+  Seed <-->|P2P| Friend[友だちのブラウザ]
+  Seed <-->|P2P| Node[常時起動の mistl<br/>走行データを預かる]
+```
+
+- **外枠は TypeScript にする**。mistseed は「1ページに通信ノードは1つ」を前提に、ID、部屋、通知、設定画面をまとめて提供している。Rust から mistlib を直接呼ぶより、ここに乗るほうが他の tc アプリとつながる。
+- **そのため trunk は外し、Vite + wasm-pack にする**。mistlib 自身も wasm-pack で作っている。
+- 外枠と本体の間は、走行データなどのバイト列だけを渡す。本体は通信を知らず、PC 単体でも動く。
+
+### サークルの資産をどこに使うか
+
+| このゲームの要素 | 使う資産 | 使い方 |
+|---|---|---|
+| 友だちの過去と走る | [mistlib](https://github.com/tik-choco-lab/mistlib) の `storage_add` / `storage_get` | 5周で約135KBの走行データを保存し、内容から決まる ID(CID)だけを友だちに渡す |
+| 相手が寝ていても走れる | [mistl](https://github.com/tik-choco/mistl) の常時起動ノード | 走行データを預かって配り続ける。**1台も起動していない時間は、過去車が届かない** |
+| 名前と本人確認 | [mistseed](https://www.npmjs.com/package/@tik-choco/mistseed) の DID | 他の tc アプリと同じ ID。ログイン画面を作らない |
+| 記録の改ざん対策 | [mistsign](https://github.com/tik-choco-lab/mistsign) | 走行データに署名する。「誰の記録か」は証明できるが、「ズルをしていないか」は別に検査する |
+| リベンジ通知 | mistl のチャット中継と同じ方式 | 署名つきの履歴を、後から来た人に再送する仕組みがすでにある |
+| デイリー・カオス | mistsign + mistlib | その日の時代の順番と先客の CID 一覧に、運営の鍵で署名して配る |
+| **相棒** | [TC Town](https://github.com/tik-choco/tc-town)、[TC Space](https://github.com/tik-choco/tc-space)、mistseed の avatar | **自分の VRM キャラを助手席に乗せる**。下を参照 |
+| 相棒の動き | [tc-mocap](https://github.com/tik-choco/tc-mocap)(実験段階) | 乗り出して歌う動きを、自分たちの体で録る |
+| 曲 | [TC Music](https://github.com/tik-choco/tc-music) | 時代ごとの試作曲を作って重ねる |
+| 遠景とワープ | TC Space の 3DGS 表示 | three.js 用の実装。データの作り方と見え方の確認に使い、本体の描画は書き直す |
+| 配信 | GitHub Pages、`mistl upload` | 普段はブラウザで URL を開くだけ。mistl 版は一度入れればオフラインでも動く |
+| 告知 | [tc-registry](https://github.com/tik-choco/tc-registry) | TC Home の一覧に載せる |
+| Fun Test の記録 | [Livetail](https://github.com/tik-choco/tc-livetail) | 連結台数や衝突のログを、離れた場所から見る |
+
+### 相棒は自分のキャラにする【提案】
+
+VRM キャラが助手席から乗り出して歌う形にします。
+
+- 「うちの子が窓から熱唱する」画面は、そのまま共有したくなる。サークルのアプリでキャラを育てた人が、最初の客になる。
+- 写実の人間が歌う不気味さを避けられる。『Need for Speed Unbound』も、写実の車と街にアニメ調の人物を乗せている。
+- 友だちの過去車には、友だちのキャラが乗る。誰の過去かがひと目で分かる。
+- VRM には再配布や暴力表現の可否がある。mistseed の `classifyVrmUsage` で判定し、配れないモデルは持ち主の画面だけに出して、他の人には代わりの姿を見せる。
+- 既定の相棒は1人用意する。VRM を持っていない人が大半だから。
+- VRM の表示は Rust 側で作る必要がある(サークルの既存実装は three.js 用)。
 
 ### 候補の仕分け
 
@@ -200,7 +247,7 @@
 | 最初から | wgpu、WGSL、winit、glam、bytemuck、log | 描画と入力の土台 |
 | 最初から | egui、egui-wgpu、egui-winit | 手触りの調整画面。車の数値を走りながら変える |
 | 最初から | gltf、image、rand、web-time | 素材の読み込みと時計 |
-| 最初から(Web) | wasm-bindgen、web-sys、wasm-bindgen-futures、console_error_panic_hook、console_log、trunk | ブラウザ版のビルドと起動 |
+| 最初から(Web) | wasm-bindgen、web-sys、wasm-bindgen-futures、console_error_panic_hook、console_log | ブラウザ版の起動。ビルドは trunk ではなく Vite + wasm-pack |
 | 最初から | hecs | 車、過去車、残骸の管理。flecs と役割が重なるので片方にする。Rust だけで完結し、更新も続いている hecs を推す |
 | M1から | rapier | 飛び散る残骸と地形への当たり判定。自車の挙動は自分で書く。過去車は記録の再生なので物理に入れない |
 | M3.5から | drawIndexedIndirect、meshopt | GPU で見える物だけを選んで描く。景色が増えてから効く |
@@ -212,7 +259,7 @@
 ### 候補に足りないもの
 
 - **音**。このゲームの核なのに、候補に入っていない。拍に合わせた再生予約と、全トラックの同時再生が要る。kira を第一候補とし、ブラウザで音が途切れないかを最初に試す。だめなら Web 版だけ Web Audio を直接使う。
-- **ゲームパッド**(gilrs)、**テクスチャ圧縮**(KTX2)、**Steam 連携**(steamworks。PC 版のみ)。
+- **ゲームパッド**(gilrs)、**テクスチャ圧縮**(KTX2)、**Steam 連携**(PC 版を出すと決めた場合だけ)。
 - **コースを作る道具**。Blender でコースを作り、glTF の付加情報でゲートや合流ゾーンを渡す形にすれば、専用エディタを作らずに済む。
 - **写実のための描画**。PBR、影、環境光、画面内の反射、TAA、ブルーム、モーションブラー、色調整。自作ではここが最大の作業になる。
 
@@ -221,7 +268,7 @@
 - **WebGPU の対応環境**: Chrome 系は Windows、Mac、Android。Firefox は Windows と Mac。Safari は macOS 26 / iOS 26 以降。Linux は一部のみ([対応状況](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status)、2026-10-02 更新)。
 - **レイトレーシングは Web では使えない**。wgpu でも実験的で、PC 版限定([Features](https://docs.rs/wgpu/latest/wgpu/struct.Features.html))。反射は画面内の情報と、事前に撮った環境画像で作る。
 - **描画数を GPU 側で決める multi draw は PC 版限定**(同上)。Web では、メッシュの種類ごとに drawIndexedIndirect を1回ずつ呼ぶ形にする。
-- **WASM Threads には nightly の Rust と、サーバー側の設定(cross-origin isolation)が要る**([wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon))。配信先によっては設定できない。
+- **WASM Threads には nightly の Rust と、サーバー側の設定(cross-origin isolation)が要る**([wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon))。GitHub Pages では設定できない。`mistl upload --coi` なら対応している。
 - **rapier の結果を機種間でそろえるには `enhanced-determinism` が要り、`simd8` とは併用できない**([公式説明](https://rapier.rs/docs/user_guides/rust/determinism))。過去車は記録の再生なので、フェーズ1では不要。
 
 ### 3DGS の使いどころ
@@ -231,19 +278,26 @@
 - **向かない**: 車、路面、近くの物。光が焼き込まれているので、ヘッドライトやネオンで照らし直しにくい。車が映り込む濡れた路面も作りにくい。
 - 半透明の粒を毎フレーム並べ替えるので重い。過去車も半透明なので、重なったときの前後関係を先に試す。
 
-### 自作か Bevy か
+### mistlib の状態で気をつけること
 
-自作の前に、[Bevy](https://bevy.org/news/)(0.20)と比べます。同じ Rust + wgpu + glam + winit の上に、PBR、影、TAA、画面内の反射、モーションブラーまで用意されています。
+- **実回線での接続は未確認**。[動作確認の記録](https://github.com/tik-choco-lab/mistlib/blob/HEAD/CONNECTIVITY.md)は1台の Linux 機の中だけで、2台の端末、NAT、TURN、Chromium 以外のブラウザは未評価。フェーズ2の前に、家庭回線とスマホ回線で試す。結果はサークルにも役立つ。
+- **全員が同じ版を使う必要がある**。mistseed 0.4.1 に同梱の mistlib は 0.8.0-beta.6、単体の最新は beta.7。mistseed に合わせて固定する。
+- 通信の形式はまだ変わりうる。走行データの形式には自分たちの版番号を持たせる。
+- [mistlib-consensus](https://github.com/tik-choco-lab/mistlib-consensus) は実験段階なので、順位表には使わない。最初は友だちの間だけの順位にする。
+- ライセンスは MPL-2.0。ライブラリのファイルを直したら、そのファイルは公開する。
 
-| | 候補の構成で自作 | Bevy | Unity 6 |
+### 描画は何で作るか
+
+| | wgpu で自作 | Bevy | three.js |
 |---|---|---|---|
-| ブラウザ版 | 主役にできる | 作れる | 作れる |
-| 写実の描画 | 全部作る | 土台がある | そろっている |
-| コースや演出の編集画面 | Blender と egui で代用 | 同左 | そろっている |
-| 独自の演出(3DGS、時空のゆがみ) | いちばん自由 | 自由だが作法に合わせる | 制約がある |
-| 少人数で完成まで | いちばん遠い | 中間 | いちばん近い |
+| 写実の描画 | 全部作る | 土台がある | 土台がある |
+| VRM と 3DGS | 作る | 外部の追加部品を探す | サークルで使用中 |
+| 走りの計算を Rust に置く | できる | できる | できる(計算だけ Rust) |
+| 独自の演出 | いちばん自由 | 作法に合わせる | 作法に合わせる |
+| サークルに残るもの | wgpu の描画基盤 | ゲーム部品 | 既存アプリへの直接の還元 |
+| 完成までの近さ | いちばん遠い | 中間 | いちばん近い |
 
-**【提案】** 描画の自作そのものが目的でなければ Bevy を選ぶ。どちらでも M0〜M3 は箱の車なので、描画の差は出ない。ゲームのルールを描画から切り離した crate に置き、後から乗り換えられるようにする。最終判断は M3.5 で、同じ直線を目標の画質で描けたかで決める。
+**【提案】** 走り、記録、拍、連結判定は Rust の crate にまとめ、描画から切り離す。M0〜M3 は箱の車なので wgpu の小さな描画で始める。M3.5 で80年代の直線を目標の画質で描き、毎秒60フレームに届かなければ Bevy か three.js に替える。**「自作したいから」も立派な理由だが、その場合は時代の数を減らして時間を作る。**
 
 ### 部品の分け方
 
@@ -314,8 +368,9 @@ flowchart LR
 
 ## 8. フェーズ2に進む前に調べること
 
-- **走行データの配布**: Steamworks には、リーダーボードの記録に UGC(リプレイなど)を添付する [AttachLeaderboardUGC](https://partner.steamgames.com/doc/api/ISteamUserStats) がある。取得数や送信回数の制限は、実装前に公式文書で確認する。
-- **リベンジ通知**: 「誰に弾かれたか」を相手に届ける仕組みは、リーダーボードだけでは足りない可能性が高い。自前のサーバーを持つか、フレンド間だけに絞るかを決める。
+- **実回線での接続**: 家庭回線、スマホ回線、会社や学校の回線で mistlib がつながる割合を測る。つながらない組み合わせがあれば TURN サーバーを用意する。
+- **走行データを預かるノード**: mistl を常時動かす台数と置き場所、データを残す期間を決める。
+- **リベンジ通知**: 相手がオフラインのときに、預かり役のノードからどれだけ遅れて届くかを測る。
 - **面白クラッシュ勢の選出**: 自動で選ぶ基準が要る。例: 飛距離、回転数、同じ場所で事故を起こした人数。
 - **不正対策**: 走行時間と記録データの矛盾を検査する。
 - **対戦の公平さ**: デイリー・カオスでは先客を全員同じにする。過去車のペース調整が有利不利を生まないかも確かめる。
@@ -330,14 +385,14 @@ flowchart LR
 | 動画 | MiniMax H3 | 規約は、米国・EU・英国・韓国での出力の使用と表示を認めていない。国内の内部資料に限る |
 | 曲 | MiniMax Music 3.0 | 独自規約。使う前に配布元の LICENSE を確認する |
 
-- Steam では、プレイヤーが触れる AI 生成素材を[コンテンツ調査](https://partner.steamgames.com/doc/gettingstarted/contentsurvey)で申告する。
-- **車のデザインは描き起こす。** 生成画像はどれも実在のデロリアンによく似た。88マイル、時空移動、博士が重なると特定の映画をさらに連想させるので、公開前に外形と設定で距離を取る。
+- Steam でも出す場合は、プレイヤーが触れる AI 生成素材を[コンテンツ調査](https://partner.steamgames.com/doc/gettingstarted/contentsurvey)で申告する。
+- **車のデザインは描き起こす。** 最初の生成画像は、どれも実在のデロリアンによく似た。今は角ばった別の車に変えてあるが、これも生成画像なので製品には使わない。88マイルと時空移動が重なると特定の映画をさらに連想させるので、公開前に外形と設定で距離を取る。
 - 題名の「PARADOX」は、公開前に商標を調べる。
 
 ## 10. チームで決めること
 
 1. 台数の数え方と「先客」を入れる案(2.1、2.2)でよいか
 2. 88マイル未達は周回数を増やさない案(2.6)でよいか
-3. ブラウザで遊べることは必須か。必須なら Rust + wgpu 系に絞り、自作か Bevy かを選ぶ。必須でなければ Unity も比べる
-4. コ・ドライバーは誰か。相棒、AI、博士で、歌と台詞の方向が変わる
+3. 描画は wgpu で自作するか。目標の画質に届かなければ Bevy か three.js に替える案でよいか
+4. 相棒を自分の VRM キャラにする案でよいか。既定の相棒は誰にするか
 5. 歌詞は日本語か英語か。フェーズ1のボーカル録音の前に決める
