@@ -1,0 +1,200 @@
+[
+  {
+    "id": "ancient",
+    "era": "古代",
+    "genre": "太鼓と民族コーラス",
+    "language": "en",
+    "bpm": 135,
+    "prompt": "primal tribal epic, 135 BPM, D minor, massive taiko and log drums, large mixed group chant, call and response, throat singing, bone flutes, distorted sub bass, energetic racing game theme, powerful chorus",
+    "lyrics": "[Intro]\nHey! Oh! Hey! Oh!\n[Verse]\nMud on the wheel and fire in the sky\nThunder is walking a hundred feet high\nNo road before us, no name for the land\nBeat of the earth in the palm of my hand\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nRun, run, run with the giants\nRoar, roar, louder than lions\nAll of my ghosts in a row behind\nRun till the world is mine\n[Outro]\nHey! Oh! Hey! Oh!"
+  },
+  {
+    "id": "medieval",
+    "era": "中世",
+    "genre": "フォークメタル",
+    "language": "en",
+    "bpm": 135,
+    "prompt": "folk metal, 135 BPM, D minor, galloping double kick drums, distorted guitars, hurdy-gurdy, bagpipes and fiddle melody, gritty male lead vocal with rowdy tavern choir, triumphant racing game theme, huge sing-along chorus",
+    "lyrics": "[Intro]\n[Verse]\nGravel is flying and torches are lit\nKnights at the gate say we're never to fit\nRaise up the drawbridge, we'll jump it again\nIron and thunder and four merry men\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nRide, ride, raise up your voices\nDust on the crown and the whole town rejoices\nGhosts at my side and the wind at my back\nKings of the gravel track\n[Outro]"
+  },
+  {
+    "id": "earlymodern",
+    "era": "近世",
+    "genre": "オペラ風のロック",
+    "language": "en",
+    "bpm": 135,
+    "prompt": "baroque opera rock, 135 BPM, D minor, harpsichord arpeggios, fast string quartet, electric guitar harmonies, theatrical male tenor lead with stacked operatic choir, dramatic stops, flamboyant racing game theme",
+    "lyrics": "[Intro]\n[Verse]\nPowder and candles and wine on the floor\nNobody knocked, but we came through the door\nCobbles are singing, the carriages flee\nMaestro, a little more tempo for me\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nBravo, bravo, dance with disaster\nPlay it again and play it much faster\nAll of my shadows are taking a bow\nNobody stops us now\n[Outro]"
+  },
+  {
+    "id": "eighties",
+    "era": "1970〜80年代",
+    "genre": "ハイトーンのロック",
+    "language": "en",
+    "bpm": 135,
+    "prompt": "1980s arena hard rock, 135 BPM, D minor, high-pitched powerful male tenor vocal, gated reverb drums, bright synth brass, driving bass, screaming guitar, anthemic stacked chorus, energetic racing game theme",
+    "lyrics": "[Intro]\n[Verse]\nNeon is bleeding on rain-covered street\nRadio burning in time with the heat\nYou in the window with wind in your hair\nYesterday's headlights are already there\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nRun with me, my yesterday\nEvery ghost is on the way\nSing it louder, lap by lap\nThere is no turning back\n[Outro]"
+  },
+  {
+    "id": "eighties_ja",
+    "era": "1970〜80年代",
+    "genre": "ハイトーンのロック",
+    "language": "ja",
+    "bpm": 135,
+    "prompt": "1980s Japanese arena hard rock, 135 BPM, D minor, high-pitched powerful male tenor vocal in Japanese, gated reverb drums, bright synth brass, driving bass, screaming guitar, anthemic stacked chorus, energetic racing game theme",
+    "lyrics": "[Intro]\n[Verse]\n濡れたネオンが 街を燃やして\nラジオの熱が 胸をたたくよ\n窓を開ければ 風が歌って\n昨日のライトが もうそこにいる\n[Pre-Chorus]\nスリー、ツー、ワン 離さないで\nエイティエイト 時を越えて\n[Chorus]\n走り出せ 昨日の俺と\n幻たちが 道を照らす\n声をあげて 何度でも\nもう誰にも 止められない\n[Outro]"
+  },
+  {
+    "id": "citypop",
+    "era": "1970〜80年代",
+    "genre": "シティポップ",
+    "language": "en",
+    "bpm": 110,
+    "prompt": "1980s city pop, 110 BPM, D minor, groovy slap bass, clean chorus electric guitar cutting, warm electric piano, lush strings and brass section, smooth sophisticated female lead vocal in English, breezy night drive, polished analog production",
+    "lyrics": "[Verse]\nHarbor lights are drawing lines on the glass\nEvery lonely summer goes by too fast\n[Pre-Chorus]\nTurn the dial and find that sound\n[Chorus]\nMidnight highway, stay with me\nYesterday is driving by the sea\nHold the moment, don't let it end\nI'll meet you round the bend\n[Outro]"
+  },
+  {
+    "id": "citypop_ja",
+    "era": "1970〜80年代",
+    "genre": "シティポップ",
+    "language": "ja",
+    "bpm": 110,
+    "prompt": "1980s Japanese city pop, 110 BPM, D minor, groovy slap bass, clean chorus electric guitar cutting, warm electric piano, lush strings and brass section, smooth sophisticated female lead vocal in Japanese, clear diction, breezy night drive, polished analog production",
+    "lyrics": "[Verse]\n港の灯り 窓に流れて\n夏の終わりは いつも早すぎる\n[Pre-Chorus]\nあの日の歌を 探している\n[Chorus]\n真夜中のハイウェイ そばにいて\n昨日の二人が 海辺を走る\nこのまま朝を 止めておいて\n次のカーブで 会いましょう\n[Outro]"
+  },
+  {
+    "id": "aor",
+    "era": "1970〜80年代",
+    "genre": "AOR",
+    "language": "en",
+    "bpm": 100,
+    "prompt": "late 1970s AOR, west coast soft rock, 100 BPM, D minor, silky electric piano, tight studio session drums with shuffle groove, melodic bass, tasteful clean guitar solo, warm husky male lead vocal, rich layered harmony chorus, polished analog production",
+    "lyrics": "[Verse]\nCoffee and headlights and miles left to go\nSomebody's playing a song I used to know\n[Pre-Chorus]\nEvery road leads back to you\n[Chorus]\nTake me through the night again\nRunning with the man I was back then\nTime can turn, but I don't mind\nLeave the years behind\n[Outro]"
+  },
+  {
+    "id": "aor_ja",
+    "era": "1970〜80年代",
+    "genre": "AOR",
+    "language": "ja",
+    "bpm": 100,
+    "prompt": "late 1970s Japanese AOR, soft rock, 100 BPM, D minor, silky electric piano, tight studio session drums with shuffle groove, melodic bass, tasteful clean guitar solo, warm husky male lead vocal in Japanese, clear diction, rich layered harmony chorus, polished analog production",
+    "lyrics": "[Verse]\n冷めたコーヒー 遠いヘッドライト\n誰かのラジオが 歌うあの歌\n[Pre-Chorus]\nどの道もまた 君へ続く\n[Chorus]\nもう一度 夜を抜けて\n若い日の俺と 並んで走る\n時が戻っても かまわない\n風にまかせて どこまでも\n[Outro]"
+  },
+  {
+    "id": "hinrg",
+    "era": "1970〜80年代",
+    "genre": "ハイエナジー",
+    "language": "en",
+    "bpm": 135,
+    "prompt": "1980s Hi-NRG disco, 135 BPM, D minor, pounding four-on-the-floor kick, relentless octave sequenced synth bass, cowbell and handclaps, bright analog synth stabs, powerful soulful female diva lead vocal, euphoric dance floor chorus, racing game theme",
+    "lyrics": "[Verse]\nMirror ball turning, the engine is hot\nGive me the green light and all that you've got\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nHigher, faster, feel the power\nDance with me in the final hour\nEvery heartbeat, every mile\nKeep on running wild\n[Outro]"
+  },
+  {
+    "id": "hinrg_ja",
+    "era": "1970〜80年代",
+    "genre": "ハイエナジー",
+    "language": "ja",
+    "bpm": 135,
+    "prompt": "1980s Hi-NRG disco, 135 BPM, D minor, pounding four-on-the-floor kick, relentless octave sequenced synth bass, cowbell and handclaps, bright analog synth stabs, powerful female diva lead vocal in Japanese, clear diction, euphoric dance floor chorus, racing game theme",
+    "lyrics": "[Verse]\n回るミラーボール 熱いエンジン\n青に変わったら 全部見せてよ\n[Pre-Chorus]\n時の境目 飛び越えて\n[Chorus]\nもっと高く もっと速く\n踊り明かそう 最後の夜を\n胸の鼓動が 止まらない\nどこまでも 駆け抜けて\n[Outro]"
+  },
+  {
+    "id": "modern",
+    "era": "現代",
+    "genre": "疾走系の日本語ロック",
+    "language": "ja",
+    "bpm": 135,
+    "prompt": "Japanese rock, fast melodic J-rock, 135 BPM double-time drums, D minor, sharp clean and distorted twin guitars, busy bass line, clear youthful female lead vocal in Japanese, emotional soaring chorus, mountain pass racing game theme",
+    "lyrics": "[Intro]\n[Verse]\n夜明けの峠 まだ青い空\n昨日の僕が 前を走ってる\n[Pre-Chorus]\n三つ 数えて 息を止めたら\n境界線を 越えていける\n[Chorus]\n走れ 走れ 昨日の僕よ\n追いかけるたび 声が重なる\n何度転んだ カーブの先で\n新しい朝が 待っている\n[Outro]"
+  },
+  {
+    "id": "eurobeat",
+    "era": "現代",
+    "genre": "ユーロビート",
+    "language": "en",
+    "bpm": 155,
+    "prompt": "Italian eurobeat, 155 BPM, D minor, blazing sawtooth synth lead riff, galloping octave bass, four-on-the-floor kick, bright synth brass stabs, passionate high male tenor lead vocal, explosive catchy chorus, night mountain pass racing game theme",
+    "lyrics": "[Verse]\nMidnight is calling, the mountain's awake\nFire on the asphalt with each turn I take\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nBurning up, burning up, chasing my shadow\nHeart in the red on the edge of tomorrow\nNever slow down, never let go\nRide on the afterglow\n[Outro]"
+  },
+  {
+    "id": "futurefunk",
+    "era": "現代",
+    "genre": "フューチャーファンク",
+    "language": "ja",
+    "bpm": 120,
+    "prompt": "future funk, 120 BPM, D minor, filtered french house groove, chopped disco strings and horns, punchy sidechained kick, funky slap bass, sparkling retro samples feel, cute bright female lead vocal in Japanese, clear diction, joyful dance racing game theme",
+    "lyrics": "[Verse]\nチャンネル回せば きらめく画面\n昨日の私が 踊りだすよ\n[Pre-Chorus]\nねえ 時計なんて 見ないで\n[Chorus]\nくるくる回る 光の街で\nときめきだけを 連れていこう\n何度も何度も 巻き戻して\n今夜のステップ 終わらない\n[Outro]"
+  },
+  {
+    "id": "nearfuture",
+    "era": "近未来",
+    "genre": "ダークシンセ",
+    "language": "en",
+    "bpm": 135,
+    "prompt": "dark cyberpunk darksynth, 135 BPM, D minor, heavy distorted reese bass, industrial drums, glitch, cold analog synths, brooding verse, sultry female lead vocal with vocoder harmonies, huge cold synth chorus, rainy megacity racing game theme",
+    "lyrics": "[Intro]\n[Verse]\nRain on the skyway and holograms bleed\nSelling me dreams that I don't even need\nNobody down here remembers my name\nOnly my shadow is winning the game\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nBurn, burn, city of mirrors\nLouder the engine, the closer the fear is\nGhost in the signal, stay with me tonight\nFall through the neon light\n[Outro]"
+  },
+  {
+    "id": "nearfuture_ja",
+    "era": "近未来",
+    "genre": "ダークシンセ",
+    "language": "ja",
+    "bpm": 135,
+    "prompt": "dark cyberpunk darksynth, fast 135 BPM, D minor, vocals start immediately, short verse, heavy distorted reese bass, industrial four-on-the-floor drums, cold analog synths, clear powerful female lead vocal in Japanese on top of the mix, huge catchy synth chorus, rainy megacity racing game theme",
+    "lyrics": "[Verse]\n雨のハイウェイ にじむ広告\n影だけ前を 走っていく\n[Pre-Chorus]\nスリー、ツー、ワン 離さないで\n[Chorus]\n燃えて 燃えて 鏡の街\n嘘でいいから 声を聞かせて\n摩天楼から 落ちてゆくまで\n今夜だけは 離さない\n[Outro]"
+  },
+  {
+    "id": "synthwave",
+    "era": "近未来",
+    "genre": "シンセウェイヴ",
+    "language": "en",
+    "bpm": 100,
+    "prompt": "synthwave, retrowave, 100 BPM, D minor, warm analog polysynth pads, pulsing arpeggiated bass, big gated reverb snare, soaring nostalgic lead synth, dreamy breathy male lead vocal, sunset neon highway, cinematic racing game theme",
+    "lyrics": "[Verse]\nPurple horizon, the grid fades to black\nChrome on the highway, no reason to look back\n[Pre-Chorus]\nHold the line, we're crossing time\n[Chorus]\nDrive until the stars go out\nYou're the ghost I dream about\nSunset burning in the rear-view glow\nNever let me go\n[Outro]"
+  },
+  {
+    "id": "synthwave_ja",
+    "era": "近未来",
+    "genre": "シンセウェイヴ",
+    "language": "ja",
+    "bpm": 100,
+    "prompt": "synthwave, retrowave, 100 BPM, D minor, warm analog polysynth pads, pulsing arpeggiated bass, big gated reverb snare, soaring nostalgic lead synth, dreamy breathy male lead vocal in Japanese, clear diction, sunset neon highway, cinematic racing game theme",
+    "lyrics": "[Verse]\n紫の空 光る地平線\n銀の車が 夜へ溶けてく\n[Pre-Chorus]\n時の向こうへ 手を伸ばす\n[Chorus]\n星が消えるまで 走り続けて\n君は夢で見た 幻みたい\n鏡の中で 夕日が燃える\nどうか僕を 離さないで\n[Outro]"
+  },
+  {
+    "id": "vaporwave",
+    "era": "近未来",
+    "genre": "ヴェイパーウェイヴ",
+    "language": "en",
+    "bpm": 80,
+    "prompt": "vaporwave, slowed down 1980s smooth jazz and lounge pop, 80 BPM, D minor, hazy detuned electric piano, dreamy saxophone, heavy reverb, lo-fi tape wobble and vinyl crackle, slow gated drums, deep pitched-down languid lead vocal, nostalgic empty shopping mall at night, surreal cinematic mood",
+    "lyrics": "[Verse]\nMarble and palm trees, a fountain of light\nNobody shopping at quarter to night\n[Chorus]\nSlow down, slow down, stay in the dream\nYesterday's glowing on every screen\n[Outro]"
+  },
+  {
+    "id": "vaporwave_ja",
+    "era": "近未来",
+    "genre": "ヴェイパーウェイヴ",
+    "language": "ja",
+    "bpm": 80,
+    "prompt": "vaporwave, slowed down 1980s smooth jazz and lounge pop, 80 BPM, D minor, hazy detuned electric piano, dreamy saxophone, heavy reverb, lo-fi tape wobble and vinyl crackle, slow gated drums, deep pitched-down languid lead vocal in Japanese, clear diction, nostalgic empty shopping mall at night, surreal cinematic mood",
+    "lyrics": "[Verse]\n誰もいない 夜のデパート\n噴水だけが 光ってる\n[Chorus]\nゆっくり ゆっくり 夢の中\n昨日の画面が まだ消えない\n[Outro]"
+  },
+  {
+    "id": "future",
+    "era": "超未来",
+    "genre": "トランス",
+    "language": "en",
+    "bpm": 135,
+    "prompt": "uplifting vocal trance, 135 BPM, D minor, supersaw leads, rolling offbeat bass, sparkling arpeggios, airy ethereal female vocal, wide choir pads, weightless breakdown then euphoric drop, cosmic racing game theme",
+    "lyrics": "[Intro]\n[Verse]\nThreads of the light running under my feet\nCeiling and sky fall in time with the beat\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nHigher, higher, gravity lets go\nRivers of color wherever we flow\nAll that I was is a star beside me\nShine till the end of time\n[Outro]"
+  },
+  {
+    "id": "happyhardcore",
+    "era": "超未来",
+    "genre": "ハッピーハードコア",
+    "language": "en",
+    "bpm": 170,
+    "prompt": "happy hardcore, 170 BPM, D minor, hard bouncy four-on-the-floor kick, offbeat bass, rave piano chords, breakbeat layers, hoover and supersaw leads, bright high-energy female lead vocal, euphoric hands-in-the-air chorus, cosmic racing game theme",
+    "lyrics": "[Verse]\nStars in my pocket and light in my shoes\nNothing to fear now and nothing to lose\n[Pre-Chorus]\nThree, two, one, hold the line\nEighty-eight and crossing time\n[Chorus]\nFly with me, fly with me, over the rainbow\nAll of our yesterdays shine in a halo\nHands to the sky, never say die\nSing till we touch the light\n[Outro]"
+  }
+]
