@@ -284,7 +284,11 @@ mod tests {
             module(program);
         }
         // 置いてあるのに、どの組にも入っていないファイルを見つける。
-        let checked = PROGRAMS.concat();
+        // HUD は3D用の Scene を持たず、1本だけで動く。
+        let mut checked = PROGRAMS.concat();
+        let hud: Source = &[include_str!("../../shaders/hud.wgsl")];
+        module(hud);
+        checked.extend_from_slice(hud);
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders");
         for file in std::fs::read_dir(folder).unwrap() {
             let path = file.unwrap().path();

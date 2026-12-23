@@ -166,6 +166,7 @@ pub struct Stats {
 }
 
 pub struct Renderer {
+    overlay: crate::hud::Overlay,
     layouts: Layouts,
     pipes: Pipelines,
     targets: Targets,
@@ -224,6 +225,7 @@ impl Renderer {
             })
         };
         Self {
+            overlay: crate::hud::Overlay::new(d, output),
             pipes: Pipelines::new(d, &layouts, output),
             targets: Targets::new(d, &layouts, (w, h)),
             layouts,
@@ -347,6 +349,13 @@ impl Renderer {
                 r.set_bind_group(1, input, &[]);
                 r.draw(0..3, 0..1);
             });
+        }
+        let hud = self
+            .overlay
+            .draw(&ctx.queue, &mut encoder, output, t.size, &picture.hud);
+        if hud != 0 {
+            stats.draws += 1;
+            stats.triangles += hud;
         }
         ctx.queue.submit([encoder.finish()]);
         // 空、にじみの3段、仕上げは、三角形1枚ずつ。

@@ -72,6 +72,7 @@ impl Play {
             .place(self.drive.race.era(), &camera, focus, &mut self.stage);
         self.stage.place(self.car_model, car);
         Picture {
+            hud: self.drive.hud(),
             camera,
             focus,
             time: self.drive.elapsed,

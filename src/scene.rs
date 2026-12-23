@@ -277,6 +277,7 @@ impl Stage {
 
 /// 1フレームの絵に要る物の全部。
 pub struct Picture<'a> {
+    pub(crate) hud: crate::hud::Hud,
     pub camera: Camera,
     /// 影を集める中心。
     pub focus: Vec3,

@@ -3,6 +3,7 @@ use super::input::Input;
 use crate::{scene::car::Ride, start::Start};
 use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
 use serde_json::{Value, json};
+mod instruments;
 
 const CATCH_UP: u32 = 4;
 // 音のないとき、135 BPM の3拍を画面の時計で数える。
@@ -21,11 +22,14 @@ pub(super) struct Drive {
     sub_tick: f64,
     tunnel: u16,
     nitro: f32,
+    warped: u32,
+    finish_time: f32,
+    resuming: bool,
 }
 
 impl Drive {
     pub fn new(start: Start) -> Result<Self, String> {
-        let race = Race::new(start.table.tuning()?, start.era)?;
+        let race = start.race()?;
         Ok(Self {
             previous: *race.car(),
             input: Input::default(),
@@ -34,6 +38,9 @@ impl Drive {
             elapsed: 0.,
             tunnel: 0,
             nitro: 0.,
+            warped: 0,
+            finish_time: 0.,
+            resuming: false,
             ready: true,
             paused: false,
             practice: false,
@@ -48,6 +55,7 @@ impl Drive {
             *self = Self::new(self.start.clone()).expect("受け付けた開始条件");
         }
         if self.ready || self.paused {
+            self.resuming = self.paused;
             self.ready = false;
             self.paused = false;
             self.count = (COUNT_SECONDS * self.race.tuning().hz).ceil() as u16;
@@ -103,7 +111,7 @@ impl Drive {
                 self.paused = true;
             }
         }
-        if self.paused || self.ready || self.race.phase() == Phase::Finished {
+        if self.paused || self.ready {
             return;
         }
         let dt = if dt.is_finite() {
@@ -111,6 +119,10 @@ impl Drive {
         } else {
             0.
         };
+        if self.race.phase() == Phase::Finished {
+            self.finish_time += dt;
+            return;
+        }
         self.elapsed += dt;
         self.sub_tick += dt as f64 * self.race.tuning().hz;
         let steps = self.sub_tick.floor() as u32;
@@ -138,16 +150,19 @@ impl Drive {
 
         self.previous = *self.race.car();
         let before = self.race.phase();
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        let controls = self.start.scene_input(&self.race).unwrap_or(controls);
         self.race.step(controls);
+        if before == Phase::Running
+            && matches!(self.race.phase(), Phase::Tunnel | Phase::Finished)
+            && let Some(p) = self.race.last_passage()
+            && p.success
+        {
+            self.warped |= 1 << (p.lap - 1);
+        }
         if before == Phase::Tunnel {
             self.tunnel += 1;
-            let t = self.race.tuning();
-            let minimum = if self.race.last_passage().is_some_and(|p| p.success) {
-                t.tunnel_ticks
-            } else {
-                t.miss_tunnel_ticks
-            };
-            if self.tunnel >= minimum {
+            if self.tunnel >= self.gate_ticks() {
                 self.race.release();
                 self.tunnel = 0;
             }
@@ -195,6 +210,9 @@ impl Drive {
         let road = self.race.track().road(self.race.era(), c.s);
         json!({
             "phase": self.state(), "lap": laps.number(),
+            "warped": self.warped, "tunnelTurn": self.race.tunnel_angle(),
+            "length": self.race.track().length(),
+            "result": self.finish_time >= 2., "clockMillis": self.hud().total_millis,
             "laps": self.race.tuning().laps, "era": self.race.era().id(),
             "ticks": laps.ticks(), "millis": laps.total_millis(),
             "dist": c.dist, "progress": c.progress, "n": c.n, "psi": c.psi,

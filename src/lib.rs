@@ -1,5 +1,7 @@
 //! 本体。走りの計算と音をつなぎ、描き、ブラウザと Windows の入口を持つ。
 pub mod gpu;
+mod hud;
+mod ink;
 pub mod play;
 pub mod scene;
 pub mod screen;
