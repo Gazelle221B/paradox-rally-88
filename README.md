@@ -1,6 +1,8 @@
 # PARADOX RALLY 88
 
-ゲーム「PARADOX RALLY 88」の開発リポジトリです。
+ゲーム「PARADOX RALLY 88」の開発リポジトリです。3D は [Yoibi](https://github.com/Gazelle221B/yoibi) の土台(Rust + wgpu)から始めます。
 
-3D は [Yoibi](https://github.com/Gazelle221B/yoibi) の土台(Rust + wgpu)から始めます。
-
+- [企画書の原文](docs/game-design-brief.md)
+- [開発指針](docs/development-guidelines.md)
+- [ピッチ資料](https://claude.ai/artifact/3KEzyZKt8WpebBHQVp5AL9)(非公開)
+- [生成モデルの比較](https://claude.ai/artifact/YUEuGUQ9uffa2iMGfSkdfn)(非公開)
