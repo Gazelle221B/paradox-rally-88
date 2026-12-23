@@ -1,6 +1,6 @@
 # PARADOX RALLY 88 — Game Design Document
 
-**Version:** 0.1 · **Updated:** 2026-12-23 · [Features](#feature-index) · [Decisions](#decisions) · [Change log](#change-log)
+**Version:** 0.2 · **Updated:** 2026-12-23 · [Features](#feature-index) · [Decisions](#decisions) · [Change log](#change-log)
 
 ## Summary
 
@@ -36,37 +36,37 @@
 
 | 過去車への手 | 得るもの | 負うもの |
 |---|---|---|
-| 連ねる(何もしなければこうなる) | 歌、速さ、少しずつのニトロ | 相手のラインに縛られる |
-| 弾く(ニトロで当てる) | 残りのエネルギーを割増しで一度に | その過去車の歌が消える。先にニトロを1本払う |
-| 見送る | 自分のライン | 何ももらえない |
+| 連ねる(何もしなければこうなる) | 歌、速さ、少しずつ貯まるニトロ | 相手のラインに縛られる |
+| 弾く(ニトロで狙って当てる) | 今すぐ、ニトロ1本ぶんの速さ | その過去車の歌が消える。先に1本払うので、ゲージは貯まらない |
+| 見送る | 自分のライン | 何ももらえない。過去車は少しあとに、また現れる |
 
-良い過去は連ね、悪い過去は弾くのが基本です。どの手もいつも勝つ手にならないことは、[収支の検算](balance.md)で確かめました。実機ではまだ測っていません。
+良い過去は連ね、悪い過去は弾くのが基本です。[収支の検算](balance.md)で言えるのは、関わらない走りが最も遅く、良い過去を最後まで連ねるのが最も速く、ミスした過去は弾くほうが速い、という所までです。良い過去を連ねるか弾くかは、相手のラインに合わせる代償しだいで入れ替わり、計算では決着していません。M1 で測って合わせます。
 
 ## Feature index
 
 | Feature | Status | Scope | Summary | Docs |
 |---|---|---|---|---|
-| 走り | designed | MVP | 5つの操作。時代ごとの横と縦のグリップ。補助3段階 | [design](features/driving/design.md) |
-| 過去車 | designed | MVP | 毎周4台。1周目は先客が走る。記録からはラインだけを使う | [design](features/past-cars/design.md) |
-| トレイン(連結) | designed | MVP | 後ろに付くと列になり、増えるほど歌と速さが伸びる | [design](features/train/design.md) |
-| スマッシュとニトロ | designed | MVP | ニトロを焚いて当て、エネルギーを一度に取る | [design](features/smash-nitro/design.md) |
+| 走り | designed | MVP | 5つの操作。時代ごとの横と縦のグリップ。補助3段階。計算の順序 | [design](features/driving/design.md) |
+| 過去車 | designed | MVP | 毎周4台。1周目は先客が走る。記録からはラインと出来を使い、位置は式で決まる | [design](features/past-cars/design.md) |
+| トレイン(連結) | designed | MVP | 後ろに付くと列になり、増えるほど歌と速さが伸び、ゲージが貯まる | [design](features/train/design.md) |
+| スマッシュとニトロ | designed | MVP | ニトロで狙って当て、過去車1台を今すぐの1本に替える | [design](features/smash-nitro/design.md) |
 | ワープ | designed | MVP | 88マイルで次の時代へ。届かなければグリッチ着地 | [design](features/warp/design.md) |
 | 相棒の乗り出し | designed | MVP | 3台で窓から乗り出して熱唱。相棒は傷つかない | [design](features/companion/design.md) |
 | 音楽の反応 | designed | MVP | 連結数で歌が変わる。曲はトンネルで DJ のようにつなぐ | [design](features/music/design.md) |
 | コース | designed | MVP | 骨格1本、9コーナー、立体交差。時代は着せ替え | [design](features/course/design.md) |
-| クラッシュと残骸 | designed | MVP | 損は1周の中で閉じる。ぶつかった場所に残骸が残る | [design](features/crash-wreck/design.md) |
+| クラッシュと残骸 | designed | MVP | 時間の損は数秒で終わる。ぶつかった場所には、次の周から残骸が残る | [design](features/crash-wreck/design.md) |
 | カメラと画面表示 | designed | MVP | 速度は下中央。配置は全時代で同じ。光を弱める設定 | [design](features/camera-hud/design.md) |
-| 車3台 | designed | MVP は1台、1.0 で3台 | つり合い、曲がる、頑丈 | [design](features/cars/design.md) |
-| モードと続ける理由 | designed | MVP はアーケードのみ | デイリー・カオス、1周練習、解放、称号 | [design](features/modes/design.md) |
+| 車3台 | designed | MVP は1台、1.0 で3台 | つり合い、曲がる、頑丈。実在の車名とエンブレムは出さない | [design](features/cars/design.md) |
+| モードと続ける理由 | designed | MVP はアーケードのみ | 記録は合計タイム。デイリー・カオス、1周練習、解放、称号 | [design](features/modes/design.md) |
 | 走行データと公平さ | designed | MVP は保存のみ | 手元に保存し、1.0 からファイルで渡す | [design](features/run-data/design.md) |
 
 ## Milestones
 
 完了条件の全文は[範囲と完了条件](scope.md)にあります。
 
-1. **M0 走り:** 灰色のコースと箱の車 · 完了: 普通に走れば88に届き、最終コーナーの失敗で届かなくなる
-2. **M1 過去車:** 連結とスマッシュ · 完了: 初めての人が1レース目に3台連結へ入る(5人中4人)。1回目の Fun Test
-3. **M2 音:** 4つに分けた曲 · 完了: 連結数の変化が1拍以内に音へ出る
+1. **M0 走り:** 灰色のコースと箱の車 · 完了: 普通に走れば88に届き、最終コーナーで失敗すると届かない
+2. **M1 過去車:** 連結とスマッシュ · 完了: 初めての人が1レース目に3台連結へ入る(5人中4人)。1回目の Fun Test。連ねると弾くのつり合いに要る値を測る
+3. **M2 音:** 4つに分けた曲 · 完了: 連結数が変わってから、最初の音の反応まで1拍以内
 4. **M3 相棒:** 乗り出し · 完了: 3台で乗り出し、クラッシュの瞬間は車内にいる
 5. **M3.5 画質:** 80年代の最終直線 · 完了: ブラウザで 60 fps。1時代に何週かかるかを測る
 6. **M4 ワープ:** 2時代をつなぐ · 完了: 出口とドロップのずれが1フレーム以内。2回目の Fun Test
@@ -75,56 +75,63 @@
 
 ## Decisions
 
-却下した案と理由は[決定の詳細](decisions.md)にあります。日付はすべて 2026-12-23 です。
+却下した案と理由は[決定の詳細](decisions.md)にあります。日付はすべて 2026-12-23 です。「ユーザー決定」は、ユーザーが答えを出したものです(確認待ちだった5件と、音楽の追加)。
 
 | ID | Decision | Affects |
 |---|---|---|
 | D-001 | 目的は総タイム1つ。演技の点は順位に使わない | [モード](features/modes/design.md) |
-| D-002 | 既定の動きは連結。スマッシュはニトロで起こす | [トレイン](features/train/design.md)、[スマッシュ](features/smash-nitro/design.md) |
-| D-003 | 過去車1台がニトロ1本ぶんのエネルギーを持つ。ニトロの源は過去車だけ | [スマッシュ](features/smash-nitro/design.md) |
+| D-002 | 既定の動きは連結。スマッシュはニトロで起こす(当たる条件は → D-032 に置き換え) | [トレイン](features/train/design.md)、[スマッシュ](features/smash-nitro/design.md) |
+| D-003 | → D-033 に置き換え(過去車1台がニトロ1本ぶんのエネルギーを持つ。弾くと割増しで戻る) | [スマッシュ](features/smash-nitro/design.md) |
 | D-004 | スリップストリームは3台目で大きく伸ばす | [トレイン](features/train/design.md) |
 | D-005 | 過去車は毎周4台。1周目から先客がいる | [過去車](features/past-cars/design.md) |
 | D-006 | 数えるのは、前に連結している過去車だけ | [トレイン](features/train/design.md) |
-| D-007 | 過去車の速さは記録を使わない | [過去車](features/past-cars/design.md) |
+| D-007 | 過去車の速さは記録を使わない(動き方は → D-032 に置き換え) | [過去車](features/past-cars/design.md) |
 | D-008 | 過去車はプレイヤーとだけ干渉する | [過去車](features/past-cars/design.md) |
-| D-009 | 周回は5で固定。88未達でも次の時代へ進む **(確認待ち)** | [ワープ](features/warp/design.md) |
+| D-009 | 周回は5で固定。88未達でも次の時代へ進む(ユーザー決定) | [ワープ](features/warp/design.md) |
 | D-010 | トンネルは計測外。時間に効く入力は無い | [ワープ](features/warp/design.md) |
 | D-011 | ニトロは3本まで。拍に合わせるボーナスは無い | [スマッシュ](features/smash-nitro/design.md) |
-| D-012 | 88マイルは、最終直線でやっと届く速さ。1周は約1.43 km | [コース](features/course/design.md) |
+| D-012 | → D-031 に置き換え(88マイルは、最終直線でやっと届く速さ。1周は約1.43 km) | [コース](features/course/design.md) |
 | D-013 | コースは1本。バサースト型の筋書きに、立体交差とすり鉢を足す | [コース](features/course/design.md) |
 | D-014 | すり鉢から出口直線までは、どの時代でも硬い路面 | [コース](features/course/design.md)、[走り](features/driving/design.md) |
 | D-015 | グリップを横と縦に分ける | [走り](features/driving/design.md) |
 | D-016 | 1周目は80年代、最終周は超未来、間は乱数 | [ワープ](features/warp/design.md) |
-| D-017 | 手本の都市は時代ごとに1つ **(確認待ち)** | [コース](features/course/design.md) |
+| D-017 | 手本の都市は時代ごとに1つ(ユーザー決定) | [コース](features/course/design.md) |
 | D-018 | 3台の最高速と加速は同じ。差は横グリップと頑丈さ | [車3台](features/cars/design.md) |
 | D-019 | キーボードが基準。補助は3段階 | [走り](features/driving/design.md) |
 | D-020 | 相棒は傷つかない。声が無くても成り立つ | [相棒](features/companion/design.md) |
 | D-021 | 歌の段階と曲は勝敗に効かない | [音楽](features/music/design.md) |
 | D-022 | リアルタイム対戦は作らない | [モード](features/modes/design.md) |
 | D-023 | 続ける理由は、自分の過去が貯まること | [モード](features/modes/design.md) |
-| D-024 | MVP は2時代、1.0 は5時代、更新で7時代にする **(確認待ち)** | [範囲](scope.md) |
+| D-024 | MVP は2時代、1.0 は5時代、更新で7時代にする(ユーザー決定) | [範囲](scope.md) |
 | D-025 | Fun Test は企画書の3問で判断する | [範囲](scope.md) |
 | D-026 | 相棒は「LIVE」の小窓でも見せる。明滅は毎秒3回未満 | [カメラ](features/camera-hud/design.md) |
 | D-027 | 走りの共有はファイルが先、mistlib は後 | [走行データ](features/run-data/design.md) |
 | D-028 | 3DGS のワープ演出は 1.0 に入れない | [ワープ](features/warp/design.md) |
 | D-029 | 残骸は自分の激突だけ。当たると砕けて消える | [クラッシュ](features/crash-wreck/design.md) |
 | D-030 | 曲の作りと DJ のつなぎは開発指針の案を使う | [音楽](features/music/design.md) |
+| D-031 | 88の判定は 88.0 mph 以上。素の最高速は 100 mph、最終直線は 180 m | [コース](features/course/design.md)、[ワープ](features/warp/design.md)、[走り](features/driving/design.md) |
+| D-032 | 過去車は1つの式で動く。スマッシュは、ニトロで狙った過去車に当たったときだけ | [過去車](features/past-cars/design.md)、[スマッシュ](features/smash-nitro/design.md) |
+| D-033 | 弾くと、残りのエネルギーがそのまま戻る(#3 だけ1.25倍)。ゲージを貯めるのは連結 | [スマッシュ](features/smash-nitro/design.md)、[トレイン](features/train/design.md) |
+| D-034 | ミスありの過去車は、記録でミスした地点に着くと消える | [過去車](features/past-cars/design.md) |
+| D-035 | 記録の物差しは合計タイム1つ。比べるのは、時代の並びが同じレースどうし | [モード](features/modes/design.md) |
+| D-036 | 同じ回に起きたことの処理順、周が成り立つ条件、復帰の決まり | [走り](features/driving/design.md)、[クラッシュ](features/crash-wreck/design.md) |
+| D-037 | 予告は秒で決める。拍へ寄せるのは音と身振りだけ | [相棒](features/companion/design.md)、[音楽](features/music/design.md) |
+| D-038 | 4時代に減らすときの並びと、読めない時代の扱い | [ワープ](features/warp/design.md)、[範囲](scope.md) |
+| D-039 | 実在の車名とエンブレムを出さない。車の形を変える手は、出来上がりを見て決める(ユーザー決定) | [車3台](features/cars/design.md) |
+| D-040 | 題名は PARADOX RALLY 88。商標とぶつかったら変える。副題は足さない(ユーザー決定) | [範囲](scope.md) |
+| D-041 | 2000年代の4ジャンルをすべて使う。走行以外の画面にも曲を流す(ユーザー決定) | [音楽](features/music/design.md) |
 
 ## Open questions
 
-**確認待ち** — 下の推奨で書いてあります。変わったら該当する文書を直します。
-
-| # | 決めること | 推奨 [ASSUMPTION] |
-|---|---|---|
-| Q1 | 車の見た目をどこまで変えるか | エンブレムと車名を消し、共通のラリーキットと独自の塗装を足す。#4 はドアを外す。架空の名前を付ける |
-| Q2 | 商標を調べた結果しだいで、題名を変えてよいか | 公開前に調べ、ぶつかったら副題を足すか PARADOX を替える |
-| Q3 | 1.0 を5時代で出し、近世と近未来を後から足してよいか | よい |
-| Q4 | 手本の都市7つ | ハワイ島、カルカソンヌ、プラハ、東京、群馬の峠、重慶、シンガポール(軌道エレベーター) |
-| Q5 | 88に届かなくても次の時代へ進めてよいか | よい。+3.0秒、ドロップなし、ニトロ0の「グリッチ着地」 |
+0.1 で確認待ちだった5件は決まりました(D-009、D-017、D-024、D-039、D-040)。
 
 - **まだ決めない:** 相棒の声。差し込み口だけ用意する。
-- **危険:** いちばん大きいのは、連結が退屈か難しすぎるかに倒れること。M1 で測る。ほかは[心配な点と確かめ方](risks.md)。
+- **後で決める:** 車の形を変えるか(1.0 の完成が見えた段階で、出来上がりを見て決める。D-039)。題名を変えるか(公開前に商標を調べてから。D-040)。
+- **測って決める:** 連ねると弾くのつり合い(M1。[収支の検算](balance.md#m1-で測ること))。1.0 を5時代のまま出せるか(M3.5 で1時代の週数を測る)。
+- **危険:** いちばん大きいのは、連結が退屈か難しすぎるかに倒れること。次が、連ねると弾くのつり合いが、代償の値しだいで逆になること。どちらも M1 で測る。ほかは[心配な点と確かめ方](risks.md)。
 
 ## Change log
+
+**0.2 (2026-12-23):** レビューで見つかった食い違いを直した。88の判定と最高速(D-031)、過去車の動きとスマッシュの条件(D-032〜D-034)、記録の物差し(D-035)、処理の順序と復帰(D-036)、予告(D-037)、時代を減らすとき(D-038)。収支を規則どおりに数え直し、言えることと測ることを分けた。確認待ちの5件が決まり(D-039、D-040 を追加)、音楽に4ジャンルと画面の曲を足した(D-041)。
 
 **0.1 (2026-12-23):** 初版。13機能を設計し、D-001〜D-030 を記録。
