@@ -4,7 +4,7 @@
 
 ## 進め方
 
-- 遊びの設計は `docs/GDD.md` が正。技術・素材・権利は `docs/development-guidelines.md`。食い違ったら GDD を優先する。
+- 遊びの設計は `docs/GDD.md` が正。作り(技術)は `docs/TDD.md` が正。素材・権利・曲の作り方は `docs/development-guidelines.md`。食い違ったら、GDD、TDD、開発指針の順に優先する。
 - 規則や数値を変えるときは、`docs/features/<機能>/design.md` を先に直し、GDD の決定の表に1行足す。同じ数値を2か所に書かない。
 - 作業は Issue から始め、ブランチと PR で進める。main へ直接 push しない。小さくコミットする。
 - push の前に `python tools/check_repo.py` を通す。CI も同じものを動かす。
