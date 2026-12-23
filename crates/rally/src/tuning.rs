@@ -26,7 +26,7 @@ impl Convert for f64 {
     fn convert(value: f64, unit: &str, _hz: f64) -> Result<Self, String> {
         Ok(match unit {
             "mph" => value * MPH,
-            "度" => value.to_radians(),
+            "度" | "度/秒" => value.to_radians(),
             "%" => value / 100.0,
             _ => value,
         })
@@ -126,6 +126,8 @@ tuning! {
     /// 「次の区切りまで」を除いた、最小の長さ。
     tunnel_ticks: u16 = "トンネルの長さ", "秒";
     miss_tunnel_ticks: u16 = "未達のトンネル", "秒";
+    /// 筒の壁に沿って回る速さ。
+    tunnel_turn: f64 = "トンネルの回る速さ", "度/秒";
     laps: u16 = "周回", "回";
 
     /// 【プッシュの当たり判定】の左右と同じ値。

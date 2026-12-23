@@ -44,17 +44,16 @@ impl Boot {
         });
         Ok(Self { awake })
     }
-    /// `options` は JSON のオブジェクト。いま読む項目は無い。
+    /// `options` は外枠から受け取った起動設定。
     pub async fn launch(self, canvas: Canvas, options: String) -> Result<Game, JsError> {
-        serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&options)
-            .map_err(|e| fail(format!("起動の設定を読めない: {e}")))?;
+        let start = crate::start::Start::web(&options).map_err(fail)?;
         let instance = gpu::instance();
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))?;
         let ctx = Context::request(&instance, Some(&surface))
             .await
             .map_err(fail)?;
         let mut models = Models::default();
-        let play = Play::new(&mut models);
+        let play = Play::new(&mut models, start).map_err(fail)?;
         let size = (canvas.width(), canvas.height());
         let screen = Screen::new(ctx, surface, models, size).map_err(fail)?;
         let adapter = match adapter_name().await {
@@ -104,7 +103,19 @@ impl Game {
     pub fn resize(&mut self, w: u32, h: u32) {
         self.screen.resize(w, h);
     }
-    /// 1フレーム進めて描く。`dt` は秒。返す印(docs/tech/platform.md)は、まだ立てる物が無い。
+    pub fn key(&mut self, code: &str, down: bool) -> bool {
+        self.play.key(code, down)
+    }
+    pub fn begin(&mut self) {
+        self.play.begin();
+    }
+    pub fn pad(&mut self, axes: &[f32], buttons: &[f32]) {
+        self.play.pad(axes, buttons);
+    }
+    pub fn blur(&mut self) {
+        self.play.blur();
+    }
+    /// 1フレーム進めて描く。`dt` は秒。走行中は外枠にカーソルを隠すよう知らせる。
     pub fn frame(&mut self, dt: f32) -> Result<u32, JsError> {
         self.play.advance(dt);
         if self.screen.frame(&mut self.play).map_err(fail)? == Shown::Lost {
@@ -112,18 +123,17 @@ impl Game {
             self.screen
                 .replace_surface(self.instance.create_surface(target)?);
         }
-        Ok(0)
+        Ok(if self.play.running() { 8 } else { 0 })
     }
     /// 試験と測定のための、読むだけの値。
     pub fn observe(&self) -> String {
         let (width, height) = self.screen.size();
-        serde_json::json!({
-            "frame": self.screen.presented(),
-            "workers": self.awake.load(Ordering::Relaxed),
-            "adapter": self.adapter,
-            "width": width,
-            "height": height,
-        })
-        .to_string()
+        let mut state = self.play.observe();
+        state["frame"] = self.screen.presented().into();
+        state["workers"] = self.awake.load(Ordering::Relaxed).into();
+        state["adapter"] = self.adapter.as_str().into();
+        state["width"] = width.into();
+        state["height"] = height.into();
+        state.to_string()
     }
 }

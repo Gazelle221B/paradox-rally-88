@@ -119,6 +119,8 @@ impl Passage {
             return Car {
                 n: car.n,
                 psi: car.psi,
+                slip: car.slip,
+                steer: car.steer,
                 ..Car::at(track, track.length(), self.speed, gauge)
             };
         }

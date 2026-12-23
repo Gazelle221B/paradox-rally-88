@@ -87,7 +87,7 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
     let texture = gpu::target(&ctx.device, "capture", (w, h), format, usage);
     let view = texture.create_view(&Default::default());
     let mut models = Models::default();
-    let mut play = Play::new(&mut models);
+    let mut play = Play::new(&mut models, options.start.clone())?;
     let mut renderer = Renderer::new(&ctx, format, w, h, models);
     let mut stats = gpu::Stats::default();
     for _ in 0..options.frames.unwrap_or(1) {

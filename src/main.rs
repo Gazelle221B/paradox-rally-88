@@ -7,6 +7,7 @@ mod native;
 /// 起動の引数。
 #[cfg(not(target_arch = "wasm32"))]
 struct Options {
+    start: pr88::start::Start,
     /// 窓を出さずに描き、この PNG に書く。
     capture: Option<std::path::PathBuf>,
     width: u32,
@@ -18,12 +19,17 @@ struct Options {
 impl Options {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut options = Self {
+            start: pr88::start::Start::load()?,
             capture: None,
             width: 1600,
             height: 900,
             frames: None,
         };
         while let Some(name) = args.next() {
+            if name == "--mute" {
+                options.start.mute = true;
+                continue;
+            }
             let value = args.next().ok_or(format!("{name} の値が無い"));
             let number = |most: u32| {
                 let text = value.clone()?;
@@ -37,6 +43,16 @@ impl Options {
                 "--width" => options.width = number(8192)?,
                 "--height" => options.height = number(8192)?,
                 "--frames" => options.frames = Some(number(1_000_000)?),
+                "--era" | "--laps" | "--car" => options.start.set(&name[2..], &value?)?,
+                "--tune" => {
+                    let path = value?;
+                    let json = std::fs::read_to_string(&path)
+                        .map_err(|e| format!("調整値を読み込めません ({path}) {e}"))?;
+                    options
+                        .start
+                        .table
+                        .apply(json.trim_start_matches('\u{feff}'))?;
+                }
                 _ => return Err(format!("知らない引数: {name}")),
             }
         }
@@ -65,6 +81,11 @@ mod tests {
         assert_eq!(o.capture, Some("a.png".into()));
         assert_eq!((o.width, o.height, o.frames), (640, 360, Some(3)));
         assert_eq!(parse("").unwrap().frames, None);
+        let test = parse("--era ancient --mute --laps 2 --car 2").unwrap();
+        assert_eq!(test.start.era, rally::track::Era::Ancient);
+        assert!(test.start.mute);
+        assert_eq!(test.start.table.tuning().unwrap().laps, 2);
+        assert!(parse("--tune").is_err());
         for bad in ["--width", "--width 0", "--height x", "--frames -1", "--wat"] {
             assert!(parse(bad).is_err(), "{bad}");
         }

@@ -14,8 +14,9 @@ use std::{
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
-    event::WindowEvent,
+    event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    keyboard::PhysicalKey,
     window::{Window, WindowId},
 };
 
@@ -42,7 +43,7 @@ impl Running {
             .map_err(|e| e.to_string())?;
         let ctx = block(Context::request(&instance, Some(&surface)))?;
         let mut models = Models::default();
-        let play = Play::new(&mut models);
+        let play = Play::new(&mut models, options.start.clone())?;
         let screen = Screen::new(ctx, surface, models, window.inner_size().into())?;
         let (w, h) = screen.size();
         println!("{w}x{h} adapter=\"{}\"", screen.adapter());
@@ -101,6 +102,29 @@ impl ApplicationHandler for App {
         match (event, &mut self.running) {
             (WindowEvent::CloseRequested, _) => el.exit(),
             (WindowEvent::Resized(size), Some(r)) => r.screen.resize(size.width, size.height),
+            (WindowEvent::Focused(false), Some(r)) => r.play.blur(),
+            (
+                WindowEvent::KeyboardInput {
+                    event,
+                    is_synthetic: false,
+                    ..
+                },
+                Some(r),
+            ) if !event.repeat => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    // winit の KeyCode は DOM の event.code と同じ名前。
+                    r.play
+                        .key(&format!("{code:?}"), event.state == ElementState::Pressed);
+                }
+            }
+            (
+                WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    button: MouseButton::Left,
+                    ..
+                },
+                Some(r),
+            ) => r.play.begin(),
             _ => {}
         }
     }
