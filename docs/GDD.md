@@ -1,6 +1,6 @@
 # PARADOX RALLY 88 — Game Design Document
 
-**Version:** 0.2 · **Updated:** 2026-12-23 · [Features](#feature-index) · [Decisions](#decisions) · [Change log](#change-log)
+**Version:** 0.3 · **Updated:** 2026-12-23 · [Features](#feature-index) · [Decisions](#decisions) · [Change log](#change-log)
 
 ## Summary
 
@@ -40,14 +40,14 @@
 | 弾く(ニトロで狙って当てる) | 今すぐ、ニトロ1本ぶんの速さ | その過去車の歌が消える。先に1本払うので、ゲージは貯まらない |
 | 見送る | 自分のライン | 何ももらえない。過去車は少しあとに、また現れる |
 
-良い過去は連ね、悪い過去は弾くのが基本です。[収支の検算](balance.md)で言えるのは、関わらない走りが最も遅く、良い過去を最後まで連ねるのが最も速く、ミスした過去は弾くほうが速い、という所までです。良い過去を連ねるか弾くかは、相手のラインに合わせる代償しだいで入れ替わり、計算では決着していません。M1 で測って合わせます。
+狙いは「良い過去は連ね、悪い過去は弾く」です。[収支の検算](balance.md)で言えるのは、比べた範囲(代償0%、36の作戦と6つのニトロの使い方)で、関わらない走りが最も遅いこと、最も速い組が「全部連ねる」と「1台だけ弾いて残りを連ねる」であること、届いてすぐ消える過去(ミスが早い過去)は連ねても何ももらえないこと、までです。良い過去を連ねるか弾くかは、相手のラインに合わせる代償しだいで入れ替わり、計算では決着していません。M1 で測って合わせます。
 
 ## Feature index
 
 | Feature | Status | Scope | Summary | Docs |
 |---|---|---|---|---|
 | 走り | designed | MVP | 5つの操作。時代ごとの横と縦のグリップ。補助3段階。計算の順序 | [design](features/driving/design.md) |
-| 過去車 | designed | MVP | 毎周4台。1周目は先客が走る。記録からはラインと出来を使い、位置は式で決まる | [design](features/past-cars/design.md) |
+| 過去車 | designed | MVP | 毎周4台。1周目は先客が走る。記録からはラインと出来を使う。1台ごとに位置と状態を持ち、決まった地点で届く | [design](features/past-cars/design.md) |
 | トレイン(連結) | designed | MVP | 後ろに付くと列になり、増えるほど歌と速さが伸び、ゲージが貯まる | [design](features/train/design.md) |
 | スマッシュとニトロ | designed | MVP | ニトロで狙って当て、過去車1台を今すぐの1本に替える | [design](features/smash-nitro/design.md) |
 | ワープ | designed | MVP | 88マイルで次の時代へ。届かなければグリッチ着地 | [design](features/warp/design.md) |
@@ -64,7 +64,7 @@
 
 完了条件の全文は[範囲と完了条件](scope.md)にあります。
 
-1. **M0 走り:** 灰色のコースと箱の車 · 完了: 普通に走れば88に届き、最終コーナーで失敗すると届かない
+1. **M0 走り:** 灰色のコースと箱の車 · 完了: 普通に走れば88に届き、最終コーナーで失敗すると届かない(補助なしの3つの条件で確かめる)。復帰が近道にならない
 2. **M1 過去車:** 連結とスマッシュ · 完了: 初めての人が1レース目に3台連結へ入る(5人中4人)。1回目の Fun Test。連ねると弾くのつり合いに要る値を測る
 3. **M2 音:** 4つに分けた曲 · 完了: 連結数が変わってから、最初の音の反応まで1拍以内
 4. **M3 相棒:** 乗り出し · 完了: 3台で乗り出し、クラッシュの瞬間は車内にいる
@@ -107,19 +107,23 @@
 | D-026 | 相棒は「LIVE」の小窓でも見せる。明滅は毎秒3回未満 | [カメラ](features/camera-hud/design.md) |
 | D-027 | 走りの共有はファイルが先、mistlib は後 | [走行データ](features/run-data/design.md) |
 | D-028 | 3DGS のワープ演出は 1.0 に入れない | [ワープ](features/warp/design.md) |
-| D-029 | 残骸は自分の激突だけ。当たると砕けて消える | [クラッシュ](features/crash-wreck/design.md) |
+| D-029 | 残骸は自分の激突だけ(1.0 では、友だちの事故の場所を別に2つまで)。当たると砕けて消える | [クラッシュ](features/crash-wreck/design.md) |
 | D-030 | 曲の作りと DJ のつなぎは開発指針の案を使う | [音楽](features/music/design.md) |
 | D-031 | 88の判定は 88.0 mph 以上。素の最高速は 100 mph、最終直線は 180 m | [コース](features/course/design.md)、[ワープ](features/warp/design.md)、[走り](features/driving/design.md) |
-| D-032 | 過去車は1つの式で動く。スマッシュは、ニトロで狙った過去車に当たったときだけ | [過去車](features/past-cars/design.md)、[スマッシュ](features/smash-nitro/design.md) |
+| D-032 | 過去車は1つの式で動く(位置の式は → D-042 に置き換え)。スマッシュは、ニトロで狙った過去車に当たったときだけ | [過去車](features/past-cars/design.md)、[スマッシュ](features/smash-nitro/design.md) |
 | D-033 | 弾くと、残りのエネルギーがそのまま戻る(#3 だけ1.25倍)。ゲージを貯めるのは連結 | [スマッシュ](features/smash-nitro/design.md)、[トレイン](features/train/design.md) |
-| D-034 | ミスありの過去車は、記録でミスした地点に着くと消える | [過去車](features/past-cars/design.md) |
+| D-034 | ミスありの過去車は、一度届いたあと、記録でミスした地点に着くと消える | [過去車](features/past-cars/design.md) |
 | D-035 | 記録の物差しは合計タイム1つ。比べるのは、時代の並びが同じレースどうし | [モード](features/modes/design.md) |
-| D-036 | 同じ回に起きたことの処理順、周が成り立つ条件、復帰の決まり | [走り](features/driving/design.md)、[クラッシュ](features/crash-wreck/design.md) |
+| D-036 | 同じ回に起きたことの処理順、周が成り立つ条件、復帰の決まり(戻ったときの速度は → D-043 に置き換え) | [走り](features/driving/design.md)、[クラッシュ](features/crash-wreck/design.md) |
 | D-037 | 予告は秒で決める。拍へ寄せるのは音と身振りだけ | [相棒](features/companion/design.md)、[音楽](features/music/design.md) |
 | D-038 | 4時代に減らすときの並びと、読めない時代の扱い | [ワープ](features/warp/design.md)、[範囲](scope.md) |
 | D-039 | 実在の車名とエンブレムを出さない。車の形を変える手は、出来上がりを見て決める(ユーザー決定) | [車3台](features/cars/design.md) |
 | D-040 | 題名は PARADOX RALLY 88。商標とぶつかったら変える。副題は足さない(ユーザー決定) | [範囲](scope.md) |
 | D-041 | 2000年代の4ジャンルをすべて使う。走行以外の画面にも曲を流す(ユーザー決定) | [音楽](features/music/design.md) |
+| D-042 | 過去車は1台ごとに位置と状態を持つ。車間は 12 m で固定。1回の計算は11段 | [過去車](features/past-cars/design.md)、[走り](features/driving/design.md)、[トレイン](features/train/design.md)、[スマッシュ](features/smash-nitro/design.md) |
+| D-043 | 事故から戻ったときの速度は、30 mph と「進んだ距離の最大を最後に更新した回の速度」の小さいほう | [クラッシュ](features/crash-wreck/design.md)、[走り](features/driving/design.md) |
+| D-044 | OVERDRIVE を、計算の上の状態と、拍に合わせる演出に分ける | [トレイン](features/train/design.md)、[相棒](features/companion/design.md)、[音楽](features/music/design.md) |
+| D-045 | 保存する走りを、ゴースト用と先客用に分ける。デイリー・カオスに、友だちの走りと事故の場所を使わない | [走行データ](features/run-data/design.md)、[モード](features/modes/design.md) |
 
 ## Open questions
 
@@ -131,6 +135,8 @@
 - **危険:** いちばん大きいのは、連結が退屈か難しすぎるかに倒れること。次が、連ねると弾くのつり合いが、代償の値しだいで逆になること。どちらも M1 で測る。ほかは[心配な点と確かめ方](risks.md)。
 
 ## Change log
+
+**0.3 (2026-12-23):** 2回目のレビューで見つかった、規則と計算の食い違いを直した。過去車を「1台ごとに位置と状態を持つ」形にまとめ、1回の計算の順序を11段にした(D-042)。事故から戻ったときの速度(D-043)、OVERDRIVE の状態と演出(D-044)、保存する走りの種類(D-045)を決めた。検算を、この決まりどおりの毎秒60回の計算に書き直した(全部連結 +6.09秒、全部弾く +4.10秒、入れ替わり点 約1.2%)。結論を、比べた範囲に限って書き直した。M0 で88を確かめる条件を、補助なし・過去車なし・ニトロを焚く位置を決めた形にした。
 
 **0.2 (2026-12-23):** レビューで見つかった食い違いを直した。88の判定と最高速(D-031)、過去車の動きとスマッシュの条件(D-032〜D-034)、記録の物差し(D-035)、処理の順序と復帰(D-036)、予告(D-037)、時代を減らすとき(D-038)。収支を規則どおりに数え直し、言えることと測ることを分けた。確認待ちの5件が決まり(D-039、D-040 を追加)、音楽に4ジャンルと画面の曲を足した(D-041)。
 

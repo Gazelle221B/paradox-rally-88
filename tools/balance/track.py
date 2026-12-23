@@ -170,10 +170,15 @@ ERAS = [  # (id, 名前, 横グリップ, 縦グリップ, 最高速の倍率)
     ("farfut",    "超未来(磁力と光)",        1.20, 1.20, 1.00),   # 最高速は上げない
 ]
 
-def grips(pts, mu_lat, mu_long):
+def grips(pts, mu_lat, mu_long, finish=None):
+    """地点ごとの横グリップと縦グリップ。滑走路は、時代の値と下限 0.70 の大きいほう。
+    finish = (横, 縦) を渡すと、滑走路ではその値をそのまま使う(車ごとの差を滑走路に入れないとき用。cars.py)。"""
     la, lo = [], []
     for p in pts:
         f = p["id"] in FINISH
+        if f and finish is not None:
+            la.append(finish[0]); lo.append(finish[1])
+            continue
         la.append(max(mu_lat, FINISH_FLOOR) if f else mu_lat)
         lo.append(max(mu_long, FINISH_FLOOR) if f else mu_long)
     return la, lo
@@ -204,14 +209,15 @@ def envelope(pts, la, lo, cm=1.0, static_mul=None, brake_mul=1.0):
     return vlim, env
 
 def lap_profile(pts, mu_lat, mu_long, vtop_mul=1.0, boost=None, v_start=None, corner_mul=None,
-                static_mul=None, brake_mul=1.0, info=None):
+                static_mul=None, brake_mul=1.0, info=None, finish=None):
     """速度プロファイル。
     boost(p, t, v) -> (最高速の倍率, 加速の倍率): スリップストリームやニトロ。
     corner_mul(p, t) -> コーナー限界速度の倍率(1未満で遅いラインを表す)。その時点の倍率でブレーキの逆算もやり直す。
     v_start を与えると、その速度で s=0(ゲート出口)を出る。
-    info に辞書を渡すと、over(倍率が変わった直後に、ブレーキが間に合わずコーナーの限界を超えた回数)を入れる。"""
+    info に辞書を渡すと、over(倍率が変わった直後に、ブレーキが間に合わずコーナーの限界を超えた回数)を入れる。
+    finish = (横, 縦) を渡すと、滑走路ではその値を使う(grips を参照)。"""
     n = len(pts)
-    la, lo = grips(pts, mu_lat, mu_long)
+    la, lo = grips(pts, mu_lat, mu_long, finish)
     envs = {1.0: envelope(pts, la, lo, 1.0, static_mul, brake_mul)}
     v = min(v_start if v_start else V88, 99.0)
     t = 0.0
@@ -381,9 +387,10 @@ if __name__ == "__main__":
     print(f"\n=== 4. 最終直線 {P['J']} m とゲート(判定 {JUDGE_MPH:.1f} mph 以上。1970-80年代)===")
     v_clean = era_rows[3]["bowl_exit"]
     cases = [("きれいに出る", v_clean)] + [(f"こすり{n}回(×0.85^{n})", v_clean * 0.85 ** n) for n in (1, 2, 3, 4)] + \
-            [("クラッシュして復帰", 30.0), ("入口で止まる", 0.0)]
+            [("入口を 30 mph で通る", 30.0), ("入口で止まる", 0.0)]
     cols = [("単独", 0.0, None), ("連結1", 0.02, None), ("連結2", 0.04, None), ("連結3", 0.08, None), ("連結4", 0.10, None)]
-    print("ゲートを通る速度 mph(○=88 以上)。ニトロは1本。「すぐ」=入口で焚く、「最適」=ゲートの速度が最も高くなる位置で焚く")
+    print("ゲートを通る速度 mph(○=88 以上)。補助なし。ニトロは1本。「すぐ」=入口で焚く、「最適」=ゲートの速度が最も高くなる位置で焚く")
+    print("連結の列は「その台数を連ねたまま入口を通った」と仮に置いた値。クラッシュ・落下・復帰の直後は列が切れているので、事故のあとに当てはまるのは単独とニトロの列だけ")
     print(f"{'すり鉢の出方':<18} 出口mph  " + "  ".join(f"{c[0]:<8}" for c in cols) + "  ニトロすぐ  ニトロ最適(焚く位置)  単独で88に届く位置")
     gate_rows = []
     for name, vm_ in cases:
@@ -406,11 +413,34 @@ if __name__ == "__main__":
         tn, tb = gate_threshold(mlo, nitro='now'), gate_threshold(mlo, nitro='best')
         thr_rows.append(dict(id=eid, solo=th[0], link=th[1:], nitro_now=tn, nitro_best=tb))
         print(f"  {name:<22} 単独 {th[0]:4.1f} / 連結1 {th[1]:4.1f} / 連結2 {th[2]:4.1f} / 連結3 {th[3]:4.1f} / 連結4 {th[4]:4.1f} / ニトロすぐ {tn:4.1f} / ニトロ最適 {tb:4.1f}")
-    print("\nニトロを焚いて 88 に届く位置の範囲(最終直線の入口からの m。1970-80年代)")
-    for name, vm_ in (("こすり3回", v_clean * 0.85 ** 3), ("クラッシュして復帰(30 mph)", 30.0), ("入口で止まる", 0.0)):
+    print("\nすり鉢を何回こすっても届くか(時代ごと。単独、補助なし、ニトロなし。こすり1回で速度 ×0.85)")
+    scrape_rows = []
+    for er, th in zip(era_rows, thr_rows):
+        (eid, name, mla, mlo, vm) = next(e for e in ERAS if e[0] == er["id"])
+        gs = [final_straight(er["bowl_exit"] * 0.85 ** n * MPH, mlo, vtop_mul=vm)[0] / MPH for n in range(0, 7)]
+        n_ok = max(n for n in range(0, 7) if gs[n] >= JUDGE_MPH)
+        assert n_ok < 6                                  # 数えた回数の中に、届かなくなる回がある
+        scrape_rows.append(dict(id=eid, bowl_exit=er["bowl_exit"], solo=th["solo"], gates=gs, n_ok=n_ok))
+        print(f"  {name:<22} すり鉢の出口 {er['bowl_exit']:4.1f} mph / 単独で届く入口の最低速度 {th['solo']:4.1f} mph / "
+              + " / ".join(f"{n}回 {er['bowl_exit'] * 0.85 ** n:4.1f} → {gs[n]:4.1f}{'○' if gs[n] >= JUDGE_MPH else '×'}" for n in range(0, 6)) + f" / 届くのは {n_ok} 回まで")
+    print("\nM0 の合否に使う条件(補助なし、過去車なし。入口の速度と、ニトロを焚く位置を決めて走る)")
+    m0_rows = []
+    for (eid, name, mla, mlo, vm) in ERAS:
+        if eid not in ("y1980", "ancient"):
+            continue
+        g40 = final_straight(40 * MPH, mlo)[0] / MPH
+        g30 = final_straight(30 * MPH, mlo)[0] / MPH
+        g30n = final_straight(30 * MPH, mlo, nitro_at=110.0)[0] / MPH
+        m0_rows.append(dict(id=eid, v40=g40, v30=g30, v30_nitro110=g30n))
+        print(f"  {name:<22} 入口 40 mph・ニトロなし {g40:5.2f}{'○' if g40 >= JUDGE_MPH else '×'} / 入口 30 mph・ニトロなし {g30:5.2f}{'○' if g30 >= JUDGE_MPH else '×'}"
+              f" / 入口 30 mph・入口から 110 m でニトロ1本 {g30n:5.2f}{'○' if g30n >= JUDGE_MPH else '×'}")
+    print("\nニトロを焚いて 88 に届く位置の範囲(最終直線の入口からの m。1970-80年代、単独)")
+    for name, vm_ in (("こすり3回", v_clean * 0.85 ** 3), ("入口を 30 mph で通る", 30.0), ("入口で止まる", 0.0)):
         w = nitro_window(vm_ * MPH, 0.80)
         print(f"  {name:<22} " + (f"{w[0]:.0f}〜{w[1]:.0f} m(ゲートの {P['J'] - w[1]:.0f}〜{P['J'] - w[0]:.0f} m 手前)" if w else "どこで焚いても届かない"))
-    print("\n最終直線の途中から 30 mph で走り直したとき(クラッシュや復帰のあと)。ゲートを通る速度 mph")
+    print("  入口を 30 mph で通り、焚く位置を変えたとき: "
+          + " / ".join(f"{at} m {final_straight(30 * MPH, 0.80, nitro_at=float(at))[0] / MPH:.2f}" for at in (0, 110, 170, 177, 178, 179, 180)) + " mph")
+    print("\n最終直線の途中から 30 mph で走り直したとき(クラッシュや復帰のあと。補助なし)。ゲートを通る速度 mph")
     print("  ゲートまで   単独    ニトロ1本  2本    3本")
     restart_rows = []
     for d in (180, 150, 120, 100, 90, 80, 70, 60, 50):
@@ -421,6 +451,11 @@ if __name__ == "__main__":
     print("\n初回の88アシスト(最初のレースの最初のゲートだけ)。88 に届く入口の最低速度 mph")
     for name, vmul, amul in (("加速だけ +10%", 1.00, 1.10), ("最高速と加速を +10%", 1.10, 1.10)):
         print(f"  {name:<18} {gate_threshold(0.80, vtop_mul=vmul, a_mul=amul):4.1f}(古代 {gate_threshold(0.45, vtop_mul=vmul, a_mul=amul):4.1f})")
+    a0 = final_straight(30 * MPH, 0.80, L=80.0, vtop_mul=1.10, a_mul=1.10)[0] / MPH
+    ab = [max(final_straight(30 * MPH, 0.80, nitro_at=float(k), bars=b, L=80.0, vtop_mul=1.10, a_mul=1.10)[0] for k in range(0, 81)) / MPH for b in (1, 2, 3)]
+    print(f"  アシスト中に、ゲートまで 80 m から 30 mph で走り直したとき(いちばん効く位置で焚く): ニトロなし {a0:.1f}{'○' if a0 >= JUDGE_MPH else '×'} / "
+          + " / ".join(f"{b}本 {g:.1f}{'○' if g >= JUDGE_MPH else '×'}" for b, g in zip((1, 2, 3), ab)))
 
-    json.dump(dict(X=X, Y=Y, total=total, rows=rows, eras=era_rows, ideal80=T, gate=gate_rows, thresholds=thr_rows, restart=restart_rows),
+    json.dump(dict(X=X, Y=Y, total=total, rows=rows, eras=era_rows, ideal80=T, gate=gate_rows, thresholds=thr_rows, restart=restart_rows,
+                   scrapes=scrape_rows, m0=m0_rows),
               open(sys.argv[1] if len(sys.argv) > 1 else "track_out.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)

@@ -5,7 +5,8 @@
 比べ方の決まり
 - 車の違いは、その車の値をすべて同時に入れて比べる。1つの値だけを変えた結果は「倍率だけの効き」と分けて書く
 - 最高速と加速は「エンジンの値」。路面で実際に出る加速は、縦グリップの上限(0.75 × 縦グリップ × g)で頭打ちになる
-- 滑走路(すり鉢・最終直線・出口直線)の未舗装の時代は、どの車もグリップの下限 0.70 をそのまま使う(車の差を入れない)
+- 未舗装の時代(古代・中世・近世)の滑走路(すり鉢・最終直線・出口直線)には、車の差を入れない。
+  3台とも「時代の値と下限 0.70 の大きいほう」を使う(近世の横は 0.72、ほかは 0.70)。舗装の時代は、滑走路も道のほかの所と同じ扱い
 """
 import track as T
 import balance as B
@@ -22,10 +23,12 @@ CARS = [  # 名前, 最高速, 加速, 横(舗装), 横(未舗装), 縦(未舗�
 REF = ("参考(最高速 +2%、加速 +4%、横 −1.5%)", 1.02, 1.04, 0.985, 0.985, 1.00, 1.00)
 
 def grips_of(car, era):
-    """その車が、その時代で使う横グリップと縦グリップ。"""
+    """その車が、その時代で使う (横グリップ, 縦グリップ, 滑走路で使う値)。
+    滑走路で使う値は、未舗装の時代だけ (横, 縦) を返す(車の差を入れない)。舗装の時代は None(道のほかの所と同じ式)。"""
     eid, ename, mla, mlo, evm = era
-    dirt = eid in DIRT
-    return mla * (car[4] if dirt else car[3]), mlo * (car[5] if dirt else 1.0)
+    if eid in DIRT:
+        return mla * car[4], mlo * car[5], (max(mla, T.FINISH_FLOOR), max(mlo, T.FINISH_FLOOR))
+    return mla * car[3], mlo, None
 
 def with_engine(car, fn):
     """最高速と加速の倍率を一時的に入れて fn を呼ぶ。"""
@@ -39,23 +42,24 @@ def with_engine(car, fn):
 
 def lap(car, era):
     """理想走行の1周。戻り値: (秒, ゲートの速度 mph, すり鉢の出口 mph, 88 に届く位置 m, 単独で届く入口の最低速度 mph)"""
-    mla, mlo = grips_of(car, era)
+    mla, mlo, fin = grips_of(car, era)
+    mlo_j = fin[1] if fin else mlo            # 最終直線で使う縦グリップ
     def run():
-        prof, t, vend = T.steady_lap(PTS, mla, mlo, era[4])
+        prof, t, vend = T.steady_lap(PTS, mla, mlo, era[4], finish=fin)
         vI = [q for q in prof if q["id"] == "J"][0]["v"]
-        vg, x88, _ = T.final_straight(vI, mlo)
-        return t, vg / MPH, vI / MPH, x88, T.gate_threshold(mlo)
+        vg, x88, _ = T.final_straight(vI, mlo_j)
+        return t, vg / MPH, vI / MPH, x88, T.gate_threshold(mlo_j)
     return with_engine(car, run)
 
 def five_laps(car, era, plan, **kw):
     """その車の値をすべて入れた5周(方針は探した範囲での最良)。"""
-    mla, mlo = grips_of(car, era)
+    mla, mlo, fin = grips_of(car, era)
     keep = B.P["PREMIUM"]
     B.P["PREMIUM"] = car[6]
     try:
         if plan == "best":
-            return with_engine(car, lambda: B.best_plan(era=(mla, mlo, era[4]), **kw))
-        return with_engine(car, lambda: B.best_race(plan, era=(mla, mlo, era[4]), **kw))
+            return with_engine(car, lambda: B.best_plan(era=(mla, mlo, era[4], fin), **kw))
+        return with_engine(car, lambda: B.best_race(plan, era=(mla, mlo, era[4], fin), **kw))
     finally:
         B.P["PREMIUM"] = keep
 
@@ -79,8 +83,8 @@ if __name__ == "__main__":
     v_clean = lap(CARS[0], T.ERAS[3])[2]
     for era in T.ERAS:
         t, vg, vI, x88, th = lap(REF, era)
-        mla, mlo = grips_of(REF, era)
-        stop = with_engine(REF, lambda: T.final_straight(0.0, mlo)[0] / MPH)
+        mla, mlo, fin = grips_of(REF, era)
+        stop = with_engine(REF, lambda: T.final_straight(0.0, fin[1] if fin else mlo)[0] / MPH)
         print(f"   {era[1]:<22} {t:6.2f} 秒({t - base[era[0]]:+.2f}) / きれいに出て 88 に届く位置 {x88:3.0f} m(最終直線の {x88 / J * 100:.0f}%)"
               f" / 単独で届く入口の最低速度 {th:4.1f} mph(基準の車は {lap(CARS[0], era)[4]:4.1f})/ 入口で止まったときのゲート {stop:4.1f} mph")
     th80 = lap(REF, T.ERAS[3])[4]
