@@ -2,4 +2,5 @@
 
 ゲーム「PARADOX RALLY 88」の開発リポジトリです。
 
-ゲームエンジンと技術構成は未定です。
+3D は [Yoibi](https://github.com/Gazelle221B/yoibi) の土台(Rust + wgpu)から始めます。
+
