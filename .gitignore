@@ -1,0 +1,15 @@
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ログ・一時ファイル
+*.log
+*.tmp
+
+# 秘密情報
+.env
+.env.*
+!.env.example
+
+# エンジン固有の除外設定は、エンジン決定後に追加する
