@@ -1,0 +1,98 @@
+# 素材一覧
+
+2026-12-23 時点。GDD の材料です。**自作は可能な限り減らす**方針で、「手持ち → 無料(CC0など) → ストアで追加」の順に当てます。
+
+- 手持ちのパッケージは名前だけを確認した。中身はまだ開いていない。
+- 追加候補の価格、枚数、三角形の数は、商品ページの記載(税別の米ドル)。見た目は商品画像だけで確認した。
+- ストアの商品は、AssetBank を開いた状態で商品ページの「Open in Unity」を押して入れる(手順は開発指針の9章)。価格が表示されていても、このアカウントではそのまま入ることがある。**「Open in Unity」ではなく購入ボタンが出た商品は、買う前に確認を取る。**
+- Unity 用のシェーダー、スクリプト、VFX は動かない。使うのは形、画像、音、動きだけ。
+
+## 主役
+
+| 要るもの | 使うもの | 状態 |
+|---|---|---|
+| 主役の車 | 1980s Classic Car #4 Variant、#2 Fully Featured、Muscle Car #3 Variant | **決定**。G ドライブにダウンロード済み |
+| 既定の相棒 | **アイリス(Ailis)** | 有力候補(ユーザー提案)。下の節を参照 |
+| 相棒の踊り | [Human Dance Animations FREE](https://assetstore.unity.com/packages/3d/animations/human-dance-animations-free-161313)(120 BPM、無料) | 追加 |
+| 運転・助手席の姿勢 | [Tactical Car Driving](https://assetstore.unity.com/packages/3d/animations/tactical-car-driving-373432)($12.99、278種) | 追加 |
+
+座って踊る専用の動きは見つからなかった。下半身は座り姿勢、上半身は踊り、と合成する。
+
+## 時代ごとの景色
+
+| 時代 | 手持ち | 追加の第一候補 |
+|---|---|---|
+| 古代 | Forest / Mountain Environment - Dynamic Nature | [Realistic Dinosaur Pack](https://assetstore.unity.com/packages/3d/characters/creatures/realistic-dinosaur-pack-116979)($40、7種、動き付き)、[L.V.E 2019](https://assetstore.unity.com/packages/tools/terrain/l-v-e-2019-lava-volcano-environment-2019-147383)($35、溶岩の岩と地面)、[Ferns Package](https://assetstore.unity.com/packages/3d/vegetation/plants/ferns-package-222003)($5.99、シダ27種) |
+| 中世 | Meadow Environment、Country Landscape | [Crusader Castle](https://assetstore.unity.com/packages/3d/environments/historic/crusader-castle-206821)($44.99、379部品、3段階の形)、[Mounted Knight](https://assetstore.unity.com/packages/3d/characters/humanoids/humans/mounted-knight-7269)($35、騎士と馬、動き37種) |
+| 近世 | OWA City Core Kit | [Historical Old City](https://assetstore.unity.com/packages/3d/environments/historic/historical-old-city-181409)($19.99、石畳の街。電柱は外す)、[Theatre](https://assetstore.unity.com/packages/3d/environments/historic/theatre-exterior-and-interior-pack-158203)($9.99)、[Horse Drawn Carriage](https://assetstore.unity.com/packages/3d/vehicles/land/horse-drawn-carriage-collection-114904)($14.99)、[Napoleonic Character Pack](https://assetstore.unity.com/packages/3d/characters/humanoids/napoleonic-character-pack-74630)($15) |
+| 1970〜80年代 | Racing Track - Night City、Japanese City、Japanese Night City、50s 60s and 70s Variant Car Pack | なし |
+| 現代 | Mountain Valley - Scene HQ、Racing Track 2、High Speed Race Track、Realistic Race Track Airfield、HQ Car Collection、High Detail City 2 | なし |
+| 近未来 | HONG KONG Chinese City | [Cyberpunk Megapolis](https://assetstore.unity.com/packages/3d/environments/sci-fi/cyberpunk-megapolis-376952)($22.49、高層ビルと高架。商品ページに AI 使用の表示あり)、[Fly Cars Pack](https://assetstore.unity.com/packages/3d/vehicles/land/fly-cars-pack-162746)($4.99、空飛ぶ車12台) |
+| 超未来 | なし | [Circular Sci-Fi space station](https://assetstore.unity.com/packages/3d/environments/sci-fi/circular-sci-fi-space-station-313412)($24.99、環状の基地)、[Space Skyboxes 4K Free](https://assetstore.unity.com/packages/2d/textures-materials/sky/space-skyboxes-4k-free-354458)(無料) |
+
+## 全時代で使うもの
+
+| 要るもの | 使うもの | 追加費用 |
+|---|---|---:|
+| 路面の画像 | [Poly Haven](https://polyhaven.com/license)、[ambientCG](https://docs.ambientcg.com/license/)(どちらも CC0)。濡れたアスファルト、砂利、泥、石畳、岩、鋼板がそろう | 0 |
+| 空と映り込み | Poly Haven の HDRI(CC0) | 0 |
+| 路面の汚れ、道路小物、障害物 | Road Decal Pack 01、Road Props Collection、Industrial Shipping Container Pack(手持ち) | 0 |
+| 観客と街の人 | Realistic Modern Character Pack、Audience and Spectators Animation Pack(手持ち)。80年代の服は画像を描き替える | 0 |
+| 爆発、煙、火 | [Unity Labs の連番画像](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks)(CC0)。足りなければ [Realistic 6D Lighting Explosions](https://assetstore.unity.com/packages/vfx/particles/fire-explosions/realistic-6d-lighting-explosions-pack-291615)($8) | 0〜8 |
+| 壊れた車 | [Destroyed car](https://assetstore.unity.com/packages/3d/vehicles/destroyed-car-139331)($4.99) | 4.99 |
+| エンジン音、タイヤ音 | Muscle Car / JDM / Exotic / Vintage / Rally Engine Sounds、Wheel Debris Sounds など(手持ち) | 0 |
+| 画面の操作音 | UI SFX Mega Pack(手持ち) | 0 |
+| 雨、風、雷 | Ambient Sounds、Enviro 3(手持ち。中に入っているかは要確認) | 0 |
+| 恐竜の声 | [Dinosaur Vocalizations](https://assetstore.unity.com/packages/audio/sound-fx/creatures/dinosaur-vocalizations-218278)($15、228音) | 15 |
+| 歓声 | [Sports Crowd Reactions](https://assetstore.unity.com/packages/audio/sound-fx/sports-crowd-reactions-66557)($13.99) | 13.99 |
+| 衝突音 | [Impacts & Breaks](https://assetstore.unity.com/packages/audio/sound-fx/foley/impacts-breaks-destruction-crash-sound-fx-pack-402352)($9.99) | 9.99 |
+| 時空移動の音 | [Sci-Fi Whoosh](https://assetstore.unity.com/packages/audio/sound-fx/sci-fi-whoosh-sound-effects-pack-222788)($4.99) | 4.99 |
+
+ストアで追加する第一候補をすべて買う場合の表示価格は、主役の車3台を除いて約 $343 です。
+
+## 自作するもの
+
+素材では代えられないものだけを残します。
+
+- **コースの骨格**(曲がる順番、合流ゾーン、最終直線)。全時代で共通のため。
+- **超未来の光ファイバーの道**と、時空移動のトンネル。形ではなく計算で描く。
+- **過去車のホログラム**。主役の車の形を使い、材質だけ変える。
+- 溶岩の流れ、立体広告、雨と濡れ、火花、ガラス片。画像は素材を使い、動きだけ作る。
+- 描画、走り、音の切り替えのプログラム。
+
+## 既定の相棒の候補
+
+**第一候補: アイリス(Ailis)。** 公式の設定が「歌うアンドロイド」で、ヘッドホンを着けています。相棒が歌うこのゲームに合います。
+
+[Ailis Art License](https://anotherball.notion.site/Ailis-Art-License-061c018f211b40d59874d2cf30234218) の原文(2023-05-01 更新)で確かめたこと:
+
+| 項目 | 内容 |
+|---|---|
+| ゲームに使えるか | 使える。利用範囲に「アプリ、ゲーム、音楽、音声作品や2D/3Dモデルなどの作成、配信、販売」と書かれている |
+| 費用 | 無料。個人・法人、営利・非営利を問わない。累計収益が200万ドルを超えるときは許諾が要る |
+| 表記 | 「Fan creation of Ailis by IZUMO.com」を概要欄などに書く |
+| 形式 | VRM、FBX、Blender、Maya、3ds Max、MMD、Unity、Live2D。VRM の基本の表情と揺れものは設定済み。2023-06 の Ver2.0 で表情が追加された |
+| 生成 AI | **アイリスの素材を使った AI 学習と AI 画像生成は、個人利用だけ。** ゲームの絵や宣伝動画を、アイリスの素材から AI で作らない |
+| 避けること | 公式と誤解される題名や見せ方、暴力的な表現、公序良俗に反する使い方 |
+| 書かれていないこと | 元のモデルファイルをそのまま再配布してよいか。ブラウザ版ではデータが利用者に届くので、VRM を直接置かず pak に固める |
+
+- CC0 ではなく、著作権は IZUMO(現 AnotherBall)にある。規約は予告なく変わることがあるので、入手した日の規約を保存しておく。
+- **配布元の izumo.com は、2026-12-23 時点でつながらない。** ただし、公式サイトがリンクしていた[ダウンロード用のフォーム](https://docs.google.com/forms/d/e/1FAIpQLSewmvb712itu2Q9PhCjf9w3FZf6xuybAOv2ZwiEDv7wTtIo9Q/viewform)は、まだ開ける。質問に答えて規約に同意すると、ダウンロード先が表示される。その先が生きているかは未確認。非公式の複製は使わない。
+- 口パク用の「あいうえお」の表情があるかは、入手してから確かめる。
+- AI で作った声や歌をアイリスに当てることは、規約に書かれていない。公開前に AnotherBall へ問い合わせる。
+
+控えの候補:
+
+| 候補 | 良い点 | 気をつける点 |
+|---|---|---|
+| [つくよみちゃん公式3Dモデル タイプA](https://tyc.rei-yumesaki.net/material/avatar/3d-a/) | 公式 VRM。ソフトへの収録を原文で許可。無改変データもソフトに収録する形なら再配布可 | クレジット必須。利用者にも規約を守ってもらう文面が要る |
+| [ユニティちゃん](https://unity3d.jp/unity-chan/license?lang=ja) | Unity 以外のエンジンでも使える。歌と踊りの公式データがある | 公式 VRM がなく、変換が要る。ライセンス表記とファイル一式を付ける |
+
+- Aplaybox(模之屋)では、ゲームに入れてよいと明記されたオリジナルキャラは見つからなかった。個別のモデルのページは読めていない。
+- VRChat 向けに BOOTH で売られているアバターは、ゲームに入れてよい場合でも「簡単に取り出せない形」を条件にするものが多い。ブラウザ版で使うなら、作者への確認が要る。
+
+## 規約で気をつけること
+
+- **素材を並べただけのゲームにはできない。** [Asset Store の規約](https://unity.com/legal/as-terms)は、十分な量の独自の内容と組み合わせることを求めている(調査担当の読み取り。公開前に原文を読み直す)。コース、過去の自分と走る仕組み、曲がその部分になる。
+- **ストアの素材を生成 AI に入力しない。** 同じ規約に、同意なく AI の入力に使うことを禁じる条文がある(同上)。車の絵や動画は、AI ではなく実際の描画で作る。
+- 素材ファイルは Git に入れず、ゲームには pak に固めて入れる。
