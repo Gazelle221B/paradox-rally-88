@@ -276,7 +276,7 @@ flowchart TB
 | 曲 | [TC Music](https://github.com/tik-choco/tc-music) | 時代ごとの試作曲を作って重ねる |
 | 遠景とワープ | TC Space の 3DGS 表示 | three.js 用の実装。データの作り方と見え方の確認に使い、本体の描画は書き直す |
 | 配信 | GitHub Pages、`mistl upload` | 普段はブラウザで URL を開くだけ。mistl 版は一度入れればオフラインでも動く |
-| 告知 | [tc-registry](https://github.com/tik-choco/tc-registry) | TC Home の一覧に載せる |
+| 告知 | [GDM World](https://gdm.tik-choco.com/worlds/)、[tc-registry](https://github.com/tik-choco/tc-registry) | サークルの作品ページに載せる。TC Home の一覧にも足す |
 | Fun Test の記録 | [Livetail](https://github.com/tik-choco/tc-livetail) | 連結台数や衝突のログを、離れた場所から見る |
 
 ### 相棒は自分のキャラにする
@@ -370,7 +370,7 @@ Yoibi の描画を土台に M0 から始めます。Bevy や three.js への乗�
 M3.5 で、80年代の雨の直線を完成品質で作ります。目標の画質か毎秒60フレームのどちらかに届かなければ、次の順で対処します。
 
 1. 映す物と時代の数を減らす
-2. PC 版とブラウザ版で画質の段階を分ける
+2. ブラウザで選べる画質の段階を増やす
 3. それでも足りなければ、描画だけの差し替えを検討する。走り、記録、拍、音は描画と別の crate にしてあるので残る
 
 ### 部品の分け方
@@ -483,6 +483,16 @@ Yoibi で使っている [AssetBank](https://github.com/Gazelle221B/AssetBank)(�
 - 元ファイルと書き出したファイルは、どのリポジトリにも入れない。素材を AI の学習に使わない。
 - pak が無くても、箱の車と自動生成の形で起動できるようにする。
 
+### 公開のしかた
+
+**決定(2026-12-23)**: 無料で公開します。Yoibi や DRUMP と同じく、サークルの [GDM World](https://gdm.tik-choco.com/worlds/) に載せます。
+
+- ゲーム本体は GitHub Pages に置き、GDM World からリンクする。だから**ブラウザ版が本番**で、画質と速さの基準もブラウザで決める。
+- 載せるのに要るもの: 題名、240字以内の紹介、見どころ8つまで、タグ8つまで、Web に置いた画像。
+- **紹介の画像と動画は、実際のゲーム画面から撮る。** ピッチ用の MiniMax H3 の絵と動画は、国外から見られるページには使えない(下の表)。
+- 購入素材の pak は非公開の場所に置き、公開の処理だけがそれを読む。Yoibi と同じ分け方にする。
+- 広告、投げ銭、有料版を付けると「非商用」と言えなくなり、Breeze の声が使えなくなる。付けたくなったら、先に声を差し替える。
+
 ### 生成 AI の素材
 
 このピッチの絵・動画・曲は、社内の Linux 機で動く生成モデルで作りました。方向を共有するための仮素材で、製品用ではありません。
@@ -499,13 +509,13 @@ Yoibi で使っている [AssetBank](https://github.com/Gazelle221B/AssetBank)(�
 |---|---|---|
 | 曲と歌 | ACE Music v1 Flash | [規約](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE): 年間売上50万ドル未満なら商用可。ゲーム内にモデルを組み込むなら「ACE Music」のリンク表示が要る。実在の歌手をまねない |
 | 日本語と英語の声 | Fish Audio Drama 3 | [規約](https://huggingface.co/fishaudio/drama-3/blob/main/LICENSE): 年間売上50万ドル未満なら商用可。「Built with Fish Audio」と表示する。実在の人の声をまねない |
-| 英語の声(仮) | Breeze TTS 2 | [規約](https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE): **非商用のみ**。作った音声も商用に使えない。売る場合は Fish の英語に替えるか、個別に契約する |
+| 英語の声(仮) | Breeze TTS 2 | [規約](https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE): **非商用のみ**。無料公開なので使える。クレジットに Breeze TTS 2 と書く |
 
+- クレジット画面に、ACE Music、Built with Fish Audio、Breeze TTS 2、購入素材と録音の出典をまとめて載せる。
 - 売上は関連会社も含めた全体で数える。3つとも、作った音を他の AI の学習に使うことは制限されている。
 - 曲は作り置きして配り、プレイ中には作らない。楽器とボーカルを分けて音量を変えるので、分離した状態で用意できるかを M2 の前に試す。
 - 声の用途は、相棒の掛け声と、次の路面を告げる一言。歌は ACE で作る。
 
-- Steam でも出す場合は、プレイヤーが触れる AI 生成素材を[コンテンツ調査](https://partner.steamgames.com/doc/gettingstarted/contentsurvey)で申告する。
 - **車のデザインは描き起こす。** 最初の生成画像は、どれも実在のデロリアンによく似た。今は角ばった別の車に変えてあるが、これも生成画像なので製品には使わない。88マイルと時空移動が重なると特定の映画をさらに連想させるので、公開前に外形と設定で距離を取る。
 - 題名の「PARADOX」は、公開前に商標を調べる。
 
@@ -513,6 +523,5 @@ Yoibi で使っている [AssetBank](https://github.com/Gazelle221B/AssetBank)(�
 
 1. 台数の数え方と「先客」を入れる案(2.1、2.2)でよいか
 2. 88マイル未達は周回数を増やさない案(2.6)でよいか
-3. 目標の画質に届かないとき、時代の数を減らすか、PC 版だけ高画質にするか
-4. ゲームを売るか、無料で出すか。英語の声に Breeze を使えるかが、これで決まる
-5. 歌詞は日本語か英語か。フェーズ1のボーカル録音の前に決める
+3. 目標の画質に届かないとき、時代の数を減らすか、ブラウザで選べる画質の段階を増やすか
+4. 歌詞は日本語か英語か。フェーズ1のボーカル録音の前に決める
