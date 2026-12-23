@@ -436,6 +436,9 @@ if __name__ == "__main__":
         jump = {"連結した回": [], "列の順番が詰まった回": [], "現れ直した回": []}
         for a_, b_ in zip(tr, tr[1:]):
             dM = b_[1] - a_[1]
+            # 連結中の過去車は、どの回の終わりでも、自車の前方 12、24、36、48 m に空きなく並ぶ
+            for i_, s_ in enumerate(sorted(c_[1] for c_ in b_[4] if c_[0] == 'link')):
+                assert abs(s_ - b_[1] - G_ * (i_ + 1)) < 1e-6, (name, b_[0], i_ + 1, s_ - b_[1])
             for (st0, s0, _, _), (st1, s1, _, _) in zip(a_[4], b_[4]):
                 dd = s1 - s0
                 if st1 == 'link':
