@@ -3,7 +3,7 @@
 対象はチーム内です。元の企画は [game-design-brief.md](game-design-brief.md) にあります。
 **【提案】** と付けた項目は、企画書に無いか、企画書のままだと成立しないために補ったルールです。数値はすべて調整の出発点です。
 
-**遊びの設計は [GDD](GDD.md) に移りました(2026-12-23)。** この文書と食い違う所は GDD を優先します。**【提案】** の採否は[決定の詳細](decisions.md)にあります。この文書は、技術・素材・権利・音の作り方の参照先として残します。
+**遊びの設計は [GDD](GDD.md) に移りました(2026-12-23)。** この文書と食い違う所は GDD を優先します。**【提案】** の採否は[決定の詳細](decisions.md)にあります。**作り(技術)の設計は[技術設計書](TDD.md)に移りました(2026-12-24)。** 6章は、案内と、技術設計書に無い調べ物だけを残しています。この文書は、素材・権利・曲と音の作り方の参照先として残します。
 
 ## 1. 最初に確かめること
 
@@ -341,78 +341,27 @@
 
 ## 6. 技術方針
 
+**この章の技術の中身は、[技術設計書](TDD.md)に置き換わりました(2026-12-24)。** ここに残すのは、前提の決定、移った先の案内、技術設計書に無い調べ物です。食い違ったら、技術設計書を優先します。
+
 **前提(2026-12-23 決定)**: サークル([tik-choco](https://github.com/tik-choco)、[tik-choco-lab](https://github.com/tik-choco-lab))のスタックとエコシステムをフル活用します。
 
 **3D は [Yoibi(宵火航路)](https://github.com/Gazelle221B/yoibi) のノウハウで作ります(2026-12-23 決定)。** Yoibi は Rust + wgpu + mistlib で作り、GitHub Pages で公開済みのゲームです。描画、音、P2P、配信まで、このゲームに要る土台がひと通り動いています。ゼロから作らず、ここから始めます。以前の Unity 6 + URP 案は取り下げます。
 
-### Yoibi から引き継ぐもの
+### 技術設計書へ移ったもの
 
-| 分野 | Yoibi で動いているもの | このゲームでの使い方 |
-|---|---|---|
-| 描画の流れ | 影 → 水面の映り込み → 本描画(HDR) → 光のにじみ → 仕上げ、の順([gpu.rs](https://github.com/Gazelle221B/yoibi/blob/aa1142e/src/gpu.rs)) | 順番ごと引き継ぐ。**水面の映り込みは、雨に濡れた80年代の直線に転用する**【提案】 |
-| 大量表示 | 種類ごとにまとめて描き、距離で形を4段階に落とし、三角形の総数に上限を置く | 過去車、残骸、観客、沿道の物に使う |
-| 粒 | コマ送り画像を使う粒の描画 | 土煙、水しぶき、火花、紙吹雪、ニトロの炎 |
-| 計算の分離 | 画面なしで動く毎秒60回の固定更新([tide](https://github.com/Gazelle221B/yoibi/blob/aa1142e/crates/tide/src/lib.rs))、hecs、rapier | 走りも同じ形にする。3回に1回記録すれば、過去車の毎秒20回になる |
-| 並列処理 | rayon と WASM SIMD。GitHub Pages でもスレッドが動く | ビルド設定と起動処理をそのまま使う |
-| 音 | 自作の音声合成とミキサー。別スレッドで少し先まで作り、AudioWorklet が再生する。**実際に再生したサンプル数を時計にできる**([ring.rs](https://github.com/Gazelle221B/yoibi/blob/aa1142e/src/speakers/ring.rs)) | MusicClock の土台にする |
-| 歌 | 曲ごとの拍と歌詞の時刻表、複数人の合唱 | 拍合わせと、相棒の歌詞表示 |
-| 素材 | 購入素材を1つの `yoibi.pak` に固め、公開リポジトリには入れない。無いときは自動生成の形で動く | 同じ方式の pak を作る |
-| 通信 | mistlib の接続、署名つき記録、端末内の台帳 | フェーズ2の出発点 |
-| 確認の道具 | 自動操縦での大量試走、画面の書き出し、性能測定、公開版の起動試験 | 自動運転で「88マイルに届く割合」を毎回測る。ピッチ用の動画も書き出せる |
-
-最初は必要なコードを写して始めます。共通ライブラリへの切り出しは、両方のゲームで形が落ち着いてから考えます。
-
-### Yoibi に無く、新しく作るもの
-
-リアルな見た目に届かせるための差分です。上ほど先に作ります。
-
-| 作るもの | 理由 | 時期 |
-|---|---|---|
-| 車の走りと、車と道の当たり判定 | Yoibi は船。操作感は流用できない | M0 |
-| トラックごとの音量操作 | 連結台数で声を足し引きする。同じ再生位置で重ねれば、トラック同士はずれない | M2 |
-| 画像を貼った質感(PBR) | Yoibi の船は主に頂点の色と計算で模様を付けている。車の塗装や路面には、色・凹凸・粗さの画像が要る | M3.5 |
-| 周囲の映り込み(環境画像) | 車の塗装とステンレスは、映り込みで写実に見える | M3.5 |
-| 粗さのある濡れた路面 | 今の映り込みは1枚の平らな面が前提。坂や凹凸では、画面内の反射か環境画像に切り替える | M3.5 |
-| 広い範囲の影 | 今の影は2048四方が1枚。時速142kmで走る先まで届かせるには、距離ごとに分ける | M3.5 |
-| 動きのぼけと、強い輪郭処理(TAA) | スピード感と、細い線のちらつき対策。今の輪郭処理は1フレーム内だけ | M3.5 |
-| VRM の表示 | 今の乗組員は部品ごとの回転で動く。VRM には、なめらかな変形と表情が要る | M3 は代わりの板絵、M4 以降で本物 |
-| 光の道、ワープ、3DGS | 新しい表現 | M4 以降 |
-
-### 全体の形
-
-```mermaid
-flowchart TB
-  subgraph Page[ブラウザのページ]
-    Shell[外枠 JavaScript<br/>起動・メニュー・ID・通信] <-->|バイト列だけを渡す| Core[ゲーム本体 Rust / WASM<br/>走り・記録・音・描画]
-    Shell --- Mist[mistlib / mistsign<br/>フェーズ2で mistseed を検討]
-  end
-  Mist <-->|P2P| Friend[友だちのブラウザ]
-  Mist <-->|P2P| Node[常時起動の mistl<br/>走行データを預かる]
-```
-
-- **ビルドは Yoibi の `build-web.ps1` 方式にする**。trunk は使わない。先に提案した Preact + Vite も、フェーズ1では入れない。
-- 外枠と本体の間は、走行データなどのバイト列だけを渡す。本体は通信を知らず、PC 単体でも動く。
-- mistseed は、ID、アバター、設定画面をまとめて提供する。ほかの tc アプリと ID をそろえるフェーズ2で組み込む。その前に、スレッド用のページ設定(COOP / COEP)と一緒に動くかを試す。
-
-### サークルの資産をどこに使うか
-
-| このゲームの要素 | 使う資産 | 使い方 |
-|---|---|---|
-| 友だちの過去と走る | [mistlib](https://github.com/tik-choco-lab/mistlib) の `storage_add` / `storage_get` | 5周で約135KBの走行データを保存し、内容から決まる ID(CID)だけを友だちに渡す |
-| 相手が寝ていても走れる | [mistl](https://github.com/tik-choco/mistl) の常時起動ノード | 走行データを預かって配り続ける。**1台も起動していない時間は、過去車が届かない** |
-| 名前と本人確認 | [mistseed](https://www.npmjs.com/package/@tik-choco/mistseed) の DID | 他の tc アプリと同じ ID。ログイン画面を作らない |
-| 記録の改ざん対策 | [mistsign](https://github.com/tik-choco-lab/mistsign) | 走行データに署名する。「誰の記録か」は証明できるが、「ズルをしていないか」は別に検査する |
-| リベンジ通知 | mistl のチャット中継と同じ方式 | 署名つきの履歴を、後から来た人に再送する仕組みがすでにある |
-| デイリー・カオス | mistsign + mistlib | その日の時代の順番と先客の CID 一覧に、運営の鍵で署名して配る |
-| **相棒** | mistseed の利用条件の判定、[TC Town](https://github.com/tik-choco/tc-town)、[TC Space](https://github.com/tik-choco/tc-space)、mistseed の avatar | **自分の VRM キャラを助手席に乗せる**。下を参照 |
-| 相棒の動き | [tc-mocap](https://github.com/tik-choco/tc-mocap)(実験段階) | 乗り出して歌う動きを、自分たちの体で録る |
-| 曲 | [TC Music](https://github.com/tik-choco/tc-music) | 時代ごとの試作曲を作って重ねる |
-| 遠景とワープ | TC Space の 3DGS 表示 | three.js 用の実装。データの作り方と見え方の確認に使い、本体の描画は書き直す |
-| 配信 | GitHub Pages、`mistl upload` | 普段はブラウザで URL を開くだけ。mistl 版は一度入れればオフラインでも動く |
-| 告知 | [GDM World](https://gdm.tik-choco.com/worlds/)、[tc-registry](https://github.com/tik-choco/tc-registry) | サークルの作品ページに載せる。TC Home の一覧にも足す |
-| Fun Test の記録 | [Livetail](https://github.com/tik-choco/tc-livetail) | 連結台数や衝突のログを、離れた場所から見る |
+| 前にここにあった節 | いまの場所 |
+|---|---|
+| Yoibi から引き継ぐもの、Yoibi に無く新しく作るもの | [Yoibi のファイルの分け方](TDD.md#yoibi-のファイルの分け方)と、各章の「Yoibi から移すもの」 |
+| 全体の形、部品の分け方 | [全体像](TDD.md#全体像)、[部品](TDD.md#部品) |
+| サークルの資産をどこに使うか | [サークルの資産の使い方](TDD.md#サークルの資産の使い方) |
+| 候補の仕分け | [版](TDD.md#版)、[作らないもの](TDD.md#作らないもの) |
+| 描画の土台は Yoibi、画質は1場面で確かめる | [危険](TDD.md#危険)の 2 |
+| 走行データの形式 | [走行データの形式](tech/platform.md#走行データの形式) |
+| 水面の映り込みを、雨に濡れた路面に使う案 | [描画](tech/rendering.md#濡れた路面) |
 
 ### 相棒は自分のキャラにする
+
+読み方、検査、軽くする手順、動かし方は、[技術設計書の相棒の章](tech/companion.md)にあります。ここに残すのは、決定の背景と、権利の注意です。
 
 **決定(2026-12-23)**: プレイヤーが自分の VRM モデルを読み込めるようにします。既定の相棒は Unity Asset Store の素材で用意します。具体的にどのキャラにするかは、後で考えます。
 
@@ -436,6 +385,8 @@ flowchart TB
 
 [Spectrogram Audio Lab](https://github.com/Gazelle221B/spectrogram-audio-lab) の実験と、首都高C1を走る車のBlender作品で得たやり方を使います。
 
+このうち、どこまでを作るかは、[技術設計書の音の章](tech/audio.md#エンジン音と効果音)で決めました。MVP の車の音は4層(エンジン、タイヤ、風、単発の音)で、ドップラー効果は、聴いて要ると分かるまで作りません。
+
 | 分かっていること | このゲームでの使い方 |
 |---|---|
 | エンジン音を、回転に連動する倍音と残りの雑音に分け、軸の角度に合わせて鳴らすと、回転が変わっても自然につながる | 録音ループの速さを変えるだけの方式をやめ、この方式を Rust に移す。倍音の表は先に作って pak に入れる |
@@ -452,34 +403,12 @@ flowchart TB
 - 位相を捨てた画像からは、元の波形に戻らない(相関 0.35〜0.68)。加工には必ず位相つきの画像を使う。
 - Blender作品の車体と企業ロゴは、このゲームに持ち込まない。使うのは作り方とスクリプトだけ。エンジンの録音は手持ちの素材から選び、規約を確かめる。
 
-### 候補の仕分け
-
-挙げてもらった候補を、Yoibi の実績に照らして分けました。
-
-| 区分 | 使うもの | 扱い |
-|---|---|---|
-| 実績あり。そのまま使う | wgpu、WGSL、web-sys、wasm-bindgen、glam、bytemuck、hecs、rapier、winit、console_error_panic_hook | 版も Yoibi にそろえて始める(wgpu は 29.0.4)。更新は土台が動いてから単独で行う |
-| 実績あり。そのまま使う | WASM SIMD、WASM Threads、SharedArrayBuffer、wasm-bindgen-rayon | 音を別スレッドで作るためにも最初から要る |
-| 実績あり。そのまま使う | `queue.writeBuffer`、種類ごとの配列 | 台数分の位置と向きをまとめて GPU へ送る |
-| 新しく入れる | egui、egui-wgpu、egui-winit | PC 版の調整画面だけに使う。ゲーム中の表示は Yoibi の自作 HUD を引き継ぐ |
-| 新しく入れる | gltf、image、meshopt | 素材を pak に固める道具の側で使う。ゲーム本体には変換後の形だけを読ませる |
-| 必要になったら | drawIndirect / drawIndexedIndirect | Yoibi は CPU で見える物を選び、最大28回の描画で済んでいる。街の物が増え、ここが遅いと測れてから |
-| 試してから | 3DGS | 下の「3DGS の使いどころ」を参照 |
-| 外す | trunk、flecs | Yoibi のビルド方式と hecs で足りる |
-
-候補に足りないものは3つです。
-
-- **ゲームパッド**。PC は gilrs、ブラウザは Gamepad API。
-- **テクスチャ圧縮**。質感用の画像はメモリを食う。PC 用とスマホ用で形式が違うので、対応環境を決めてから選ぶ。
-- **コースを作る道具**。Blender でコースを作り、glTF の付加情報でゲートや合流ゾーンを渡す形にすれば、専用エディタを作らずに済む。
-
 ### 仕様上の制約
 
 - **WebGPU の対応環境**: Chrome 系は Windows、Mac、Android。Firefox は Windows と Mac。Safari は macOS 26 / iOS 26 以降。Linux は一部のみ([対応状況](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status)、2026-10-02 更新)。
 - **レイトレーシングは Web では使えない**。wgpu でも実験的で、PC 版限定([Features](https://docs.rs/wgpu/latest/wgpu/struct.Features.html))。反射は画面内の情報と、事前に撮った環境画像で作る。
-- **描画数を GPU 側で決める multi draw は PC 版限定**(同上)。Web では、メッシュの種類ごとに drawIndexedIndirect を1回ずつ呼ぶ形にする。
+- **描画数を GPU 側で決める multi draw は PC 版限定**(同上)。
 - **WASM Threads には nightly の Rust と、ページの隔離設定が要る**。GitHub Pages は設定を送れないが、Yoibi は Service Worker で補って解決している。初回だけ自動で1回読み込み直す([yoibi-sw.js](https://github.com/Gazelle221B/yoibi/blob/aa1142e/web/yoibi-sw.js))。
-- **rapier の結果を機種間でそろえるには `enhanced-determinism` が要り、`simd8` とは併用できない**([公式説明](https://rapier.rs/docs/user_guides/rust/determinism))。過去車は記録の再生なので、フェーズ1では不要。
 
 ### 3DGS の使いどころ
 
@@ -495,55 +424,6 @@ flowchart TB
 - 通信の形式はまだ変わりうる。走行データの形式には自分たちの版番号を持たせる。
 - [mistlib-consensus](https://github.com/tik-choco-lab/mistlib-consensus) は実験段階なので、順位表には使わない。最初は友だちの間だけの順位にする。
 - ライセンスは MPL-2.0。ライブラリのファイルを直したら、そのファイルは公開する。
-
-### 描画の土台は Yoibi、画質は1場面で確かめる
-
-Yoibi の描画を土台に M0 から始めます。Bevy や three.js への乗り換えは、当面の選択肢から外します。
-
-M3.5 で、80年代の雨の直線を完成品質で作ります。目標の画質か毎秒60フレームのどちらかに届かなければ、次の順で対処します。
-
-1. 映す物と時代の数を減らす
-2. ブラウザで選べる画質の段階を増やす
-3. それでも足りなければ、描画だけの差し替えを検討する。走り、記録、拍、音は描画と別の crate にしてあるので残る
-
-### 部品の分け方
-
-```mermaid
-flowchart LR
-  Clock[MusicClock<br/>拍・小節の時刻] --> Stem[StemMixer]
-  Clock --> VFX[BeatVFX]
-  Clock --> Warp[WarpDirector]
-  Car[PlayerCar] --> Rec[RunRecorder] --> Data[(RunData)]
-  Data --> Ghost[GhostPlayer]
-  Era[EraDefinition<br/>グリップ・重力・見た目・音] --> Car
-  Era --> Ghost
-  Era --> Stem
-  Car --> Train[TrainDetector]
-  Ghost --> Train
-  Train -->|連結台数| Stem
-  Train -->|連結台数| CoDriver
-  Warp -->|次の時代と路面| CoDriver
-  Train -->|連結台数| VFX
-  Train -->|ゲージを貯める| Nitro
-  Nitro -->|加速| Car
-  Nitro -->|列ごと加速| Ghost
-  Warp -->|時代を切替| Era
-```
-
-| 部品 | 責務 | 守ること |
-|---|---|---|
-| MusicClock | 拍と小節の時刻を配る唯一の時計 | 再生し終えたサンプル数を基準にする。フレームの経過時間を足して拍を数えない |
-| EraDefinition | 時代ごとの値をまとめたデータ | 時代の追加はデータの追加だけで済ませる |
-| RunRecorder | コース座標で走行を記録 | 通信や表示を知らない |
-| GhostPlayer | 記録の再生、合流、スマッシュ | 物理演算をしない |
-| TrainDetector | 連結台数を1つの数値で出す | 音・演出側で台数を数え直さない |
-| StemMixer / CoDriver / BeatVFX | 連結台数と拍を受けて演出する | ゲームの勝敗に影響しない |
-| Nitro | ゲージの増減と加速 | 連結中は TrainDetector の列全体に加速を渡す |
-| WarpDirector | 速度判定、トンネル、時代の切替 | 切替はトンネル内で終える |
-
-### 走行データの形式
-
-毎秒20回、1回23バイト(位置12、回転8、速度2、状態1)で、57〜60秒の1周が約27KB、5周で約135KBです。圧縮前でこの大きさなので、フェーズ1では圧縮しません。先頭に形式の版、コースID、時代ID、車のIDを入れ、フェーズ2でそのまま送れるようにします。
 
 ## 7. フェーズ1の進め方
 
