@@ -132,6 +132,11 @@ pub struct Road {
 }
 
 impl Road {
+    /// `side` が正なら左、負なら右の縁。
+    pub fn edge(&self, side: f64) -> Edge {
+        if side > 0.0 { self.left } else { self.right }
+    }
+
     /// 左右位置 `n` にある壁の、中心線に対する傾き(ラジアン)。`n` は左の壁が正、右の壁が負。
     /// 壁へ向かう速さは、左の壁で `v sin(psi − 傾き)`、右の壁で `−v sin(psi + 傾き)`。
     pub fn wall_tilt(&self, n: f64) -> f64 {
@@ -361,6 +366,22 @@ impl Track {
             left: era.edge,
             right: era.edge,
         }
+    }
+
+    /// `s` から `ds` 動く間に、幅の変わり方が折れる所までの割合を、小さい順に並べた物。
+    /// 動く間に無い折れ目は、0 か 1 になる。`ds` は、区間の長さより十分に短いこと。
+    pub(crate) fn width_bends(&self, s: f64, ds: f64) -> [f64; 4] {
+        if ds == 0.0 {
+            return [1.0; 4];
+        }
+        let section = self.section(s);
+        let since = s - section.start;
+        let until = section.length - since;
+        let reach = self.width_join;
+        let mut bends = [-since - reach, reach - since, until - reach, until + reach]
+            .map(|offset| (offset / ds).clamp(0.0, 1.0));
+        bends.sort_by(f64::total_cmp);
+        bends
     }
 
     /// 道の上の点の、世界での位置と向き。向きも高さも、ゲートを含めて途切れない。
@@ -653,6 +674,33 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 fn unit(a: [f64; 3]) -> [f64; 3] {
     add([0.0; 3], a, 1.0 / dot(a, a).sqrt())
+}
+
+/// 試験だけで使うコース。
+#[cfg(test)]
+impl Track {
+    /// 左右を鏡写しにしたコース。
+    pub(crate) fn mirrored(tuning: &Tuning) -> Self {
+        let mut source: serde_json::Value = serde_json::from_str(SOURCE).unwrap();
+        for row in source["rows"].as_array_mut().unwrap() {
+            let kind = match row["kind"].as_str().unwrap() {
+                "L" => "R",
+                "R" => "L",
+                other => other,
+            };
+            row["kind"] = kind.into();
+        }
+        Self::parse(&source.to_string(), tuning).unwrap()
+    }
+
+    /// 長さと滑走路の印はそのままで、曲がらず、勾配がどこも `grade` のコース。
+    pub(crate) fn straight(tuning: &Tuning, grade: f64) -> Self {
+        let mut track = Self::new(tuning).unwrap();
+        for section in &mut track.sections {
+            (section.curvature, section.bank, section.grade) = (0.0, 0.0, grade);
+        }
+        track
+    }
 }
 
 #[cfg(test)]
