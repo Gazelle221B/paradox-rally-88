@@ -20,3 +20,6 @@ tools/mix-prototype/*.mp3
 tools/mix-prototype/*.png
 tools/mix-prototype/*.json
 __pycache__/
+
+# 手元だけに置く映像など(仮素材のため公開しない)
+local/
