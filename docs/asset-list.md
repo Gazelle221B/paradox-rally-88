@@ -83,7 +83,7 @@
 
 ### アイリスの声
 
-**方針(2026-12-23、ユーザー提案): ゲームがある程度遊べるようになってから、CoeFont の Standard プランを1か月だけ契約し、必要な音声をまとめて作って保存する。** アイリスの公式の声は [CoeFont で作られたもの](https://coefont.cloud/casestudy/29__nx2djd)で、[日本語](https://coefont.cloud/coefonts/f2ca9a5c-791c-4361-a5b6-a1ec95efe4ff)、[英語](https://coefont.cloud/coefonts/41ee79b2-a15e-4b89-b824-9059a968b578)、中国語が 2026-12-23 時点で載っている。
+**未定(2026-12-23)。あとで考える。CoeFont ではない別の声にする可能性が高い。** 以下は、CoeFont を検討したときの調査の控え。アイリスの公式の声は [CoeFont で作られたもの](https://coefont.cloud/casestudy/29__nx2djd)で、[日本語](https://coefont.cloud/coefonts/f2ca9a5c-791c-4361-a5b6-a1ec95efe4ff)、[英語](https://coefont.cloud/coefonts/41ee79b2-a15e-4b89-b824-9059a968b578)、中国語が 2026-12-23 時点で載っている。
 
 | 項目 | 確かめたこと(2026-12-23、公式ページと[利用規約の英語版](https://coefont.notion.site/Terms-of-Service-2557427ab234802882c9f33b3dbcd619)) |
 |---|---|
