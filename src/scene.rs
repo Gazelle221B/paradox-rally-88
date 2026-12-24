@@ -305,9 +305,17 @@ impl Stage {
     }
 }
 
+/// 車内のカメラには、相棒と車体だけを映す。
+pub struct Live<'a> {
+    pub stage: &'a Stage,
+    pub camera: Camera,
+    pub frame: u64,
+}
+
 /// 1フレームの絵に要る物の全部。
 pub struct Picture<'a> {
     pub(crate) hud: crate::hud::Hud,
+    pub live: Option<Live<'a>>,
     pub camera: Camera,
     /// 影を集める中心。
     pub focus: Vec3,

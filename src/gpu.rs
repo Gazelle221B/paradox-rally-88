@@ -8,6 +8,7 @@ use wgpu::{
     TextureFormat as Format, TextureUsages as Usage, TextureView as View, util::DeviceExt,
 };
 mod layout;
+mod live;
 mod timing;
 use layout::{Layouts, Pipelines, bind};
 
@@ -166,6 +167,8 @@ pub struct Stats {
     pub triangles: u32,
     /// 影、本描画、明るい所、横ぼかし、縦ぼかし、仕上げの順。ミリ秒。
     pub gpu_pass_ms: Option<[f64; 6]>,
+    /// LIVE のカメラと合成。既存の6段とは別に測る。
+    pub live_gpu_ms: Option<f64>,
     /// 本体が確保した画像とバッファの概算。ドライバーの管理領域は含まない。
     pub gpu_bytes: u64,
     pub interval_ms: f64,
@@ -182,6 +185,7 @@ impl Stats {
         state["commandsMs"] = self.commands_ms.into();
         state["cpuMs"] = (self.update_ms + self.picture_ms + self.commands_ms).into();
         state["gpuPassMs"] = self.gpu_pass_ms.into();
+        state["liveGpuMs"] = self.live_gpu_ms.into();
         state["gpuMs"] = self.gpu_pass_ms.map(|p| p.iter().sum::<f64>()).into();
         state["gpuBytes"] = self.gpu_bytes.into();
         state["draws"] = self.draws.into();
@@ -190,6 +194,7 @@ impl Stats {
 }
 
 pub struct Renderer {
+    live: live::Inset,
     timing: timing::Timing,
     overlay: crate::hud::Overlay,
     layouts: Layouts,
@@ -250,6 +255,7 @@ impl Renderer {
             })
         };
         Self {
+            live: live::Inset::new(ctx, &layouts, &linear, &compare),
             timing: timing::Timing::new(ctx),
             overlay: crate::hud::Overlay::new(d, output),
             pipes: Pipelines::new(d, &layouts, output),
@@ -293,6 +299,7 @@ impl Renderer {
         );
         self.indices = filled("indices", Use::INDEX, bytemuck::cast_slice(&models.indices));
         self.parts = models.parts;
+        self.live.invalidate();
     }
     fn allocated_bytes(&self) -> u64 {
         let (w, h) = self.targets.size;
@@ -305,6 +312,7 @@ impl Renderer {
             + self.globals.size()
             + self.overlay.allocated_bytes()
             + self.timing.bytes()
+            + self.live.bytes()
     }
     fn draw_models(&self, pass: &mut wgpu::RenderPass<'_>, shadow: bool, stats: &mut Stats) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
@@ -350,6 +358,18 @@ impl Renderer {
         ctx.queue.write_buffer(&self.instances, 0, bytes);
 
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        let mut stats = Stats::default();
+        self.live.update(
+            ctx,
+            &mut encoder,
+            picture.live.as_ref(),
+            picture.time,
+            &self.pipes,
+            &self.vertices,
+            &self.indices,
+            &self.parts,
+            &mut stats,
+        );
         let mut pass = |label: &str,
                         color: Option<&View>,
                         depth: Option<&View>,
@@ -389,7 +409,6 @@ impl Renderer {
             r.set_bind_group(0, &self.common, &[]);
             draw(&mut r);
         };
-        let mut stats = Stats::default();
         let t = &self.targets;
         pass("shadow", None, Some(&self.shadow), &mut |r| {
             r.set_pipeline(&self.pipes.shadow);
@@ -427,6 +446,16 @@ impl Renderer {
                 r.draw(0..3, 0..1);
             });
         }
+        if picture.live.is_some() {
+            self.live.composite(
+                &mut encoder,
+                output,
+                t.size,
+                &self.common,
+                &self.pipes,
+                &mut stats,
+            );
+        }
         let hud = self
             .overlay
             .draw(&ctx.queue, &mut encoder, output, t.size, &picture.hud);
@@ -435,8 +464,11 @@ impl Renderer {
             stats.triangles += hud;
         }
         self.timing.resolve(&mut encoder, timed_slot);
+        self.live.resolve(&mut encoder, picture.live.is_some());
         ctx.queue.submit([encoder.finish()]);
         self.timing.read(timed_slot);
+        self.live.submitted(picture.live.is_some());
+        stats.live_gpu_ms = self.live.elapsed(picture.live.is_some());
         stats.gpu_pass_ms = self.timing.latest();
         stats.gpu_bytes = self.allocated_bytes();
         // 空、にじみの3段、仕上げは、三角形1枚ずつ。

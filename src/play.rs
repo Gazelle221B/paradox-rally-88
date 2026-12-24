@@ -146,6 +146,7 @@ impl Play {
         let mut hud = self.drive.hud();
         hud.traffic.project(&camera, aspect, anchors);
         Picture {
+            live: None,
             hud,
             camera,
             focus,
