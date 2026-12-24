@@ -4,13 +4,15 @@
 
 作業の決まりは [AGENTS.md](AGENTS.md) にあります。push の前に `python tools/check_repo.py` を実行してください。
 
-## まず1周走る
+## まず走る
 
-走行試作の M0 では、1970〜80年代と古代を1台で走れます。**W を押したまま発進し、A と D で曲がります。** 最終コーナーの先のゲートを 88 mph 以上で通るとワープ成功です。
+M1 では、以前の走りが4台の車になって現れます。**W を押したまま発進し、A と D で曲がります。** 水色の車の後ろに入り、光の帯をたどってください。3台連結で OVERDRIVE に入ります。画面に「SHIFT = SMASH」と出たら、Shift でその1台を弾けます。ゲートを 88 mph 以上で通るとワープ成功です。
+
+1レースは1970〜80年代と古代を交互に5周。車とコースは試作用の仮の形です。[操作、保存、試遊の記録と検証結果](docs/m1.md)をまとめました。
 
 - Windows 版で最初の1周を試すには `cargo run --release --locked --bin pr88 -- --laps 1 --era 1980 --assist easy --first88 off` を実行します。
 - 開発用の Web 版では、下の手順で起動した後、[1970〜80年代を1周](http://127.0.0.1:7388/?laps=1&era=1980&assist=easy&first88=off)、[古代を1周](http://127.0.0.1:7388/?laps=1&era=ancient&assist=easy&first88=off)、[交互に5周](http://127.0.0.1:7388/)を選べます。
-- 1周用の起動例は、補助「やさしい」のまま初回の88アシストを切っています。ブレーキ、復帰、パッドの操作と測定結果は[走行試作の遊び方と試験結果](docs/m0.md)にあります。
+- 上の1周用の起動例は、補助「やさしい」のまま初回の88アシストを切っています。1台で走った時点の測定結果は[M0 の走行試作](docs/m0.md)にあります。
 
 ## 手元で動かす
 
@@ -36,7 +38,5 @@ npm run serve
 - [開発指針](docs/development-guidelines.md) — 素材、権利、曲の作り方
 - [素材の一覧](docs/asset-list.md)と[置き場・取り出し方](docs/asset-storage.md)
 - [収支とコースの計算](tools/balance/)
-- [ゲーム画面の案](https://claude.ai/artifact/H8ztx24RfMsekUd3n28bvW)(非公開)
-- [ピッチ資料](https://claude.ai/artifact/3KEzyZKt8WpebBHQVp5AL9)(非公開)
-- [時代ごとの試作曲](https://claude.ai/artifact/SZKkN4qj91yzu7FxB4ZFht)(非公開)
-- [生成モデルの比較](https://claude.ai/artifact/YUEuGUQ9uffa2iMGfSkdfn)(非公開)
+
+コードと設計書を公開しています。購入素材、ゲーム画面の案、ピッチ資料、試作曲の音源と試聴ページ、生成モデルの比較資料、配布用のビルドはここには含めません。
