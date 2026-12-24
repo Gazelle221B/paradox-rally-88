@@ -1,5 +1,6 @@
 //! Windows 版の窓。
 use crate::{Options, capture::block};
+pub(crate) mod night;
 pub(crate) mod storage;
 use pr88::{
     gpu::{self, Context},
@@ -30,6 +31,8 @@ struct Running {
     tried: u32,
     store: Option<storage::Store>,
     notified: bool,
+    night: night::Pending,
+    trace: Option<crate::benchmark::Trace>,
 }
 impl Running {
     fn new(el: &ActiveEventLoop, options: &Options) -> Result<Self, String> {
@@ -39,12 +42,36 @@ impl Running {
             .with_visible(false)
             .with_active(!unattended)
             .with_inner_size(PhysicalSize::new(options.width, options.height));
+        let attributes = if let Some(hz) = options.monitor_hz {
+            let monitor = el
+                .available_monitors()
+                .find(|m| {
+                    m.refresh_rate_millihertz()
+                        .is_some_and(|mhz| (mhz + 500) / 1000 == hz)
+                })
+                .ok_or_else(|| format!("測定用の {hz} Hz の画面が見つかりません"))?;
+            attributes
+                .with_position(monitor.position())
+                .with_decorations(false)
+        } else {
+            attributes
+        };
         let window = Arc::new(el.create_window(attributes).map_err(|e| e.to_string())?);
+        if options.trace.is_some() {
+            let rate = window
+                .current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz());
+            println!("refresh_millihertz={rate:?}");
+        }
         let instance = gpu::instance();
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| e.to_string())?;
-        let ctx = block(Context::request(&instance, Some(&surface)))?;
+        let ctx = block(Context::request_power(
+            &instance,
+            Some(&surface),
+            options.integrated,
+        ))?;
         let mut models = Models::default();
         let mut start = options.start.clone();
         start.mute |= unattended && !start.measure_click;
@@ -62,7 +89,11 @@ impl Running {
         if options.start.pilot.is_some() || options.start.gate_entry.is_some() {
             play.begin();
         }
-        let screen = Screen::new(ctx, surface, models, window.inner_size().into())?;
+        let mut screen = Screen::new(ctx, surface, models, window.inner_size().into())?;
+        if options.mailbox {
+            screen.measure_mailbox()?;
+        }
+        let night = night::Pending::load(&mut screen, &mut play)?;
         let (w, h) = screen.size();
         println!("{w}x{h} adapter=\"{}\"", screen.adapter());
         if !unattended {
@@ -77,6 +108,11 @@ impl Running {
             tried: 0,
             store,
             notified: notice.is_some(),
+            night,
+            trace: options
+                .trace
+                .as_ref()
+                .map(|_| crate::benchmark::Trace::new(options)),
         })
     }
     fn draw(&mut self) -> Result<(), String> {
@@ -85,7 +121,11 @@ impl Running {
         self.last = now;
         self.tried += 1;
         match self.screen.frame(&mut self.play, dt)? {
-            Shown::Presented => {}
+            Shown::Presented => {
+                if let Err(message) = self.night.presented(&mut self.screen) {
+                    self.notify(&message);
+                }
+            }
             // 隠れている間は、画面の更新を待たずに戻るので、回しすぎないように休む。
             Shown::Skipped => thread::sleep(Duration::from_millis(50)),
             Shown::Lost => self.screen.replace_surface(
@@ -93,6 +133,9 @@ impl Running {
                     .create_surface(self.window.clone())
                     .map_err(|e| e.to_string())?,
             ),
+        }
+        if let Some(t) = &mut self.trace {
+            t.record(&self.screen, &self.play);
         }
         if self.play.wants_save() {
             let entries = self.play.saves();
@@ -183,6 +226,17 @@ impl ApplicationHandler for App {
             println!("frames={tried} presented={presented}");
             if self.options.start.measure_click || self.options.stats {
                 println!("{}", r.screen.observe(&r.play));
+            }
+            if let (Some(trace), Some(path)) = (&r.trace, &self.options.trace) {
+                let result = trace.save(
+                    path,
+                    &r.screen,
+                    r.window
+                        .current_monitor()
+                        .and_then(|m| m.refresh_rate_millihertz()),
+                );
+                self.stop(el, result);
+                return;
             }
             let shown = (presented > 0).then_some(());
             self.stop(el, shown.ok_or("1フレームも画面に出せなかった".into()));

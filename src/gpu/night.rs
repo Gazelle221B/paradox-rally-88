@@ -35,9 +35,9 @@ impl Settings {
     fn new(v: Visual) -> Self {
         Self {
             light: v.light,
-            mirror: !v.light && !v.no_mirror,
-            samples: if v.light || v.no_msaa { 1 } else { 4 },
-            blur: !v.light && !v.no_blur,
+            mirror: v.mirror(),
+            samples: if v.msaa() { 4 } else { 1 },
+            blur: v.blur(),
         }
     }
     fn map_size(self) -> u32 {

@@ -13,6 +13,17 @@ pub struct Visual {
     pub photo: Option<f32>,
     pub view: Viewpoint,
 }
+impl Visual {
+    pub fn mirror(self) -> bool {
+        !self.light && !self.no_mirror
+    }
+    pub fn msaa(self) -> bool {
+        !self.light && !self.no_msaa
+    }
+    pub fn blur(self) -> bool {
+        !self.light && !self.no_blur
+    }
+}
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Viewpoint {
     #[default]
