@@ -10,6 +10,7 @@
 //! components. Payloads are contiguous in table order. Parsing checks metadata,
 //! reading expands a single item with its declared length as the allocation limit.
 pub mod art;
+pub mod buddy;
 use std::collections::HashSet;
 
 pub const MAGIC: &[u8; 8] = b"PR88PAK\0";
