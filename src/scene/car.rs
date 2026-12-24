@@ -1,7 +1,11 @@
 //! 仮の車。箱だけで作る。幅 1.8、高さ 1.3、長さ 4.2 m(仮の値)。
-use super::{Face, Mesh, Paint, pose, props::eighty_eight};
+use super::{Face, Mesh, Paint, props::eighty_eight, vec3};
 use glam::{Mat4, Vec2, Vec3};
 use rally::track::Track;
+
+/// 原点から車軸までと、前後の傾きをならす範囲(m)。絵だけに使い、走りの計算には使わない。
+const AXLE: f64 = 1.3;
+const SOFTEN: f64 = 4.;
 
 /// 車とカメラの絵に要る、車の今の値。
 /// 計算の側の値を写して渡す。計算の回のあいだを補った値でもよい。
@@ -20,8 +24,34 @@ pub struct Ride {
 }
 impl Ride {
     /// 世界での、車の位置と向き。前が -Z、上が +Y、原点は路面の上。
+    /// 前後の車輪が路面に乗る高さに置き、前後の傾きは勾配の折れ目をまたいでなめらかに移す。
+    /// 折れ目で車体が1〜3フレームだけ跳ねると、窓の中の相棒が見え隠れしてちらつく。
     pub fn pose(&self, track: &Track) -> Mat4 {
-        pose(&track.place(self.s, self.n)) * Mat4::from_rotation_y(self.psi as f32)
+        let mut place = track.place(self.s, self.n);
+        let [front, rear] = [AXLE, -AXLE].map(|d| track.place(self.s + d, self.n).position[1]);
+        place.position[1] = (front + rear) / 2.;
+        let (mut climb, mut total) = (0., 0.);
+        for i in -4..=4 {
+            let weight = 5. - f64::from(i).abs();
+            climb += track
+                .place(self.s + f64::from(i) * SOFTEN / 4., self.n)
+                .forward[1]
+                * weight;
+            total += weight;
+        }
+        let climb = climb / total;
+        let [x, y, z] = place.forward;
+        let level = ((1. - climb * climb) / (1. - y * y)).sqrt();
+        let forward = vec3([x * level, climb, z * level]).normalize();
+        let left = vec3(place.left);
+        let left = (left - forward * left.dot(forward)).normalize();
+        let up = forward.cross(left);
+        Mat4::from_cols(
+            (-left).extend(0.),
+            up.extend(0.),
+            (-forward).extend(0.),
+            vec3(place.position).extend(1.),
+        ) * Mat4::from_rotation_y(self.psi as f32)
     }
 }
 
@@ -220,10 +250,38 @@ mod tests {
                 ..Ride::default()
             };
             let (car, road) = (ride.pose(&track), track.place(s, 1.5));
-            assert!(car.w_axis.truncate().distance(vec3(road.position)) < 1e-4);
+            assert!(car.w_axis.truncate().distance(vec3(road.position)) < 0.01);
             let ahead = car.transform_vector3(Vec3::NEG_Z);
             assert!((ahead.dot(vec3(road.left)) - 0.3_f32.sin()).abs() < 1e-4);
-            assert!(car.y_axis.truncate().distance(vec3(road.up)) < 1e-4);
+            assert!(car.y_axis.truncate().distance(vec3(road.up)) < 0.01);
+        }
+    }
+
+    /// 勾配の折れ目でも車体が跳ねず、前後の車輪が路面から大きく離れない。毎秒 35 m、60 fps。
+    #[test]
+    fn 勾配の折れ目で_車体が跳ねない() {
+        let track = Track::new(&Tuning::load().unwrap()).unwrap();
+        let at = |s: f64| {
+            let ride = Ride {
+                s,
+                ..Ride::default()
+            };
+            ride.pose(&track)
+        };
+        let pitch = |car: Mat4| -car.z_axis.y.asin().to_degrees();
+        let step = 35. / 60.;
+        let mut last = pitch(at(0.));
+        for i in 1..=(track.length() / step) as usize {
+            let s = i as f64 * step;
+            let car = at(s);
+            let turn = (pitch(car) - last).abs();
+            assert!(turn < 1., "{s}: {turn}");
+            last = pitch(car);
+            for axle in [AXLE, -AXLE] {
+                let wheel = car.transform_point3(Vec3::Z * -axle as f32);
+                let gap = wheel.y - track.place(s + axle, 0.).position[1] as f32;
+                assert!(gap.abs() < 0.05, "{s} {axle}: {gap}");
+            }
         }
     }
 

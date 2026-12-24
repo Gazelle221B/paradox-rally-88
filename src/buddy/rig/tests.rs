@@ -98,7 +98,7 @@ fn ancient_mud_half_closes_the_eyes_only_while_leaning_out() {
     assert_eq!(lids(true, 1., false, true), 1.);
 }
 #[test]
-fn hips_are_at_the_seat_and_danger_returns_inside() {
+fn hips_are_at_the_seat_and_a_crash_returns_inside() {
     let b = fixture();
     let mut a = Animator::new(&b).unwrap();
     assert!(
@@ -121,7 +121,6 @@ fn hips_are_at_the_seat_and_danger_returns_inside() {
     a.update(
         &b,
         Pose {
-            lean: 1.,
             startled: true,
             ..Pose::default()
         },
@@ -130,6 +129,37 @@ fn hips_are_at_the_seat_and_danger_returns_inside() {
         false,
     );
     assert!((a.head().x - 0.38).abs() < 0.0001);
+}
+/// 危険の予告だけでは、相棒の頭は1フレームで跳ばない。跳ぶと、車内でちらついて見える。
+#[test]
+fn danger_never_makes_the_head_jump() {
+    let b = fixture();
+    let mut a = Animator::new(&b).unwrap();
+    let mut lean = 0.6_f32;
+    let mut pose = Pose {
+        lean,
+        links: 3,
+        ..Pose::default()
+    };
+    a.update(&b, pose, STEP, Vec3::ZERO, true);
+    let mut last = a.head();
+    for i in 0..240 {
+        // 引っ込む途中で、驚きの印と連結数が何度も切り替わる。
+        lean = if i % 60 < 30 {
+            lean - STEP / 0.3
+        } else {
+            lean + STEP / 0.6
+        }
+        .clamp(0., 1.);
+        pose.lean = lean;
+        pose.startled = i % 60 < 14;
+        pose.links = (i / 7 % 5) as u8;
+        pose.beat = i as f32 / 27. % 1.;
+        a.update(&b, pose, STEP, Vec3::ZERO, false);
+        let moved = a.head().distance(last);
+        assert!(moved < 0.05, "{i}: {moved}");
+        last = a.head();
+    }
 }
 #[test]
 fn spring_length_is_fixed_after_random_inputs_and_reset() {

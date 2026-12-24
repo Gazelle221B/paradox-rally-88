@@ -20,13 +20,11 @@ pub(crate) struct Pose {
 }
 
 impl Pose {
-    /// 体が窓の外へ出ている量(0〜1)。驚いたときは、乗り出す合図が残っていても席へ戻る。
+    /// 体が窓の外へ出ている量(0〜1)。出入りの始めと終わりはゆっくり動く。
+    /// 驚いても1フレームで席へ跳ばない。`Show` が 0.3 秒で `lean` を戻す(クラッシュの瞬間だけは即座に 0)。
     pub fn out(&self) -> f32 {
-        if self.startled {
-            0.
-        } else {
-            self.lean.clamp(0., 1.)
-        }
+        let t = self.lean.clamp(0., 1.);
+        t * t * (3. - 2. * t)
     }
     /// 頭から見た、LIVE の小窓のカメラの位置。車内では窓側から、乗り出したら斜め前から顔を撮る。
     pub fn live_eye(&self) -> glam::Vec3 {

@@ -42,6 +42,10 @@ pub(crate) struct Animator {
     clock: f32,
     remainder: f32,
     mouth: f32,
+    /// 驚き、拍を取る大きさ、車の加速。どれも1フレームでは切り替えない。
+    shock: f32,
+    groove: f32,
+    push: Vec3,
     last: Pose,
 }
 #[derive(Clone, Copy)]
@@ -167,6 +171,9 @@ impl Animator {
             clock: 0.,
             remainder: 0.,
             mouth: 0.,
+            shock: 0.,
+            groove: 0.,
+            push: Vec3::ZERO,
             last: Pose::default(),
         };
         out.update(b, Pose::default(), 0., Vec3::ZERO, true);
@@ -193,6 +200,11 @@ impl Animator {
         };
         self.clock += dt;
         let lean = p.out();
+        // クラッシュの瞬間は、途中の姿勢を見せずに席へ戻す。揺れる骨も置き直す。
+        let reset = reset || (p.lean - self.last.lean).abs() > 0.55;
+        let ease = if reset { 1. } else { 1. - (-dt / 0.06).exp() };
+        self.shock += (f32::from(u8::from(p.startled)) - self.shock) * ease;
+        self.groove += (f32::from(p.links.min(4)) - self.groove) * ease;
         self.root =
             Mat4::from_translation(Vec3::new(lean * 0.26, lean * 0.22, 0.)) * self.placement;
         self.local.copy_from_slice(&self.rest);
@@ -203,7 +215,7 @@ impl Animator {
         self.turn(b, "rightLowerLeg", Quat::from_rotation_x(-1.38));
         self.turn(b, "leftFoot", Quat::from_rotation_x(-0.82));
         self.turn(b, "rightFoot", Quat::from_rotation_x(-0.82));
-        let bob = (p.beat * std::f32::consts::TAU).sin() * 0.025 * f32::from(p.links.min(4));
+        let bob = (p.beat * std::f32::consts::TAU).sin() * 0.025 * self.groove;
         self.turn(
             b,
             "spine",
@@ -235,10 +247,11 @@ impl Animator {
             b,
             "head",
             Quat::from_rotation_y(-p.turn.clamp(-1., 1.) * 0.8)
-                * Quat::from_rotation_x(if p.startled { -0.15 } else { 0.06 }),
+                * Quat::from_rotation_x(0.06 - 0.21 * self.shock),
         );
-        let reset =
-            reset || (p.lean - self.last.lean).abs() > 0.55 || p.startled != self.last.startled;
+        if reset {
+            self.push = Vec3::ZERO;
+        }
         self.remainder = if reset { 0. } else { self.remainder + dt };
         let acceleration = if acceleration.is_finite() {
             acceleration.clamp(Vec3::splat(-30.), Vec3::splat(30.))
@@ -248,7 +261,9 @@ impl Animator {
         self.settle(b, if reset { Settle::Reset } else { Settle::Hold }, lean);
         while self.remainder >= STEP {
             self.remainder -= STEP;
-            self.settle(b, Settle::Step(acceleration), lean);
+            // 速さは計算の回ごと、描画は画面の回ごとに進む。そのずれの震えを髪へ伝えない。
+            self.push += (acceleration - self.push) * 0.2;
+            self.settle(b, Settle::Step(self.push), lean);
         }
         for (i, j) in b.rig.joints.iter().enumerate() {
             self.palette[i] = rows(self.world[j.node] * Mat4::from_cols_array_2d(&j.inverse_bind))
@@ -260,13 +275,13 @@ impl Animator {
         // 古代で乗り出している間は、泥をかぶってジト目になる。
         let lids = if p.blink {
             1.
-        } else if p.ancient && !p.startled {
-            0.38 * lean
+        } else if p.ancient {
+            0.38 * lean * (1. - self.shock)
         } else {
             0.
         };
         self.expression(b, "blink", lids);
-        self.expression(b, "surprised", if p.startled { 1. } else { 0. });
+        self.expression(b, "surprised", self.shock);
         self.last = p;
     }
     fn expression(&mut self, b: &Buddy, name: &str, weight: f32) {
