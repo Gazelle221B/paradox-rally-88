@@ -26,7 +26,7 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
   await access(join(folder, 'index.html')).catch(() => {
     throw Error(`${folder} に index.html が無い。先に ./tools/build-web.ps1 を動かす`);
   });
-  // 手元の2曲だけを読み込む。dist と配布一覧には何も書き足さない。
+  // 手元の曲と掛け声だけを読み込む。dist と配布一覧には何も書き足さない。
   const local = new Map();
   if (songs) {
     const index = await readFile(join(folder, 'index.html'), 'utf8');

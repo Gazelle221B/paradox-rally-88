@@ -36,6 +36,7 @@ pub(super) struct Music {
     pending: Vec<Mark>,
     links: VecDeque<Value>,
     beats: VecDeque<Value>,
+    calls: VecDeque<Value>,
     blend_lap: u16,
     blend_start: f64,
     progress: f32,
@@ -85,9 +86,10 @@ impl Music {
                 self.length = next_len;
                 self.pending.push(m);
             }
-            MarkKind::Stage { .. } | MarkKind::BandStep { .. } | MarkKind::Mouth { .. } => {
-                self.pending.push(m)
-            }
+            MarkKind::Stage { .. }
+            | MarkKind::BandStep { .. }
+            | MarkKind::Mouth { .. }
+            | MarkKind::Call { .. } => self.pending.push(m),
             MarkKind::Done { id } if id & LIVE_ID != 0 && id & LINK_ID == 0 => self.pending.push(m),
             _ => {}
         }
@@ -144,6 +146,14 @@ impl Music {
                     }
                 }
                 MarkKind::Stage { links } => self.stage = links,
+                MarkKind::Call { cue } => {
+                    if self.calls.len() == 32 {
+                        self.calls.pop_front();
+                    }
+                    self.calls.push_back(
+                        json!({"cue":cue.name(),"frame":m.frame,"generation":m.generation}),
+                    );
+                }
                 MarkKind::Mouth { level } => self.mouth = level,
                 MarkKind::BandStep { position } => {
                     self.band = f32::from(position) / f32::from(u16::MAX)
@@ -180,6 +190,7 @@ impl Music {
         v["beatLength"] = json!(self.length);
         v["beatSerial"] = json!(self.serial);
         v["bandPosition"] = json!(self.band);
+        v["heardCalls"] = json!(self.calls);
         #[cfg(feature = "dev")]
         {
             v["musicLinks"] = json!(self.links);
@@ -210,16 +221,18 @@ impl Conductor {
             },
         ];
     }
-    pub(crate) fn passenger(&self) -> (u64, f32, f32) {
-        (
-            self.music.serial,
-            self.music.phase,
-            if self.paused || !self.playing {
+    pub(crate) fn passenger(&self) -> crate::buddy::Heard {
+        crate::buddy::Heard {
+            serial: self.music.serial,
+            phase: self.music.phase,
+            mouth: if self.paused || !self.playing {
                 0.
             } else {
                 f32::from(self.music.mouth) / 255.
             },
-        )
+            links: self.music.stage,
+            live: self.music.live,
+        }
     }
     pub fn music_view(&self) -> (u8, bool, f32, f32) {
         (
@@ -229,7 +242,7 @@ impl Conductor {
             self.music.band,
         )
     }
-    fn scheduled(&mut self, when: When, command: Command, id: Option<u64>) {
+    pub(super) fn scheduled(&mut self, when: When, command: Command, id: Option<u64>) {
         if !self.output.send(ScheduledCommand { when, command, id }) {
             self.dropped += 1;
         }
@@ -351,6 +364,9 @@ fn transition(seed: u64, lap: u16) -> sound::BlendKind {
         _ => sound::BlendKind::Backspin,
     }
 }
+
+#[cfg(test)]
+mod passenger;
 
 #[cfg(test)]
 mod tests {
