@@ -58,10 +58,12 @@ macro_rules! tuning {
         impl Table {
             fn read(&self) -> Result<Tuning, String> {
                 let hz = self.value("計算の刻み")?;
-                Ok(Tuning {
+                let tuning = Tuning {
                     $($field: Convert::convert(self.value($name)?, $unit, hz)
                         .map_err(|e| format!("調整値「{}」: {e}", $name))?,)*
-                })
+                };
+                tuning.validate()?;
+                Ok(tuning)
             }
         }
     };
@@ -153,9 +155,81 @@ tuning! {
     /// 道の縁から、見えない壁まで。
     verge_width: f64 = "路外の幅", "m";
     verge_speed: f64 = "路外の最高速", "mph";
+
+    // M1 の過去車、列、スマッシュ、予告。
+    ghost_rate: f64 = "未連結の過去車の進み方", "%";
+    spacing: f64 = "過去車の車間", "m";
+    arrival_1: f64 = "過去車の届く地点・1台目", "m";
+    arrival_2: f64 = "過去車の届く地点・2台目", "m";
+    arrival_3: f64 = "過去車の届く地点・3台目", "m";
+    arrival_4: f64 = "過去車の届く地点・4台目", "m";
+    return_gap: f64 = "現れ直す前方の距離", "m";
+    return_cutoff: f64 = "現れ直さないゲート前の距離", "m";
+    link_width: f64 = "連結に入る左右のずれ", "m";
+    band_width: f64 = "列を保つ左右のずれ", "m";
+    magnet_width: f64 = "吸い付き・入る幅", "m";
+    magnet_speed: f64 = "吸い付き・寄せる速さ", "m/s";
+    energy_time: f64 = "連結1台から1本を受け取る時間", "秒";
+    slip_1: f64 = "スリップの上乗せ・1台", "%";
+    slip_2: f64 = "スリップの上乗せ・2台", "%";
+    slip_3: f64 = "スリップの上乗せ・3台", "%";
+    slip_4: f64 = "スリップの上乗せ・4台", "%";
+    smash_range: f64 = "スマッシュの射程", "m";
+    smash_speed: f64 = "狙いが近づく速さ", "m/s";
+    contact_length: f64 = "過去車の当たり判定・前後", "m";
+    smash_width: f64 = "スマッシュの当たり判定・左右", "m";
+    push_width: f64 = "プッシュの当たり判定・左右", "m";
+    push_loss: f64 = "プッシュで失う速度", "m/s";
+    smash_gain: f64 = "スマッシュで戻る量", "倍";
+    wreck_loss: f64 = "残骸に当たったときの減速", "%";
+    wreck_clearance: f64 = "残骸の横に残す通路", "m";
+    note_time: f64 = "ふだんの予告", "秒";
+    overdrive_note: f64 = "OVERDRIVE中の予告", "秒";
+    narrow_width: f64 = "衝突予測・狭い入口の幅", "m";
+    band_length: f64 = "帯を表示する距離", "m";
+    return_ticks: u16 = "過去車が現れ直す時間", "秒";
+    link_ticks: u16 = "連結の待ち時間", "秒";
+    break_ticks: u16 = "帯から外れていてよい時間", "秒";
+    relink_ticks: u16 = "連結し直せない時間", "秒";
+    lead_ticks: u16 = "主が替わるときの移り", "秒";
+    overdrive_ticks: u16 = "OVERDRIVEの猶予", "秒";
+    reserve_ticks: u16 = "ニトロの予約を受け付ける時間", "秒";
+    peril_ticks: u16 = "衝突の予測", "秒";
+    return_count: u16 = "過去車が現れ直す回数", "回";
 }
 
 impl Tuning {
+    fn validate(&self) -> Result<(), String> {
+        if ![
+            self.arrival_1,
+            self.arrival_2,
+            self.arrival_3,
+            self.arrival_4,
+        ]
+        .windows(2)
+        .all(|pair| pair[0] < pair[1])
+        {
+            return Err("過去車の届く地点は、1台目から4台目まで順に増やしてください".into());
+        }
+        if ![self.slip_1, self.slip_2, self.slip_3, self.slip_4]
+            .windows(2)
+            .all(|pair| pair[0] <= pair[1])
+        {
+            return Err(
+                "スリップの上乗せは、台数が増えても小さくならないようにしてください".into(),
+            );
+        }
+        if self.link_width > self.band_width || self.link_width > self.magnet_width {
+            return Err(
+                "連結に入る左右のずれは、列を保つ幅と吸い付きの幅以下にしてください".into(),
+            );
+        }
+        if self.overdrive_note > self.note_time {
+            return Err("OVERDRIVE中の予告は、ふだんの予告以下にしてください".into());
+        }
+        Ok(())
+    }
+
     /// ビルドのときに取り込んだ既定の値。`Err` なら、起動を止める。
     pub fn load() -> Result<Self, String> {
         Table::load()?.tuning()
@@ -389,6 +463,12 @@ mod tests {
         assert_eq!(tuning.top_speed, 44.704);
         assert_eq!(tuning.warp_speed, 88.0 * 0.44704);
         assert_eq!(tuning.scrape_loss, 0.15);
+        assert_eq!(tuning.ghost_rate, 0.9);
+        assert_eq!(tuning.wreck_loss, 0.4);
+        assert_eq!(
+            [tuning.slip_1, tuning.slip_2, tuning.slip_3, tuning.slip_4],
+            [0.02, 0.04, 0.08, 0.1]
+        );
         assert!((tuning.steer_angle - 32.0 * std::f64::consts::PI / 180.0).abs() < 1e-15);
     }
 
@@ -402,6 +482,40 @@ mod tests {
         assert_eq!(tuning.nitro_ticks, 107);
         assert_eq!(tuning.crash_blackout, 90);
         assert_eq!(tuning.reset_blackout, 120);
+        assert_eq!(
+            [
+                tuning.return_ticks,
+                tuning.link_ticks,
+                tuning.break_ticks,
+                tuning.relink_ticks,
+                tuning.lead_ticks,
+                tuning.overdrive_ticks,
+                tuning.reserve_ticks,
+                tuning.peril_ticks
+            ],
+            [360, 27, 60, 120, 60, 54, 12, 18]
+        );
+        assert_eq!(tuning.return_count, 2);
+    }
+
+    #[test]
+    fn incompatible_m1_changes_are_atomic() {
+        let mut table = Table::load().unwrap();
+        let before = table.clone();
+        for json in [
+            r#"{"過去車の届く地点・2台目": 300}"#,
+            r#"{"スリップの上乗せ・2台": 1}"#,
+            r#"{"連結に入る左右のずれ": 3}"#,
+            r#"{"OVERDRIVE中の予告": 3}"#,
+            r#"{"過去車が現れ直す回数": 2.5}"#,
+        ] {
+            assert!(table.apply(json).is_err(), "{json}");
+            assert_eq!(table, before);
+        }
+        table
+            .apply(r#"{"過去車の届く地点・1台目": 500, "過去車の届く地点・2台目": 510}"#)
+            .unwrap();
+        assert_eq!(table.tuning().unwrap().arrival_1, 500.);
     }
 
     #[test]
