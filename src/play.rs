@@ -1,5 +1,6 @@
 //! 操作を受け、走りの計算を進め、補間した車と道を描く。
 mod drive;
+mod embers;
 mod input;
 #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
 mod measure;
@@ -33,6 +34,7 @@ pub struct Play {
     cars: [ModelId; 2],
     doll: Doll,
     paper: ModelId,
+    embers: embers::Embers,
     wake: wake::Wake,
     inset: Stage,
     stage: Stage,
@@ -64,6 +66,7 @@ impl Play {
             cars: [false, true].map(|open| models.add(&car::passenger(open), true)),
             doll: Doll::new(models),
             paper: paper::sheet(models),
+            embers: embers::Embers::new(drive.race.track(), models),
             wake: wake::Wake::new(models),
             inset: Stage::default(),
             stage: Stage::default(),
@@ -180,6 +183,7 @@ impl Play {
         self.cars = [false, true].map(|open| models.add(&car::passenger(open), true));
         self.doll = Doll::new(&mut models);
         self.paper = paper::sheet(&mut models);
+        self.embers = embers::Embers::new(self.drive.race.track(), &mut models);
         self.wake = wake::Wake::new(&mut models);
         self.traffic = Traffic::new(&mut models);
         Ok(Some(models))
@@ -305,6 +309,13 @@ impl Play {
                 &mut self.stage,
             )
         };
+        if warp.is_none()
+            && self.drive.race.era() == rally::track::Era::Ancient
+            && !self.drive.start.gentle
+        {
+            self.embers
+                .place(&camera, self.drive.elapsed, &mut self.stage);
+        }
         let mut hud = self.drive.hud();
         hud.overlay_menu = overlay_menu;
         if self.drive.state() == "running" && self.drive.start.visual.photo.is_none() {

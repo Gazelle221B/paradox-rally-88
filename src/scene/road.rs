@@ -119,6 +119,12 @@ fn chunks(track: &Track, era: Era) -> Vec<Mesh> {
         }
     }
     props::build(track, era, look, &mut meshes);
+    if era == Era::Ancient {
+        let cores = super::basalt::cores(track);
+        for mesh in &mut meshes {
+            super::basalt::warm(mesh, &cores);
+        }
+    }
     meshes
 }
 
