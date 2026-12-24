@@ -150,11 +150,20 @@ impl Night {
         );
         self.previous = None;
     }
+    pub(super) fn first_shadow(&self) -> View {
+        self.targets.shadows[0].clone()
+    }
+    pub(super) fn has_multisample_depth(&self) -> bool {
+        self.targets.depth.is_some()
+    }
     pub fn wants_hi(&self) -> bool {
         !self.settings.light && !self.hi
     }
     pub fn reset(&mut self) {
         self.previous = None;
+    }
+    pub fn target_bytes(&self) -> u64 {
+        self.targets.bytes
     }
     pub fn allocated(&self) -> u64 {
         self.targets.bytes
@@ -289,7 +298,7 @@ impl Night {
         let target = self.targets.sharp.as_ref().unwrap_or(&t.color);
         {
             let color = self.targets.color.as_ref().unwrap_or(target);
-            let depth = self.targets.depth.as_ref().unwrap_or(&t.depth);
+            let depth = self.targets.depth.as_ref().or(t.depth.as_ref()).unwrap();
             let resolve = (self.settings.samples > 1).then_some(target);
             let mut r = pass(
                 &mut encoder,

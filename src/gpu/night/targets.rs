@@ -94,7 +94,10 @@ impl Targets {
             bind(
                 d,
                 &pipes.layouts.motion,
-                &[Image(image), Image(depth.as_ref().unwrap_or(&main.depth))],
+                &[
+                    Image(image),
+                    Image(depth.as_ref().or(main.depth.as_ref()).unwrap()),
+                ],
             )
         });
         let ms = if s.samples > 1 { s.samples * 12 } else { 0 };

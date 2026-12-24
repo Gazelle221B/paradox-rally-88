@@ -3,6 +3,7 @@ use super::*;
 use crate::scene::Live;
 
 pub(super) const SIZE: u32 = 256;
+pub(super) const TARGET_BYTES: u64 = SIZE as u64 * SIZE as u64 * 12 + 4;
 
 pub(super) struct Inset {
     timing: timing::Timing,
@@ -72,12 +73,8 @@ impl Inset {
         self.frame = None;
     }
 
-    pub fn bytes(&self) -> u64 {
-        u64::from(SIZE).pow(2) * 12
-            + 4
-            + self.globals.size()
-            + self.instances.size()
-            + self.timing.bytes()
+    pub fn buffer_bytes(&self) -> u64 {
+        self.globals.size() + self.instances.size() + self.timing.bytes()
     }
 
     pub(super) fn refresh(

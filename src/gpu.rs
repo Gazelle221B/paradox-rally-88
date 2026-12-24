@@ -147,7 +147,7 @@ fn instance_buffer(d: &Device, count: usize) -> Buffer {
 struct Targets {
     size: (u32, u32),
     color: View,
-    depth: View,
+    depth: Option<View>,
     glow: View,
     scratch: View,
     from_color: BindGroup,
@@ -168,7 +168,7 @@ impl Targets {
             from_glow: two(&glow, &glow),
             from_scratch: two(&scratch, &scratch),
             combined: two(&color, &glow),
-            depth: canvas(d, "depth", (w, h), DEPTH),
+            depth: Some(canvas(d, "depth", (w, h), DEPTH)),
             color,
             glow,
             scratch,
@@ -236,6 +236,7 @@ pub struct Renderer {
     globals: Buffer,
     common: BindGroup,
     shadow: View,
+    compare: wgpu::Sampler,
     lighting: BindGroup,
     vertices: Buffer,
     indices: Buffer,
@@ -298,6 +299,7 @@ impl Renderer {
             globals,
             common,
             shadow,
+            compare,
             lighting,
             vertices: filled(
                 "vertices",
@@ -317,6 +319,7 @@ impl Renderer {
             self.targets = Targets::new(d, &self.layouts, (w, h));
             if let Some(n) = &mut self.night {
                 n.resize(d, &self.targets);
+                self.share_shadow(d);
             }
         }
     }
@@ -338,6 +341,27 @@ impl Renderer {
         self.parts = models.parts;
         self.live.invalidate();
     }
+    /// 夜景と通常コースを同時に描くことはない。影の最初の1面を両方で使う。
+    fn share_shadow(&mut self, d: &Device) {
+        let n = self.night.as_ref().unwrap();
+        self.shadow = n.first_shadow();
+        self.lighting = bind(
+            d,
+            &self.layouts.shadow,
+            &[
+                Image(&self.shadow),
+                wgpu::BindingResource::Sampler(&self.compare),
+            ],
+        );
+        if n.has_multisample_depth() {
+            self.targets.depth = None;
+        }
+    }
+    fn prepare_depth(&mut self, d: &Device) {
+        self.targets
+            .depth
+            .get_or_insert_with(|| canvas(d, "depth", self.targets.size, DEPTH));
+    }
     pub fn load_night(
         &mut self,
         ctx: &Context,
@@ -345,8 +369,11 @@ impl Renderer {
         car: &[u8],
         era: &[u8],
     ) -> Result<(), String> {
+        self.prepare_depth(&ctx.device);
         let night = night::Night::new(self, ctx, play.visual(), car, era)?;
         self.night = Some(Box::new(night));
+        self.share_shadow(&ctx.device);
+        self.live.invalidate();
         play.enable_night();
         Ok(())
     }
@@ -361,9 +388,15 @@ impl Renderer {
     }
     fn target_bytes(&self) -> u64 {
         let (w, h) = self.targets.size;
-        u64::from(w) * u64::from(h) * 12
+        let shared = self.shadow.texture().depth_or_array_layers() > 1;
+        u64::from(w) * u64::from(h) * (8 + 4 * u64::from(self.targets.depth.is_some()))
             + u64::from(w.div_ceil(4)) * u64::from(h.div_ceil(4)) * 16
-            + u64::from(view::SHADE_SIZE).pow(2) * 4
+            + if shared {
+                0
+            } else {
+                u64::from(view::SHADE_SIZE).pow(2) * 4
+            }
+            + live::TARGET_BYTES
     }
     fn allocated_bytes(&self) -> u64 {
         self.target_bytes()
@@ -373,7 +406,7 @@ impl Renderer {
             + self.globals.size()
             + self.overlay.allocated_bytes()
             + self.timing.bytes()
-            + self.live.bytes()
+            + self.live.buffer_bytes()
     }
     fn draw_models(&self, pass: &mut wgpu::RenderPass<'_>, shadow: bool, stats: &mut Stats) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
@@ -418,12 +451,16 @@ impl Renderer {
         if picture.night.is_some()
             && let Some(mut n) = self.night.take()
         {
+            if n.has_multisample_depth() {
+                self.targets.depth = None;
+            }
             let result = n.render(self, ctx, output, picture, globals);
             self.night = Some(n);
             return result;
         }
         if let Some(n) = &mut self.night {
             n.reset();
+            self.prepare_depth(&ctx.device);
         }
         ctx.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -485,7 +522,7 @@ impl Renderer {
             r.set_pipeline(&self.pipes.shadow);
             self.draw_models(r, true, &mut stats);
         });
-        pass("scene", Some(&t.color), Some(&t.depth), &mut |r| {
+        pass("scene", Some(&t.color), t.depth.as_ref(), &mut |r| {
             r.set_bind_group(1, &self.lighting, &[]);
             r.set_pipeline(&self.pipes.plain);
             self.draw_models(r, false, &mut stats);
@@ -541,6 +578,8 @@ impl Renderer {
         self.live.submitted(picture.live.is_some());
         stats.live_gpu_ms = self.live.elapsed(picture.live.is_some());
         stats.gpu_pass_ms = self.timing.latest();
+        stats.target_bytes =
+            self.target_bytes() + self.night.as_ref().map_or(0, |n| n.target_bytes());
         stats.gpu_bytes = self.allocated_bytes() + self.night.as_ref().map_or(0, |n| n.allocated());
         // 空、にじみの3段、仕上げは、三角形1枚ずつ。
         stats.draws += 5;
