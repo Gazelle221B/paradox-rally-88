@@ -14,6 +14,7 @@ pub mod mishap;
 pub mod nitro;
 pub mod pilot;
 pub mod rail;
+pub mod record;
 pub mod rng;
 pub mod sweep;
 pub mod wire;
