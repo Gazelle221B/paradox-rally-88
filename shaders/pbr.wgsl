@@ -81,11 +81,48 @@ fn panorama(direction:vec3f,lod:f32)->vec3f{
     let env=textureSampleLevel(city,linear_sampler,direction,lod).rgb;
     return min(env,vec3f(6.))*night.moon.w;
 }
+// 方角だけで決まる遠景。街路で撮った環境画像は、空には雲の明暗だけを薄く使う。
+fn district(q:vec2f)->f32{
+    var v=fract(vec3f(q.xyx)*vec3f(0.1031,0.1030,0.0973));
+    v+=dot(v,v.yzx+33.33);
+    return fract((v.x+v.y)*v.z);
+}
+fn blocks(c:vec3f,turn:f32,elevation:f32,count:f32,layer:f32,pixel:f32)->vec3f{
+    let x=turn*count;
+    let k=floor(x);
+    let a=district(vec2f(k,3.+layer));
+    let b=district(vec2f(k,11.+layer));
+    let height=(0.035+0.138*a*a+0.045*b)*(1.-0.32*layer);
+    let u=abs(fract(x)-0.5);
+    let roof=height-select(0.,0.012,u>0.32 && b>0.65);
+    let width=0.30+0.19*b;
+    let aa=pixel*count*0.159;
+    let body=(1.-smoothstep(roof-pixel,roof+pixel,elevation))*(1.-smoothstep(width-aa,width+aa,u));
+    let mast=select(0.,1.,a>0.63)*(1.-smoothstep(0.009,0.009+aa,u))*(1.-smoothstep(height+0.016,height+0.016+pixel,elevation));
+    let spot=vec2f(u*6.283/count,elevation-height-0.016);
+    let beacon=smoothstep(0.63,0.74,a)*exp(-390000.*dot(spot,spot));
+    let grid=vec2f(fract(x)*7.,elevation*166.);
+    let on=district(floor(grid)+vec2f(k*7.,layer*10.));
+    let center=abs(fract(grid)-0.5);
+    let windows=(1.-smoothstep(0.20,0.42,center.x))*(1.-smoothstep(0.10,0.36,center.y))*step(0.62,on);
+    let tint=mix(vec3f(0.35,0.72,1.),vec3f(1.,0.56,0.24),b);
+    let city=vec3f(0.019,0.023,0.062)*(1.42-0.7*layer)+tint*windows*on*0.63;
+    return mix(c,city,max(body,mast))+vec3f(2.2,0.07,0.04)*beacon;
+}
 @fragment fn night_sky(q:Quad)->@location(0) vec4f{
     let dir=ray(q.uv);
-    let horizon_glow=exp(-abs(dir.y)*4.);
-    let sky=mix(vec3f(0.006,0.012,0.043),night.mist.rgb,horizon_glow);
-    return vec4f(sky+panorama(dir,0.)*mix(0.62,0.22,horizon_glow),0.);
+    let horizon=exp(-abs(dir.y)*4.6);
+    let clouds=panorama(normalize(vec3f(dir.x,abs(dir.y)+0.93,dir.z)),3.2);
+    let turn=atan2(dir.x,dir.z)*0.15915494+0.5;
+    let y=dir.y/max(0.05,length(dir.xz));
+    var sky=mix(vec3f(0.003,0.009,0.036),vec3f(0.050,0.083,0.175),horizon);
+    sky+=vec3f(0.098,0.018,0.041)*exp(-abs(y-0.052)*9.)+min(clouds,vec3f(0.32))*0.085;
+    if(y<0.26){
+        let pixel=1.2*g.size.w;
+        sky=blocks(sky,turn,y,142.,0.,pixel);
+        sky=blocks(sky,fract(turn+0.27),y,91.,1.,pixel);
+    }
+    return vec4f(mix(sky,night.mist.rgb,0.49*(1.-smoothstep(0.,0.095,y))),0.);
 }
 fn fifth(x:f32)->f32{let t=x*x;return t*t*x;}
 fn fresnel(f0:vec3f,cosine:f32)->vec3f{return f0+(1.-f0)*fifth(1.-sat(cosine));}
@@ -205,7 +242,7 @@ fn road(s:Surface,v:vec3f,d:f32,dx:vec2f,dy:vec2f)->vec3f{
     let pos=s.world;
     let base=illuminate(pos,n,v,d,rgb,rough,0.,arm.r);
     let water=puddle(pos,n,v,wet,rough);
-    let amount=wet*select(1.,0.48,lines)*(0.24+0.64*fifth(1.-sat(dot(v,n))));
+    let amount=wet*select(1.,0.48,lines)*(0.28+0.68*fifth(1.-sat(dot(v,n))));
     // 車体の下の接地影。路面の上で車輪の外へなだらかに薄くする。
     let delta=pos-night.car.xyz;
     let q=vec2f(dot(delta,cross(night.forward.xyz,n)),dot(delta,night.forward.xyz));
@@ -222,7 +259,7 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
 @fragment fn street_fs(s:Surface)->@location(0) vec4f{
     let dx=dpdx(s.uv);
     let dy=dpdy(s.uv);
-    if(on_mirror_back(s.world)){discard;}
+    if(s.id==11u || on_mirror_back(s.world)){discard;}
     let to_eye=g.eye.xyz-s.world;
     let v=normalize(to_eye);
     let d=length(to_eye);
@@ -231,12 +268,24 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
     var rgb=vec3f(0.);
     if(s.id==6u || s.id==7u){
         rgb=road(s,v,d,dx,dy);
+    }else if(s.id==9u || s.id==10u){
+        // プレキャストの防護壁。継ぎ目と金具は壁に固定し、遠くでは滑らかに消す。
+        let u=select(s.world.x,s.world.z,abs(n.x)>abs(n.z));
+        let face=abs(fract((u+0.12)/3.4)-0.5)*3.4;
+        let ground=s.world.y-night.car.y;
+        let joint=(1.-smoothstep(0.012,0.032,face))*(1.-smoothstep(12.,38.,d));
+        let bolt=1.-smoothstep(0.018,0.04,length(vec2f(face-0.11,ground-0.43)));
+        let grime=0.75+0.25*district(floor(s.world.xz*14.3));
+        let paint=s.rgb*vec3f(0.40,0.43,0.54)*grime;
+        let cap=s.id==10u;
+        rgb=illuminate(s.world,n,v,d,paint,select(0.58,0.23,cap),0.13,1.);
+        rgb=rgb*(1.-0.72*joint)+bolt*vec3f(0.055,0.063,0.084);
     }else if(s.kind==4.){
         rgb=s.rgb*0.085+windows(s.world,n)*0.6;
     }else{
         rgb=illuminate(s.world,n,v,d,s.rgb,select(0.78,0.29,s.id==1u),0.02,1.);
         if(s.id==8u){rgb+=windows(s.world,n);}
-        if(rider){rgb+=s.rgb*(0.44+0.45*sat(n.y));}
+        if(rider){rgb+=s.rgb*(0.25+0.27*sat(n.y));}
         rgb+=s.rgb*s.light*1.7;
     }
     return vec4f(mist(rgb,s.world,d),select(0.,1.,rider));

@@ -47,7 +47,17 @@ pub(super) fn mesh(track: &Track, era: Era) -> Mesh {
     ground(&mut mesh, center, look);
     blocks(&mut mesh, &spots, (low, high), era, look);
     for (i, (radius, tall)) in [(680., 75.), (1080., 210.)].into_iter().enumerate() {
-        ridge(&mut mesh, center, radius, tall, i, look.ridge[i]);
+        ridge(
+            &mut mesh,
+            center,
+            radius,
+            tall,
+            i,
+            Paint {
+                material: 11,
+                ..look.ridge[i]
+            },
+        );
     }
     mesh
 }
