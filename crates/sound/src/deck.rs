@@ -232,9 +232,9 @@ impl StemFrame {
 }
 
 #[derive(Debug)]
-struct Clip {
-    samples: Vec<i16>,
-    channels: usize,
+pub(crate) struct Clip {
+    pub(crate) samples: Vec<i16>,
+    pub(crate) channels: usize,
 }
 
 /// Inspect page framing before decoding so a truncated stream cannot masquerade as a short stem.
@@ -281,15 +281,41 @@ fn ogg_end(bytes: &[u8]) -> Result<u64, String> {
 
 impl Clip {
     fn decode(bytes: &[u8]) -> Result<Self, String> {
+        Self::read(bytes, MAX_FRAMES, false)
+    }
+    pub(crate) fn recording(bytes: &[u8]) -> Result<Self, String> {
+        Self::read(bytes, 6 * u64::from(RATE), true)
+    }
+    fn read(bytes: &[u8], limit: u64, mono: bool) -> Result<Self, String> {
         let final_frame = ogg_end(bytes)?;
+        if final_frame > limit {
+            return Err("recording exceeds duration limit".into());
+        }
         let mut reader = OggStreamReader::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
         let channels = reader.ident_hdr.audio_channels as usize;
-        if reader.ident_hdr.audio_sample_rate != RATE || !(1..=2).contains(&channels) {
+        if reader.ident_hdr.audio_sample_rate != RATE
+            || !(1..=2).contains(&channels)
+            || (mono && channels != 1)
+        {
             return Err("stem must be 48 kHz mono/stereo Vorbis".into());
         }
         let serial = reader.stream_serial();
         let mut samples = Vec::new();
-        while let Some(packet) = reader.read_dec_packet_itl().map_err(|e| e.to_string())? {
+        loop {
+            let first_page = reader.get_last_absgp().is_none();
+            let Some(mut packet) = reader.read_dec_packet_itl().map_err(|e| e.to_string())? else {
+                break;
+            };
+            // Lewton normally trims the last packet against the preceding page.
+            // Very short calls can have just one audio page. Only its last packet
+            // may contain padding beyond the declared end.
+            if mono
+                && first_page
+                && reader.get_last_absgp() == Some(final_frame)
+                && samples.len() < final_frame as usize
+            {
+                packet.truncate(final_frame as usize - samples.len());
+            }
             if reader.stream_serial() != serial
                 || reader.ident_hdr.audio_channels as usize != channels
                 || reader.ident_hdr.audio_sample_rate != RATE
@@ -297,7 +323,7 @@ impl Clip {
                 return Err("chained stems are unsupported".into());
             }
             if packet.len() % channels != 0
-                || samples.len() + packet.len() > MAX_FRAMES as usize * channels
+                || samples.len() + packet.len() > limit as usize * channels
             {
                 return Err("stem exceeds duration limit".into());
             }
@@ -312,10 +338,10 @@ impl Clip {
         }
         Ok(Self { samples, channels })
     }
-    fn frames(&self) -> u64 {
+    pub(crate) fn frames(&self) -> u64 {
         (self.samples.len() / self.channels) as u64
     }
-    fn sample(&self, pos: f64) -> [f32; 2] {
+    pub(crate) fn sample(&self, pos: f64) -> [f32; 2] {
         if !pos.is_finite() || pos < 0.0 || pos >= self.frames() as f64 {
             return [0.0; 2];
         }

@@ -9,6 +9,8 @@
 #![forbid(unsafe_code)]
 
 pub mod blend;
+mod calls;
+pub use calls::{Call, CallBank};
 pub mod deck;
 mod dsp;
 mod engine;
@@ -151,6 +153,8 @@ pub enum Command {
     Links(u8),
     /// Acknowledge the presentation change separately from the vocal envelope.
     Overdrive(bool),
+    /// Play an optional local prerecorded call.
+    Call(Call),
     /// Course break depth and filter opening, both 0..1.
     Shape {
         depth: f32,
@@ -282,6 +286,7 @@ pub struct Mixer {
     seq: u64,
     clock: BeatClock,
     player: Option<Box<Player>>,
+    calls: calls::Calls,
     voice: Vocal,
     paused_at: u64,
     next_beat_frame: u64,
@@ -334,6 +339,7 @@ impl Mixer {
             seq: 0,
             clock: BeatClock::new(song, rate),
             player: None,
+            calls: calls::Calls::default(),
             voice: Vocal::default(),
             paused_at: 0,
             next_beat_frame: 0,
@@ -650,6 +656,10 @@ impl Mixer {
     ///
     /// If `out.len()` is odd, the trailing sample is zeroed. Output and marks are bit-for-bit
     /// independent of how rendering is sliced across calls.
+    pub fn set_calls(&mut self, bank: Arc<CallBank>) {
+        self.calls.set(bank);
+    }
+
     pub fn render(&mut self, out: &mut [f32]) {
         let whole = out.len() & !1;
         let (stereo, odd) = out.split_at_mut(whole);
@@ -669,24 +679,30 @@ impl Mixer {
 
             // 4. Synthesize one stereo sample from each bus.
             let (mut song_l, mut song_r, count_l, count_r) = self.beat_synth.sample();
+            let weights = self.voice.weights(self.frame);
+            let singing = self.player.is_some() && weights.iter().any(|w| *w > 0.0001);
+            let mut mouth = 0;
+            let mouth_tick = self.frame.is_multiple_of(u64::from(self.rate / 50).max(1));
             if let Some(player) = &mut self.player
                 && (matches!(self.play, PlayState::Playing { .. }) || self.pause_step < 0.)
             {
-                let weights = self.voice.weights(self.frame);
-                let mouth = self
-                    .frame
-                    .is_multiple_of(u64::from(self.rate / 50).max(1))
-                    .then(|| player.mouth(self.frame, weights));
+                if mouth_tick {
+                    mouth = player.mouth(self.frame, weights);
+                }
                 let music = player.sample(self.frame, weights);
                 song_l += music[0];
                 song_r += music[1];
                 let band = player.take_band_step();
-                if let Some(level) = mouth {
-                    self.emit(self.frame, MarkKind::Mouth { level });
-                }
                 if let Some(position) = band {
                     self.emit(self.frame, MarkKind::BandStep { position });
                 }
+            }
+            let (call, spoken_mouth) = self.calls.sample(self.rate);
+            if !singing {
+                mouth = spoken_mouth;
+            }
+            if mouth_tick && (self.player.is_some() || self.calls.available()) {
+                self.emit(self.frame, MarkKind::Mouth { level: mouth });
             }
             let (eng_l, eng_r) = self.engine.sample();
             let (road_l, road_r) = self.road.sample();
@@ -695,8 +711,8 @@ impl Mixer {
             let music_gain = self.music_now;
             let sfx_gain = self.sfx_now;
 
-            let race_l = song_l * music_gain + (eng_l + road_l + race_hit_l) * sfx_gain;
-            let race_r = song_r * music_gain + (eng_r + road_r + race_hit_r) * sfx_gain;
+            let race_l = song_l * music_gain + (eng_l + road_l + race_hit_l + call[0]) * sfx_gain;
+            let race_r = song_r * music_gain + (eng_r + road_r + race_hit_r + call[1]) * sfx_gain;
 
             let direct_l = count_l * music_gain + direct_hit_l * sfx_gain;
             let direct_r = count_r * music_gain + direct_hit_r * sfx_gain;
@@ -751,7 +767,7 @@ impl Mixer {
             if let Some(entry) = slot
                 && entry.seq < before_seq
                 && (Command::is_music_relative(entry.when)
-                    || matches!(entry.command, Command::Release))
+                    || matches!(entry.command, Command::Release | Command::Call(_)))
             {
                 *slot = None;
             }
@@ -805,6 +821,7 @@ impl Mixer {
         let f = self.frame;
         match entry.command {
             Command::Start { generation } => {
+                self.calls.clear(self.rate);
                 self.generation = generation.unwrap_or_else(|| self.generation.wrapping_add(1));
                 self.cancel_earlier_music_commands(entry.seq);
                 self.tunnel = TunnelState::None;
@@ -839,6 +856,7 @@ impl Mixer {
                 );
             }
             Command::Pause { generation } => {
+                self.calls.clear(self.rate);
                 self.generation = generation.unwrap_or_else(|| self.generation.wrapping_add(1));
                 self.cancel_earlier_music_commands(entry.seq);
                 let tunnel_snapshot = self.snapshot_tunnel_for_pause(f);
@@ -956,6 +974,7 @@ impl Mixer {
                 }
             }
             Command::Stop { generation } => {
+                self.calls.clear(self.rate);
                 self.generation = generation.unwrap_or_else(|| self.generation.wrapping_add(1));
                 self.cancel_earlier_music_commands(entry.seq);
                 self.play = PlayState::Idle;
@@ -969,6 +988,7 @@ impl Mixer {
                 self.generation = generation;
             }
             Command::Continue { generation, beat } => {
+                self.calls.clear(self.rate);
                 self.generation = generation;
                 self.clock.continue_at(f, beat);
                 self.next_beat_frame = f;
@@ -992,6 +1012,11 @@ impl Mixer {
             }
             // Its Done mark drives the visual cue even when Links returns to the old value.
             Command::Overdrive(_) => {}
+            Command::Call(cue) => {
+                if !self.is_paused() && self.calls.start(cue, self.rate) {
+                    self.emit(f, MarkKind::Call { cue });
+                }
+            }
             Command::Shape { depth, open } => {
                 if let Some(p) = &mut self.player {
                     p.shape(depth, open);

@@ -23,6 +23,8 @@ pub enum ExitKind {
 /// Payload of a timing mark emitted by [`crate::Mixer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
+    /// A local prerecorded cue actually started.
+    Call { cue: crate::Call },
     /// Emitted when `Start` begins, reporting the scheduled song-start/exit frame.
     Start { exit_frame: u64 },
     /// Emitted on each beat of a 3-beat count-in (`remaining` = 3, 2, 1).
