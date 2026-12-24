@@ -33,6 +33,8 @@ struct Running {
     notified: bool,
     night: night::Pending,
     trace: Option<crate::benchmark::Trace>,
+    drag: bool,
+    cursor: Option<winit::dpi::PhysicalPosition<f64>>,
     next_draw: Instant,
     monitor_check: Instant,
     pacing_millihertz: Option<u32>,
@@ -127,6 +129,8 @@ impl Running {
                 .trace
                 .as_ref()
                 .map(|_| crate::benchmark::Trace::new(options)),
+            drag: false,
+            cursor: None,
             next_draw: Instant::now(),
             monitor_check: Instant::now() + Duration::from_secs(1),
             pacing_millihertz,
@@ -204,7 +208,46 @@ impl ApplicationHandler for App {
         match (event, &mut self.running) {
             (WindowEvent::CloseRequested, _) => el.exit(),
             (WindowEvent::Resized(size), Some(r)) => r.screen.resize(size.width, size.height),
-            (WindowEvent::Focused(false), Some(r)) => r.play.blur(),
+            (WindowEvent::Focused(false), Some(r)) => {
+                r.drag = false;
+                r.cursor = None;
+                r.play.blur();
+            }
+            (WindowEvent::CursorMoved { position, .. }, Some(r))
+                if r.play.visual().photo.is_some() =>
+            {
+                if let Some(prev) = r.cursor.replace(position)
+                    && r.drag
+                {
+                    let scale = 4. / r.screen.size().1.max(1) as f32;
+                    r.play.orbit(
+                        (prev.x - position.x) as f32 * scale,
+                        (position.y - prev.y) as f32 * scale,
+                        0.,
+                    );
+                }
+            }
+            (WindowEvent::CursorLeft { .. }, Some(r)) => {
+                r.drag = false;
+                r.cursor = None;
+            }
+            (WindowEvent::MouseWheel { delta, .. }, Some(r)) if r.play.visual().photo.is_some() => {
+                let lines = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, n) => n,
+                    winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / 100.,
+                };
+                r.play.orbit(0., 0., lines * 0.6);
+            }
+            (
+                WindowEvent::MouseInput {
+                    state,
+                    button: MouseButton::Left,
+                    ..
+                },
+                Some(r),
+            ) if r.play.visual().photo.is_some() => {
+                r.drag = state == ElementState::Pressed;
+            }
             (
                 WindowEvent::KeyboardInput {
                     event,

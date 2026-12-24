@@ -190,6 +190,9 @@ impl Game {
 #[cfg(feature = "dev")]
 #[wasm_bindgen]
 impl Game {
+    pub fn orbit(&mut self, yaw: f32, elevation: f32, zoom: f32) {
+        self.play.orbit(yaw, elevation, zoom);
+    }
     pub fn report(&mut self) -> Option<String> {
         self.play.take_report()
     }
