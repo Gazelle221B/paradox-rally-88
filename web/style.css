@@ -23,6 +23,23 @@ body {
   cursor: none;
 }
 
+#audio-start {
+  position: fixed;
+  left: 50%;
+  bottom: 16vh;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 85vw;
+  box-sizing: border-box;
+  padding: 0.35em 1em;
+  border-inline-start: 0.35em solid var(--orange-red);
+  background: var(--graphite);
+  font-size: clamp(0.85rem, 2.4vh, 1.4rem);
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
 #loading {
   position: fixed;
   inset: 0;

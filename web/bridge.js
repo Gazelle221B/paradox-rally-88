@@ -23,6 +23,11 @@ export async function play(fail) {
   size();
   const game = await new Boot(workers).launch(canvas, JSON.stringify(Object.fromEntries(params)));
   const sound = audioSwitch(wasm, memory, params.has('mute'));
+  const audioStart = document.getElementById('audio-start');
+  const wake = () => {
+    audioStart.hidden = true;
+    sound.wake();
+  };
 
   // 起動を待つ間に窓の大きさが変わっていても、最初のフレームで合わせる。
   let resized = true;
@@ -40,7 +45,7 @@ export async function play(fail) {
     if (game.key(event.code, down)) {
       if (down) {
         held.add(event.code);
-        sound.wake();
+        wake();
       }
       event.preventDefault();
     }
@@ -48,7 +53,7 @@ export async function play(fail) {
   const held = new Set();
   addEventListener('keydown', event => key(event, true));
   addEventListener('keyup', event => key(event, false));
-  canvas.addEventListener('click', () => { sound.wake(); game.begin(); });
+  canvas.addEventListener('click', () => { wake(); game.begin(); });
   let last;
   let connected = false, startHeld = false, waitForRelease = false;
   const leave = () => {
@@ -95,13 +100,20 @@ export async function play(fail) {
       }
       const active = !document.hidden && document.hasFocus();
       const pad = active ? readPad(navigator) : null;
+      // 最初の Start がブラウザの操作に数えられないときは、無音で発進しない。
+      // キーやクリックを受けた後も、押したままの Start はポーズに使わない。
+      if (!waitForRelease && pad?.buttons[9] > 0.5 && !params.has('mute') &&
+          sound.state === 'off' && !navigator.userActivation?.hasBeenActive) {
+        audioStart.hidden = false;
+        waitForRelease = true;
+      }
       if (active && waitForRelease) {
         // タブを離れたまま押した Start で、戻った瞬間に勝手に再開しない。
         if (pad && pad.buttons[9] > 0.5) pad.buttons[9] = 0;
         else waitForRelease = false;
       }
       if (pad) {
-        if (pad.buttons[9] > 0.5 && !startHeld) sound.wake();
+        if (pad.buttons[9] > 0.5 && !startHeld) wake();
         game.pad(pad.axes, pad.buttons);
       }
       else if (connected) game.pad(new Float32Array(), new Float32Array());

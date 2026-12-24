@@ -5,7 +5,42 @@ import { serve } from './serve.mjs';
 
 const app = await serve();
 try {
-  await smoke(app.url, async ({ open, ready, query }) => {
+  await smoke(app.url, async ({ open, ready, query, shot }) => {
+    // page.evaluate はブラウザが利用者の操作と見なす。最初の Start だけは、
+    // 何も操作していない新しい文書で、パッドの読み取りに応じて押す。
+    const first = (await open(query)).page;
+    await first.addInitScript(() => {
+      const buttons = Array.from({ length: 17 }, () => ({ value: 0 }));
+      let frames = 0;
+      navigator.getGamepads = () => {
+        if (++frames === 10) buttons[9].value = 1;
+        if (frames === 20) console.log('Start activation=' + navigator.userActivation.hasBeenActive);
+        return [{ connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons }];
+      };
+    });
+    const pressed = first.waitForEvent('console', {
+      predicate: msg => msg.text().startsWith('Start activation='),
+    });
+    await first.reload();
+    assert.equal((await pressed).text(), 'Start activation=false');
+    const blocked = await ready(first);
+    assert.equal(blocked.phase, 'ready', '音を許可する前に発進した');
+    assert.equal(blocked.audioState, 'off');
+    assert.ok(await first.locator('#audio-start').isVisible());
+    await shot(first, 'pad-start');
+    await first.locator('#game').click();
+    await first.waitForFunction(() => {
+      const s = window.observePr88();
+      return s.phase === 'running' && s.audioState === 'running' && s.taken > 0;
+    }, null, { timeout: 6000 });
+    assert.ok(await first.locator('#audio-start').isHidden());
+    await first.goto(app.url + query + '&mute');
+    await ready(first);
+    await first.waitForFunction(() => window.observePr88().phase === 'running', null, { timeout: 6000 });
+    assert.ok(await first.locator('#audio-start').isHidden());
+    await first.close();
+    console.log('初回の Start はクリックを待ち、ミュートならパッドで発進 合格');
+
     async function drive(options) {
       const { page } = await open(query + options);
       await ready(page);
