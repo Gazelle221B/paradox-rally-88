@@ -9,6 +9,7 @@ use wgpu::{
 };
 mod layout;
 mod live;
+mod material;
 mod timing;
 use layout::{Layouts, Pipelines, bind};
 
@@ -27,9 +28,20 @@ impl Context {
         instance: &wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Self, String> {
+        Self::request_power(instance, surface, false).await
+    }
+    pub async fn request_power(
+        instance: &wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+        integrated: bool,
+    ) -> Result<Self, String> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
+                power_preference: if integrated {
+                    wgpu::PowerPreference::LowPower
+                } else {
+                    wgpu::PowerPreference::HighPerformance
+                },
                 compatible_surface: surface,
                 force_fallback_adapter: false,
                 apply_limit_buckets: false,
@@ -40,7 +52,8 @@ impl Context {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("pr88"),
-                required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
+                required_features: adapter.features()
+                    & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TEXTURE_COMPRESSION_BC),
                 ..Default::default()
             })
             .await
