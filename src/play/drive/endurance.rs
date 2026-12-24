@@ -73,15 +73,12 @@ fn run(cost: bool) {
     if cost {
         assert_eq!(data["settings"]["assist"], "Off");
     }
+    let tour = rally::setlist::setlist(drive.start.seed, &crate::start::ERAS).unwrap();
     let measured = data["laps"].as_array().unwrap();
     assert_eq!(measured.len(), laps);
     for (i, (lap, recorded)) in measured.iter().zip(drive.race.completed_runs()).enumerate() {
         assert_eq!(lap["lap"], i + 1);
-        let era = if cost || i % 2 == 0 {
-            Era::Y1980
-        } else {
-            Era::Ancient
-        };
+        let era = if cost { Era::Y1980 } else { tour[i] };
         assert_eq!(recorded.era, era);
         assert_eq!(lap["era"], era.id());
         assert_eq!(lap["gate"]["time"], recorded.time);

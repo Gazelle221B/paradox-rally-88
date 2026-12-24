@@ -1,8 +1,20 @@
 //! Optional verification using the owner's existing local songs. Never writes audio.
 use sound::deck::{BeatGrid, Track};
+use sound::library::Library;
 use sound::{BlendKind, Command, ExitKind, GateInfo, Levels, Mark, MarkKind, Mixer, When};
 use std::sync::{Arc, OnceLock};
 
+/// 2曲を、5周で交互に使う並び。
+fn laps([a, b]: [u8; 2]) -> [u8; 5] {
+    [a, b, a, b, a]
+}
+fn fresh(rate: u32) -> Mixer {
+    let songs = Library::new(2);
+    for (i, track) in tracks().into_iter().enumerate() {
+        assert!(songs.put(i, track));
+    }
+    Mixer::with_songs(rate, Arc::new(songs))
+}
 fn tracks() -> [Arc<Track>; 2] {
     static TRACKS: OnceLock<[Arc<Track>; 2]> = OnceLock::new();
     TRACKS
@@ -25,7 +37,7 @@ fn tracks() -> [Arc<Track>; 2] {
 }
 
 fn mixer(rate: u32) -> Mixer {
-    let mut m = Mixer::with_tracks(rate, tracks());
+    let mut m = fresh(rate);
     m.set_levels(Levels::new(1., 1., 0.));
     m.set_beat_click(false);
     m.start();
@@ -73,9 +85,16 @@ fn starting_era_fixed_trials_and_reopened_devices_use_the_selected_song() {
         ([1, 1], 2, 1, 2),
         ([0, 1], 4, 0, 2),
     ] {
-        let mut m = Mixer::with_tracks(44100, tracks());
+        let mut m = fresh(44100);
         let origin = u64::from(lap) * 137;
-        m.push(When::Now, Command::Lap { lap, origin, order });
+        m.push(
+            When::Now,
+            Command::Lap {
+                lap,
+                origin,
+                order: laps(order),
+            },
+        );
         let grid = tracks()[side].grid().clone();
         let start = grid.down as usize + grid.peaks[peak] as usize * grid.meter as usize;
         if lap == 0 {
@@ -104,7 +123,7 @@ fn a4_reversing_within_one_beat_preserves_every_recorded_sample() {
     for rate in [44_100, 48_000] {
         for order in [[0, 1], [1, 0]] {
             let start = |links| {
-                let mut m = Mixer::with_tracks(rate, tracks());
+                let mut m = fresh(rate);
                 // Mute the immediate break cue, but check its timing below.
                 m.set_levels(Levels::new(1., 1., 0.));
                 m.set_beat_click(false);
@@ -113,7 +132,7 @@ fn a4_reversing_within_one_beat_preserves_every_recorded_sample() {
                     Command::Lap {
                         lap: 0,
                         origin: 0,
-                        order,
+                        order: laps(order),
                     },
                 );
                 m.push(
@@ -419,7 +438,7 @@ fn transition_output_matches_the_original_songs_outside_the_blend() {
                 })
                 .unwrap()
                 .frame;
-            let mut incoming = Mixer::with_tracks(rate, tracks());
+            let mut incoming = fresh(rate);
             incoming.set_levels(Levels::new(1., 1., 0.));
             incoming.set_beat_click(false);
             incoming.push(
@@ -427,7 +446,7 @@ fn transition_output_matches_the_original_songs_outside_the_blend() {
                 Command::Lap {
                     lap: 1,
                     origin: 0,
-                    order: [0, 1],
+                    order: laps([0, 1]),
                 },
             );
             incoming.push(

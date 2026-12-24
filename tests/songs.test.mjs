@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash, webcrypto } from 'node:crypto';
-import { loadSongs } from '../web/songs.js';
+import { loadMoreSongs, loadSongs } from '../web/songs.js';
 
 const hash = data => createHash('sha256').update(data).digest('hex');
 function fixture({ local = false, corrupt = false, omit = false, duplicate = false } = {}) {
@@ -132,4 +132,43 @@ test('missing optional companion is silent and song failure still permits compan
   assert.ok(result.error);
   assert.equal(result.calls.loaded, true);
   assert.equal(installed, 1);
+});
+
+function withMore(f, options) {
+  const ids = ['nearfuture', 'future'], added = [];
+  f.wasm.speakersSong = (id, data) => { added.push([id, data.length]); };
+  const query = options.document.querySelector;
+  options.document.querySelector = s => s.includes('local-extra') ? { content: ids.join(',') } : query(s);
+  ids.forEach((id, i) => f.files.set(`assets/song-${id}.pak`, Buffer.alloc(i + 4)));
+  return added;
+}
+
+test('later songs are optional, listed only, and one failure does not stop the rest', async () => {
+  const f = fixture({ local: true }), added = withMore(f, f.options);
+  let progress;
+  const more = await loadMoreSongs(f.wasm, { ...f.options, progress: m => { progress = m; } });
+  assert.equal(progress, more);
+  assert.deepEqual(more, { ids: ['nearfuture', 'future'], bytes: 9, errors: [], done: true });
+  assert.deepEqual(added, [['nearfuture', 4], ['future', 5]]);
+  assert.equal(f.calls.length, 2, '一覧に無い曲は取りに行かない');
+  f.files.delete('assets/song-nearfuture.pak');
+  const rest = await loadMoreSongs(f.wasm, f.options);
+  assert.deepEqual(rest.ids, ['future']);
+  assert.equal(rest.errors.length, 1);
+});
+
+test('a release checks the later songs against its manifest', async () => {
+  const f = fixture(), added = withMore(f, f.options);
+  const none = await loadMoreSongs(f.wasm, f.options);
+  assert.deepEqual([none.ids, none.errors, added], [[], [], []]);
+  const data = Buffer.from([7, 8]), sha256 = hash(data);
+  const row = { name: 'song-future', file: `assets/song-future.${sha256}.pak`, bytes: 2, sha256 };
+  const list = Buffer.from(JSON.stringify({ v: 1, files: [row] })), name = `manifest.${hash(list)}.json`;
+  f.files.set(name, list); f.meta.manifest = './' + name;
+  f.files.set(row.file, data);
+  assert.deepEqual((await loadMoreSongs(f.wasm, f.options)).ids, ['future']);
+  f.files.set(row.file, Buffer.from([7, 9]));
+  const bad = await loadMoreSongs(f.wasm, f.options);
+  assert.deepEqual(bad.ids, []); assert.equal(bad.errors.length, 1);
+  assert.equal(added.length, 1);
 });

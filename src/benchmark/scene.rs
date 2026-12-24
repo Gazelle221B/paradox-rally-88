@@ -134,10 +134,10 @@ fn drawing_budget_and_live_with_local_assets() {
     }
 }
 
-/// 相棒と古代を足した状態で2周する。小窓が開いている回も数える。
+/// 相棒を乗せて、4時代を回る5周を通す。小窓が開いている回も数える。
 #[test]
 #[ignore = "BC対応GPUと手元の8本の pak が必要。PR88_ART_DIR に置き場を指定"]
-fn two_eras_with_the_companion_stay_in_budget() {
+fn four_eras_with_the_companion_stay_in_budget() {
     let folder = PathBuf::from(std::env::var_os("PR88_ART_DIR").unwrap());
     let night = |suffix| {
         crate::native::night::pair(&folder, suffix)
@@ -157,7 +157,7 @@ fn two_eras_with_the_companion_stay_in_budget() {
         start.mute = true;
         for (key, value) in [
             ("first88", "off"),
-            ("laps", "2"),
+            ("laps", "5"),
             ("quality", if light { "light" } else { "standard" }),
         ] {
             start.set(key, value).unwrap();
@@ -192,10 +192,10 @@ fn two_eras_with_the_companion_stay_in_budget() {
         } else {
             [250, 600, 1_500_000]
         };
-        // 80年代、古代、トンネルの順。
-        let (mut peak, mut seen, mut live) = ([[0; 3]; 3], [0; 3], 0);
+        // `start::ERAS` の順に4時代、最後がトンネル。
+        let (mut peak, mut seen, mut live) = ([[0; 3]; 5], [0; 5], 0);
         play.begin();
-        for tick in 0..20_000 {
+        for tick in 0..40_000 {
             play.advance(1. / 60.);
             let picture = play.picture(16. / 9.);
             let inset = picture.live.is_some();
@@ -206,7 +206,14 @@ fn two_eras_with_the_companion_stay_in_budget() {
             ctx.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
-            let world = if s.warp { 2 } else { usize::from(s.ancient) };
+            let world = if s.warp {
+                4
+            } else {
+                let era = play.observe()["era"].clone();
+                let eras = pr88::start::ERAS.iter();
+                eras.map(|e| e.id()).position(|id| era == id).unwrap()
+            };
+            assert_eq!(s.ancient, world == 1);
             seen[world] += 1;
             live += u32::from(inset);
             assert!(s.avatar && s.avatar_triangles > 40_000);

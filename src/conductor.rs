@@ -42,7 +42,11 @@ pub struct Conductor {
     music: music::Music,
     calls: calls::Guide,
     seed: u64,
-    songs: [u8; 2],
+    songs: [u8; sound::library::LAPS],
+    /// 曲を選んだときに読めていた曲と、何レース目か。
+    shelf: u32,
+    turn: u32,
+    turns: u32,
     warp_exits: VecDeque<Value>,
 }
 
@@ -72,7 +76,10 @@ impl Conductor {
             music: music::Music::default(),
             calls: calls::Guide::default(),
             seed: 88,
-            songs: [0, 1],
+            songs: [0; sound::library::LAPS],
+            shelf: 0,
+            turn: 0,
+            turns: 0,
             warp_exits: VecDeque::with_capacity(32),
         }
     }
@@ -145,6 +152,7 @@ impl Conductor {
     pub fn update(&mut self, dt: f32, counting: bool, race: &Race, tunnel: u16, sync_ms: i16) {
         self.time += f64::from(dt);
         self.output.pump();
+        self.restock(race);
         let Some(clock) = self.output.clock() else {
             if self.pos.device != 0 {
                 self.invalidate();
@@ -424,6 +432,9 @@ impl Conductor {
             Surface::Offroad
         } else if race.era() == Era::Ancient {
             Surface::Dirt
+        } else if race.era() == Era::FarFuture {
+            // 磁力で浮いた光の道。舗装のざらつきを抑える。
+            Surface::Ice
         } else {
             Surface::Asphalt
         };

@@ -1,5 +1,5 @@
 //! 試走コースの、時代ごとの色。箱で走る間だけの、仮の値。
-use super::Paint;
+use super::{BEACON, Paint};
 use rally::track::Era;
 
 pub(super) struct Look {
@@ -12,6 +12,8 @@ pub(super) struct Look {
     pub verge: [Paint; 2],
     pub wall: [Paint; 2],
     pub wall_top: Paint,
+    /// 壁の上端で光る線。左、右の順。
+    pub rail: Option<[Paint; 2]>,
     /// 道の台の、横と裏。
     pub deck: Paint,
     pub pillar: Paint,
@@ -50,6 +52,7 @@ const Y1980: Look = Look {
     verge: [matte(96, 100, 92), matte(104, 108, 98)],
     wall: [matte(140, 142, 148), matte(150, 152, 158)],
     wall_top: matte(196, 196, 194),
+    rail: None,
     deck: matte(112, 114, 122),
     pillar: matte(126, 128, 134),
     arch: Paint::gloss([214, 66, 34]),
@@ -76,6 +79,7 @@ const ANCIENT: Look = Look {
     verge: [rock(84, 70, 60), rock(84, 70, 60)],
     wall: [rock(61, 58, 56), rock(72, 64, 56)],
     wall_top: matte(121, 99, 73),
+    rail: None,
     deck: rock(64, 59, 55),
     pillar: rock(84, 70, 62),
     arch: matte(124, 98, 80),
@@ -90,9 +94,68 @@ const ANCIENT: Look = Look {
     block: [rock(98, 78, 66), rock(112, 92, 76), rock(84, 70, 64)],
 };
 
+/// 照明を受けず、自分で光る線と灯り。
+const fn beacon(r: u8, g: u8, b: u8, glow: f32) -> Paint {
+    Paint {
+        rgb: [r, g, b],
+        glow,
+        material: BEACON,
+    }
+}
+const NEAR: Look = Look {
+    road: [matte(44, 50, 58), matte(48, 54, 62)],
+    line: matte(120, 240, 226),
+    dash: matte(255, 176, 92),
+    kerb: [matte(30, 150, 146), matte(38, 44, 52)],
+    verge: [matte(70, 78, 86), matte(76, 84, 92)],
+    wall: [matte(92, 104, 116), matte(100, 112, 124)],
+    wall_top: matte(150, 166, 176),
+    rail: Some([beacon(46, 232, 214, 1.5), beacon(255, 142, 46, 1.5)]),
+    deck: matte(58, 66, 76),
+    pillar: matte(72, 80, 90),
+    arch: Paint::gloss([52, 150, 150]),
+    board: Paint::gloss([12, 18, 26]),
+    arrow: beacon(255, 142, 46, 2.4),
+    gate: Paint::gloss([28, 36, 46]),
+    gate_panel: matte(10, 14, 20),
+    number: beacon(255, 150, 54, 2.2),
+    lamp: beacon(255, 196, 130, 2.4),
+    ground: [matte(60, 70, 78), matte(64, 74, 82)],
+    ridge: [matte(50, 64, 74), matte(46, 60, 72)],
+    block: [matte(70, 80, 92), matte(84, 80, 80), matte(62, 74, 84)],
+};
+const FAR: Look = Look {
+    road: [matte(20, 26, 60), matte(24, 30, 68)],
+    line: matte(150, 210, 255),
+    dash: matte(190, 150, 255),
+    kerb: [beacon(110, 200, 255, 1.6), beacon(178, 120, 255, 1.6)],
+    verge: [matte(30, 34, 60), matte(34, 38, 66)],
+    wall: [matte(90, 96, 130), matte(98, 104, 140)],
+    wall_top: matte(150, 160, 210),
+    rail: None,
+    deck: Paint::gloss([26, 28, 52]),
+    pillar: matte(120, 126, 150),
+    arch: Paint::gloss([150, 160, 210]),
+    board: Paint::gloss([16, 14, 36]),
+    arrow: beacon(170, 220, 255, 2.4),
+    gate: Paint::gloss([176, 184, 214]),
+    gate_panel: matte(12, 10, 28),
+    number: beacon(190, 160, 255, 2.2),
+    lamp: beacon(150, 220, 255, 2.2),
+    ground: [matte(20, 22, 40), matte(22, 24, 44)],
+    ridge: [matte(20, 22, 40), matte(22, 24, 44)],
+    block: [
+        matte(120, 126, 150),
+        matte(130, 136, 160),
+        matte(110, 118, 146),
+    ],
+};
+
 pub(super) fn look(era: Era) -> &'static Look {
     match era {
         Era::Ancient => &ANCIENT,
+        Era::NearFuture => &NEAR,
+        Era::FarFuture => &FAR,
         _ => &Y1980,
     }
 }

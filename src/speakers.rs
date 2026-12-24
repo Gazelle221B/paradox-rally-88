@@ -15,7 +15,7 @@ mod feeder;
 mod mute;
 #[cfg_attr(not(any(windows, target_arch = "wasm32")), allow(dead_code))]
 mod ring;
-mod songs;
+pub(crate) mod songs;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

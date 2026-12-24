@@ -43,7 +43,20 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
     }
     const songCount = ['song-eighties.pak', 'song-ancient.pak'].filter(file => local.has('assets/' + file)).length;
     if (songCount === 1) throw Error('曲は2曲とも指定してください');
-    if (songCount === 2) tags += '<meta name="pr88-local-songs" content="1">';
+    if (songCount === 2) {
+      tags += '<meta name="pr88-local-songs" content="1">';
+      // 後から読む曲は、ある分だけ配る。
+      const extra = [];
+      for (const id of ['nearfuture', 'ancient2', 'future', 'hinrg', 'nearfuture-ja', 'electroclash']) {
+        const input = join(songs, `song-${id}.pak`);
+        const stat = await lstat(input).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+        if (!stat) continue;
+        if (!stat.isFile() || stat.size > 12_000_000 || stat.size === 0) throw Error('曲のファイルを確認してください ' + id);
+        local.set(`assets/song-${id}.pak`, await readFile(input));
+        extra.push(id);
+      }
+      if (extra.length) tags += `<meta name="pr88-local-extra" content="${extra.join(',')}">`;
+    }
     // 声は手元だけ。配布用の一覧には加えない。
     const companion = join(songs, 'companion.pak');
     const stat = await lstat(companion).catch(error => { if (error.code === 'ENOENT') return null; throw error; });

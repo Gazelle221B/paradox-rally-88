@@ -1,7 +1,7 @@
 //! 最終直線の歩道と店の並び。見える範囲が変わっても、走る位置は Track が決める。
 use super::{Mesh, ModelId, Models, Paint, Stage, neon, pose, vec3};
 use glam::{Mat4, Vec3, Vec4};
-use rally::track::Track;
+use rally::track::{Era, Track};
 
 pub(crate) struct Street {
     signs: Vec<ModelId>,
@@ -11,6 +11,9 @@ pub(crate) struct Street {
 }
 pub(crate) struct Frame<'a> {
     pub street: Option<&'a Street>,
+    pub era: Era,
+    /// 近い順に選んで使う、街の灯り。前照灯もこの時代だけ点ける。
+    pub lights: &'a [(Vec3, Vec3, f32)],
     pub warp: bool,
     pub volcanic: bool,
     pub props: &'a [super::basalt::Prop],
@@ -20,6 +23,8 @@ pub(crate) struct Frame<'a> {
     pub open: bool,
     pub straight: bool,
     pub mirror_weight: f32,
+    /// 超未来で、過去の車を3台つないだときの、路面の虹(0〜1)。
+    pub rainbow: f32,
     pub plane: Vec4,
     pub sky: f32,
 }
@@ -101,7 +106,9 @@ impl Street {
         open: bool,
         era: rally::track::Era,
     ) -> Frame<'_> {
-        let night = era == rally::track::Era::Y1980;
+        let night = era == Era::Y1980;
+        // 近未来の最終直線も、濡れた路面の鏡を使う。
+        let wet = night || era == Era::NearFuture;
         let distance = track.wrap(s - self.start);
         let straight = distance < track.length() - self.start;
         let at = track.place(s + 6., 0.);
@@ -119,9 +126,12 @@ impl Street {
         let under = (1. - ((distance as f32 - 12.).abs() - 4.).max(0.) / 7.).clamp(0., 1.);
         Frame {
             street: night.then_some(self),
+            era,
+            lights: if night { &self.lights } else { &[] },
             warp: false,
             volcanic: false,
             props: &[],
+            rainbow: 0.,
             car,
             steer: state.steer as f32,
             spin: (state.dist / 0.295).rem_euclid(std::f64::consts::TAU) as f32,
@@ -129,7 +139,7 @@ impl Street {
             straight: night && straight,
             plane,
             sky: if night { 1. - under * 0.66 } else { 1. },
-            mirror_weight: if night { entry * exit * flat } else { 0. },
+            mirror_weight: if wet { entry * exit * flat } else { 0. },
         }
     }
 }

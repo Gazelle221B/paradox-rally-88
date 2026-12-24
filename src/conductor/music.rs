@@ -1,5 +1,6 @@
 //! Heard-time music indicators and bounded measurement records.
 use super::*;
+use crate::speakers::songs;
 const LINK_ID: u64 = 1 << 50;
 const LIVE_ID: u64 = 1 << 49;
 fn now() -> f64 {
@@ -21,7 +22,7 @@ fn now() -> f64 {
 }
 #[derive(Default)]
 pub(super) struct Music {
-    pub sent: Option<(u8, bool, u8, u8)>,
+    pub sent: Option<(u8, bool, [u8; sound::library::ERAS])>,
     stage: u8,
     mouth: u8,
     viseme: u8,
@@ -215,17 +216,41 @@ impl Conductor {
             },
         )
     }
+    /// レースごとに曲を替える。計測用の走りだけは、いつも同じ曲にする。
     pub fn setlist(&mut self, seed: u64, race: &Race) {
         self.seed = seed;
-        let first = u8::from(race.era() == Era::Ancient);
-        self.songs = [
-            first,
-            if race.trial().fixed_ghosts {
-                first
-            } else {
-                1 - first
-            },
-        ];
+        self.turn = self.turns;
+        self.turns += u32::from(!race.trial().fixed_ghosts);
+        self.shelf = songs::loaded();
+        self.songs = self.plan(race);
+    }
+    fn plan(&self, race: &Race) -> [u8; sound::library::LAPS] {
+        let eras = std::array::from_fn(|i| race.era_at(i as u16 + 1));
+        let songs = songs::plan(self.shelf, self.turn, eras);
+        if race.trial().fixed_ghosts {
+            return [songs[0]; sound::library::LAPS];
+        }
+        songs
+    }
+    /// 走っている間に読めた曲を、まだ混ざり始めていない周に入れる。
+    pub(super) fn restock(&mut self, race: &Race) {
+        let loaded = songs::loaded();
+        if loaded == self.shelf {
+            return;
+        }
+        self.shelf = loaded;
+        let next = self.plan(race);
+        let kept = if self.playing && !self.waiting_start {
+            usize::from(self.audio_lap) + 2
+        } else {
+            0
+        };
+        for (slot, song) in self.songs.iter_mut().zip(next).skip(kept) {
+            *slot = song;
+        }
+        if self.playing && self.pos.device != 0 {
+            self.order(Command::Songs(self.songs));
+        }
     }
     pub(crate) fn passenger(&self) -> crate::buddy::Heard {
         crate::buddy::Heard {
@@ -261,18 +286,13 @@ impl Conductor {
         let fleet = race.fleet();
         let links = fleet.map_or(0, |f| f.train.links.len() as u8);
         let live = fleet.is_some_and(|f| f.train.overdrive);
-        let mut ancient = 0;
-        let mut eighties = 0;
+        let mut cars = [0; sound::library::ERAS];
         if let Some(f) = fleet {
             for &id in &f.train.links {
-                if race.ghost_era(id) == Era::Ancient {
-                    ancient += 1
-                } else {
-                    eighties += 1
-                }
+                cars[songs::motif(race.ghost_era(id))] += 1;
             }
         }
-        let state = (links, live, eighties, ancient);
+        let state = (links, live, cars);
         let old = self.music.sent;
         if old.map(|s| s.0) != Some(links) {
             self.music.seq += 1;
@@ -299,8 +319,8 @@ impl Conductor {
                 Some(LIVE_ID | (self.music.seq << 1) | u64::from(live)),
             );
         }
-        if old.map(|s| (s.2, s.3)) != Some((eighties, ancient)) {
-            self.scheduled(When::Beat, Command::Motif { eighties, ancient }, None);
+        if old.map(|s| s.2) != Some(cars) {
+            self.scheduled(When::Beat, Command::Motif(cars), None);
         }
         self.music.sent = Some(state);
         let section = race.track().section(race.car().s);

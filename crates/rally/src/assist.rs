@@ -36,29 +36,23 @@ impl Help {
         limits: Vec::new(),
     };
 
-    pub fn new(
-        level: Assist,
-        first88: bool,
-        tuning: &Tuning,
-        track: &Track,
-        eras: [Era; 2],
-    ) -> Self {
-        let limit = |era| {
-            let (corner, brake) = (tuning.auto_brake_corner, tuning.auto_brake_force);
-            (era, Envelope::eased(tuning, track, era, corner, brake))
-        };
+    pub fn new(level: Assist, first88: bool, tuning: &Tuning, track: &Track, eras: &[Era]) -> Self {
+        let mut limits: Vec<(Era, Envelope)> = Vec::new();
+        for &era in eras.iter().filter(|_| level == Assist::Easy) {
+            if limits.iter().all(|(of, _)| *of != era) {
+                let (corner, brake) = (tuning.auto_brake_corner, tuning.auto_brake_force);
+                let limit = Envelope::eased(tuning, track, era, corner, brake);
+                limits.push((era, limit));
+            }
+        }
         Self {
             level,
             first88: first88 && level == Assist::Easy,
-            limits: if level == Assist::Easy {
-                eras.map(limit).into()
-            } else {
-                Vec::new()
-            },
+            limits,
         }
     }
 
-    pub fn retune(&self, tuning: &Tuning, track: &Track, eras: [Era; 2]) -> Self {
+    pub fn retune(&self, tuning: &Tuning, track: &Track, eras: &[Era]) -> Self {
         Self::new(self.level, self.first88, tuning, track, eras)
     }
 

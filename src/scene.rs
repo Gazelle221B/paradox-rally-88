@@ -12,13 +12,24 @@ mod land;
 mod look;
 pub(crate) mod neon;
 pub(crate) mod night;
+mod orbit;
 mod props;
 pub mod road;
+pub(crate) mod skyway;
 pub mod traffic;
 
 /// 材質の番号。`shaders/plain.wgsl` と同じ。
 pub const MATTE: u8 = 0;
 pub const GLOSS: u8 = 1;
+/// 近未来と超未来の材質。`shaders/pbr.wgsl` の `future` と同じ。
+/// これより上の番号は、頂点の画像座標を使う。
+pub const FACADE: u8 = 14;
+pub const HOLO: u8 = 15;
+pub const FLOW: u8 = 16;
+pub const BEACON: u8 = 17;
+pub const FIBER: u8 = 18;
+pub const PRISM: u8 = 19;
+pub const HULL: u8 = 20;
 
 /// フレームで共通の値。並びは `shaders/common.wgsl` の `Scene` と同じ。
 #[repr(C)]
@@ -150,6 +161,15 @@ impl Mesh {
         self.vertices
             .extend(face.0.map(|p| Vertex::new(p, normal, paint)));
         self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+    }
+    /// 画像座標を付けた四角。`uv` は、左下と右上。
+    pub fn panel(&mut self, face: Face, paint: Paint, [low, high]: [[f32; 2]; 2]) {
+        let first = self.vertices.len();
+        self.face(face, paint);
+        let corners = [low, [high[0], low[1]], high, [low[0], high[1]]];
+        for (v, uv) in self.vertices[first..].iter_mut().zip(corners) {
+            v.attr = [uv[0], uv[1], paint.glow];
+        }
     }
     /// 底と上で大きさの違う箱。`pose` の原点が、底の中央。`lower` と `upper` は、横と奥の半分。
     /// `lean` は、上の面を後ろ(+Z)へずらす長さ。

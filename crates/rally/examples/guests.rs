@@ -10,7 +10,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     fs::create_dir_all(&directory)?;
     let track = Track::new(&Tuning::load()?)?;
-    for (era, name) in [(Era::Y1980, "y1980"), (Era::Ancient, "ancient")] {
+    for (era, name) in [
+        (Era::Y1980, "y1980"),
+        (Era::Ancient, "ancient"),
+        (Era::NearFuture, "nearfut"),
+        (Era::FarFuture, "farfut"),
+    ] {
         let runs = guests::record(era)?;
         let bytes = wire::encode(&track, &runs)?;
         fs::write(directory.join(format!("{name}.pr88run")), &bytes)?;

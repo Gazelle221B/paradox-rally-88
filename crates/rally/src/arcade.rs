@@ -161,7 +161,7 @@ impl Race {
             self.arcade = Some(Box::new(Arcade::new(
                 &self.tuning,
                 &self.track,
-                self.first,
+                self.eras[0],
                 Vec::new(),
                 Trial::default(),
             )));
@@ -173,22 +173,20 @@ impl Race {
         if self.phase != Phase::Countdown {
             return Err("走り始めた後は先客を入れ替えられません".into());
         }
-        for era in [
-            self.first,
-            if trial.fixed_ghosts {
-                self.first
-            } else {
-                self.second()
-            },
-        ] {
-            if guests.iter().filter(|r| r.era == era && r.clean()).count() < 4 {
+        let count = if trial.fixed_ghosts {
+            1
+        } else {
+            self.eras.len()
+        };
+        for era in &self.eras[..count] {
+            if guests.iter().filter(|r| r.era == *era && r.clean()).count() < 4 {
                 return Err(format!("{} の先客が4台そろっていません", era.id()));
             }
         }
         self.arcade = Some(Box::new(Arcade::new(
             &self.tuning,
             &self.track,
-            self.first,
+            self.eras[0],
             guests,
             trial,
         )));

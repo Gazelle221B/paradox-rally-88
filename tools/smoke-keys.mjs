@@ -92,7 +92,7 @@ async function verifySave(page, ready, finish, times) {
     } finally { db.close(); }
   });
   assert.deepEqual(saved.profile.best, times);
-  assert.equal(saved.profile.totals['y1980,ancient,y1980,ancient,y1980'], finish.millis);
+  assert.equal(saved.profile.totals['y1980,ancient,nearfut,ancient,farfut'], finish.millis);
   assert.ok(saved.sizes.every(length => length > 0));
   console.log('W-5', JSON.stringify(saved));
 }
@@ -114,7 +114,7 @@ try {
       const times = {};
       for (let lap = 1; lap <= start.laps; lap++) {
         const { era: lapEra, end } = await driveLap(page, lap, start);
-        assert.equal(lapEra, lap % 2 ? era : 'ancient');
+        assert.equal(lapEra, five ? ['y1980', 'ancient', 'nearfut', 'ancient', 'farfut'][lap - 1] : era);
         const ms = Math.round(end.gate.seconds * 1000);
         times[lapEra] = Math.min(times[lapEra] ?? Infinity, ms);
         if (lap === start.laps) {

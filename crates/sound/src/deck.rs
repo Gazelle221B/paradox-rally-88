@@ -543,7 +543,11 @@ mod tests {
             let mut track = Track::fixture(metadata(false), 700_000);
             track.levels[0] = 204;
             let track = Arc::new(track);
-            let player = crate::player::Player::new(rate, [track.clone(), track]);
+            let songs = crate::library::Library::new(1);
+            assert!(songs.put(0, track.clone()) && !songs.put(0, track));
+            let mut player = crate::player::Player::new(rate, Arc::new(songs));
+            // 読めていない曲の番号でも、読めている曲で鳴る。
+            player.set_order([3, 1, 0, 1, 2]);
             assert_eq!(player.mouth(0, [0.; 4]), 0);
             assert_eq!(player.mouth(0, [1., 0., 0., 0.]), 204);
             let boundary = rate / 50;

@@ -136,7 +136,8 @@ pub struct Event {
 pub struct Race {
     tuning: Tuning,
     track: Track,
-    first: Era,
+    /// 周の順の時代。5周を超える開発用の走りは、頭の2つを交互に使う。
+    eras: [Era; 5],
     arcade: Option<Box<arcade::Arcade>>,
     help: Help,
     car: Car,
@@ -157,12 +158,22 @@ pub struct Race {
 impl Race {
     /// カウントの前に置く。1周目が `first` で、もう1つの時代と交互に走る。周の数は調整値の【周回】。
     pub fn new(tuning: Tuning, first: Era) -> Result<Self, String> {
+        let other = if first == Era::Y1980 {
+            Era::Ancient
+        } else {
+            Era::Y1980
+        };
+        Self::tour(tuning, [first, other, first, other, first])
+    }
+
+    /// 周ごとの時代を決めて、カウントの前に置く。
+    pub fn tour(tuning: Tuning, eras: [Era; 5]) -> Result<Self, String> {
         let track = Track::new(&tuning)?;
         Ok(Self {
             car: Car::start(&track, &tuning),
             tuning,
             track,
-            first,
+            eras,
             arcade: None,
             help: Help::OFF,
             laps: Laps::default(),
@@ -197,8 +208,7 @@ impl Race {
         if self.phase != Phase::Countdown {
             return false;
         }
-        let eras = [self.first, self.second()];
-        self.help = Help::new(assist, first88, &self.tuning, &self.track, eras);
+        self.help = Help::new(assist, first88, &self.tuning, &self.track, &self.eras);
         true
     }
 
@@ -224,9 +234,7 @@ impl Race {
             || old.ancient_width != tuning.ancient_width
             || old.verge_width != tuning.verge_width;
         let track = Track::new(&tuning)?;
-        let help = self
-            .help
-            .retune(&tuning, &track, [self.first, self.second()]);
+        let help = self.help.retune(&tuning, &track, &self.eras);
         let road = track.road(self.era(), self.car.s);
         // 調整で狭くなった分を、走行中の衝突として数えない。
         self.car.n = self.car.n.clamp(
@@ -260,20 +268,16 @@ impl Race {
 
     /// いまの周の時代。トンネルの間は、これから出る時代。
     pub fn era(&self) -> Era {
-        if self.laps.number() % 2 == 1 || self.trial().fixed_ghosts {
-            self.first
-        } else {
-            self.second()
-        }
+        self.era_at(self.laps.number())
     }
 
-    /// 1周目の時代と交互に走る、もう1つの時代。
-    fn second(&self) -> Era {
-        if self.first == Era::Y1980 {
-            Era::Ancient
-        } else {
-            Era::Y1980
+    /// lap 周目の時代。1 から数える。
+    pub fn era_at(&self, lap: u16) -> Era {
+        if self.trial().fixed_ghosts {
+            return self.eras[0];
         }
+        let i = usize::from(lap.max(1)) - 1;
+        self.eras.get(i).copied().unwrap_or(self.eras[i % 2])
     }
 
     pub fn track(&self) -> &Track {

@@ -2,6 +2,7 @@
 use super::*;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
+use rally::track::Era;
 use serde_json::Value;
 
 #[repr(C)]
@@ -33,7 +34,8 @@ pub(super) struct Uniform {
 }
 const _: () = assert!(size_of::<Globals>() == 256);
 
-pub(super) struct Look {
+/// 時代の光。値は `data/eras/<時代>/look.json`。
+pub(super) struct Mood {
     pub sun: Vec3,
     pub exposure: f32,
     pub bloom: f32,
@@ -41,6 +43,10 @@ pub(super) struct Look {
     mist: Vec4,
     ambient: Vec4,
     wet: f32,
+}
+pub(super) struct Look {
+    /// 1980年代、近未来、超未来。
+    moods: [Mood; 3],
     chassis: Mat4,
     pivots: [Vec3; 5],
 }
@@ -48,21 +54,17 @@ fn vec(v: &Value) -> Result<Vec3, String> {
     let xyz: [f32; 3] = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
     Ok(Vec3::from_array(xyz))
 }
-impl Look {
-    pub fn read() -> Result<Self, String> {
-        let parse = |text: &str| serde_json::from_str::<Value>(text).map_err(|e| e.to_string());
-        let look = parse(include_str!("../../../data/eras/1980/look.json"))?;
-        let car = parse(include_str!("../../../data/cars/car-2.json"))?;
-        let scalar = |v: &Value| {
-            v.as_f64()
-                .map(|x| x as f32)
-                .ok_or_else(|| format!("invalid number {v}"))
-        };
-        let mut pivots = [Vec3::ZERO; 5];
-        for (i, p) in pivots[..4].iter_mut().enumerate() {
-            *p = vec(&car["wheel_pivots"][i])?;
-        }
-        pivots[4] = vec(&car["steering_pivot"])?;
+fn scalar(v: &Value) -> Result<f32, String> {
+    v.as_f64()
+        .map(|x| x as f32)
+        .ok_or_else(|| format!("invalid number {v}"))
+}
+fn parse(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|e| e.to_string())
+}
+impl Mood {
+    fn read(text: &str) -> Result<Self, String> {
+        let look = parse(text)?;
         Ok(Self {
             sun: vec(&look["moon"])?.normalize(),
             moon: vec(&look["moon_color"])?.extend(scalar(&look["environment"])?),
@@ -71,10 +73,34 @@ impl Look {
             wet: scalar(&look["wetness"])?,
             exposure: scalar(&look["exposure"])?,
             bloom: scalar(&look["bloom"])?,
+        })
+    }
+}
+impl Look {
+    pub fn read() -> Result<Self, String> {
+        let car = parse(include_str!("../../../data/cars/car-2.json"))?;
+        let mut pivots = [Vec3::ZERO; 5];
+        for (i, p) in pivots[..4].iter_mut().enumerate() {
+            *p = vec(&car["wheel_pivots"][i])?;
+        }
+        pivots[4] = vec(&car["steering_pivot"])?;
+        Ok(Self {
+            moods: [
+                Mood::read(include_str!("../../../data/eras/1980/look.json"))?,
+                Mood::read(include_str!("../../../data/eras/nearfut/look.json"))?,
+                Mood::read(include_str!("../../../data/eras/farfut/look.json"))?,
+            ],
             chassis: Mat4::from_translation(vec(&car["translation"])?)
                 * Mat4::from_rotation_y(scalar(&car["yaw_degrees"])?.to_radians()),
             pivots,
         })
+    }
+    pub fn mood(&self, era: Era) -> &Mood {
+        &self.moods[match era {
+            Era::NearFuture => 1,
+            Era::FarFuture => 2,
+            _ => 0,
+        }]
     }
     /// 車輪の中心とハンドルの中心は変えない。元のメッシュをそのまま回す。
     pub fn place(&self, frame: &Frame<'_>, out: &mut Vec<Instance>) {
@@ -147,14 +173,10 @@ impl Uniform {
                 .extend(29.),
             color: Vec4::new(38., 31., 22., 1.),
         });
-        let street = frame
-            .street
-            .into_iter()
-            .flat_map(|s| &s.lights)
-            .map(|&(p, c, r)| Lamp {
-                position: p.extend(r),
-                color: c.extend(0.),
-            });
+        let street = frame.lights.iter().map(|&(p, c, r)| Lamp {
+            position: p.extend(r),
+            color: c.extend(0.),
+        });
         let mut n = 0;
         let limit = if settings.light { 4 } else { lamps.len() };
         let distance = |l: &Lamp| {
@@ -166,7 +188,7 @@ impl Uniform {
         // 近い順に最大8灯だけ残す。走行中に配列の確保や全灯の並べ替えをしない。
         for lamp in headlights
             .into_iter()
-            .take(if frame.street.is_some() { 2 } else { 0 })
+            .take(if frame.lights.is_empty() { 0 } else { 2 })
             .chain(street)
         {
             let d = distance(&lamp);
@@ -184,19 +206,28 @@ impl Uniform {
         } else {
             [15., 60., 250.]
         };
+        let mood = look.mood(frame.era);
+        // `shaders/pbr.wgsl` の daylight / caldera / skyway / orbit と同じ番号。
+        let setting = match frame.era {
+            _ if frame.warp => 1.,
+            Era::NearFuture => 3.,
+            Era::FarFuture => 4.,
+            _ if frame.volcanic => 2.,
+            _ => f32::from(frame.street.is_none()),
+        };
         let light = Light {
             shadow: reaches.map(|r| cascade(&globals, r, settings.map_size())),
             reflection: globals.vp * mirror,
             previous: prev.unwrap_or(globals.vp),
-            moon: look.moon,
-            mist: look.mist,
-            ambient: look.ambient.with_w(if frame.volcanic {
-                2.
-            } else {
-                f32::from(frame.street.is_none())
-            }),
+            moon: mood.moon,
+            mist: mood.mist,
+            ambient: mood.ambient.with_w(setting),
             plane: frame.plane,
-            car: location.extend(look.wet),
+            car: location.extend(if frame.era == Era::FarFuture {
+                frame.rainbow
+            } else {
+                mood.wet
+            }),
             forward: (-frame.car.z_axis.truncate()).extend(frame.sky),
             options: Vec4::new(
                 n as f32,

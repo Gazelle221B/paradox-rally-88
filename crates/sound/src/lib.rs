@@ -15,6 +15,7 @@ pub mod deck;
 mod dsp;
 mod engine;
 mod hits;
+pub mod library;
 #[cfg(test)]
 mod m2_tests;
 mod mark;
@@ -147,8 +148,10 @@ pub enum Command {
     Lap {
         lap: u8,
         origin: u64,
-        order: [u8; 2],
+        order: [u8; library::LAPS],
     },
+    /// Songs that finished loading replace the plan for laps that have not started.
+    Songs([u8; library::LAPS]),
     /// The newest train size is sampled at the next musical grid line.
     Links(u8),
     /// Acknowledge the presentation change separately from the vocal envelope.
@@ -164,10 +167,7 @@ pub enum Command {
     Blend(BlendKind),
     Progress(f32),
     /// Linked cars grouped by the era of their recording.
-    Motif {
-        eighties: u8,
-        ancient: u8,
-    },
+    Motif([u8; library::ERAS]),
     /// Reports a gate crossing and schedules the tunnel exit on the first bar >= specified time.
     Gate(GateInfo),
     /// Releases a waiting tunnel (`GateInfo.wait == true`) to exit on the next bar boundary.
@@ -199,7 +199,7 @@ impl Command {
             Command::Links(_) => Some(5),
             Command::Shape { .. } => Some(6),
             Command::Progress(_) => Some(7),
-            Command::Motif { .. } => Some(8),
+            Command::Motif(_) => Some(8),
             _ => None,
         }
     }
@@ -368,10 +368,13 @@ impl Mixer {
         }
     }
 
-    /// Both eras are decoded before the feeder starts. Opening a new output shares the PCM.
-    pub fn with_tracks(sample_rate: u32, tracks: [Arc<deck::Track>; 2]) -> Self {
+    /// Needs at least one loaded song. Opening a new output shares the PCM.
+    pub fn with_songs(sample_rate: u32, songs: Arc<library::Library>) -> Self {
         let mut mixer = Self::new(sample_rate);
-        let mut player = Box::new(Player::new(mixer.rate, tracks));
+        if songs.first().is_none() {
+            return mixer;
+        }
+        let mut player = Box::new(Player::new(mixer.rate, songs));
         player.select(&mut mixer.clock, 0, 0);
         mixer.player = Some(player);
         mixer.beat_click_enabled = false;
@@ -1011,6 +1014,11 @@ impl Mixer {
                     p.select(&mut self.clock, lap.min(4), origin);
                 }
             }
+            Command::Songs(order) => {
+                if let Some(p) = &mut self.player {
+                    p.replan(order);
+                }
+            }
             Command::Links(n) => {
                 let n = n.min(4);
                 if n < self.voice.links {
@@ -1043,9 +1051,9 @@ impl Mixer {
                     p.progress(v);
                 }
             }
-            Command::Motif { eighties, ancient } => {
+            Command::Motif(cars) => {
                 if let Some(p) = &mut self.player {
-                    p.motifs = [eighties.min(4), ancient.min(4)];
+                    p.motifs = cars.map(|n| n.min(4));
                 }
             }
             Command::Gate(info) => {

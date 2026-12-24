@@ -22,7 +22,7 @@ try {
         return s.lap === i && s.links >= 3 && s.overdrive;
       }, lap, { timeout: 100000 });
       const state = await read();
-      assert.equal(state.era, lap % 2 ? 'y1980' : 'ancient');
+      assert.equal(state.era, ['y1980', 'ancient', 'nearfut', 'ancient', 'farfut'][lap - 1]);
       assert.equal(state.records, lap - 1);
       assert.equal(state.ghosts.filter(g => g.source !== null).length, lap - 1);
       await shot(page, 'overdrive-' + lap);

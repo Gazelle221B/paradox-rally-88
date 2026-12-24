@@ -15,8 +15,12 @@ pub fn setlist(seed: u64, available: &[Era]) -> Result<[Era; 5], String> {
     if available.len() == 2 && has(Y1980) && has(Ancient) {
         return Ok([Y1980, Ancient, Y1980, Ancient, Y1980]);
     }
-    if available.len() == 4 && [Y1980, Ancient, Modern, FarFuture].into_iter().all(has) {
-        return Ok([Y1980, Ancient, Modern, Ancient, FarFuture]);
+    if available.len() == 4 && [Y1980, Ancient, FarFuture].into_iter().all(has) {
+        for middle in [NearFuture, Modern] {
+            if has(middle) {
+                return Ok([Y1980, Ancient, middle, Ancient, FarFuture]);
+            }
+        }
     }
     if ![5, 7].contains(&available.len()) || !has(Y1980) || !has(FarFuture) {
         return Err("unsupported era pool".into());
@@ -52,6 +56,7 @@ mod tests {
         let pools = [
             vec![Y1980, Ancient],
             vec![Y1980, Ancient, Modern, FarFuture],
+            vec![Y1980, Ancient, NearFuture, FarFuture],
             vec![Y1980, Ancient, Medieval, Modern, FarFuture],
             Era::ALL.to_vec(),
         ];

@@ -222,7 +222,7 @@ pub fn gate(ink: &mut Ink, colors: &Palette, gate: &Gate, dark: f32, band: f32) 
         if let Some(next) = gate.next
             && band > 0.
         {
-            crossover(ink, next, band);
+            crossover(ink, gate.from, next, band);
         }
         let at = vec2(middle.x, base);
         letters::write(ink, heavy(124.), at, 0.5, "WARP", colors.hot, NONE);
@@ -288,12 +288,7 @@ pub fn gate(ink: &mut Ink, colors: &Palette, gate: &Gate, dark: f32, band: f32) 
 }
 
 /// 2半音ずつまとめた壁の帯。いま耳に届く8分音符で、高い方から次の時代の色に替わる。
-fn crossover(ink: &mut Ink, next: super::Look, progress: f32) {
-    use super::Look;
-    let old = match next {
-        Look::Ancient => Look::Y1980,
-        Look::Y1980 => Look::Ancient,
-    };
+fn crossover(ink: &mut Ink, old: super::Look, next: super::Look, progress: f32) {
     let middle = ink.size() * 0.5;
     let reach = (middle.x - 448.).min(360.);
     for row in 0..40 {

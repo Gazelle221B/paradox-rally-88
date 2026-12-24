@@ -55,7 +55,8 @@ fn texel(v:Output)->vec4f{
  // Preserve material identity under the city's colored light. Soft toon
  // shadows and a broad neutral fill keep eyes and dark hair legible.
  let shadow=mix(m.shade.rgb,vec3f(1.),toon);
- let day=night.ambient.a;
+ // 1 と 2 が昼。近未来(3)と超未来(4)は夜の光で塗る。
+ let day=select(0.,1.,night.ambient.a>0.5 && night.ambient.a<2.5);
  let fill=mix(vec3f(0.62,0.67,0.82),vec3f(0.83,0.84,0.85),day);
  var color=base.rgb*shadow*fill;
  let rim=pow(1.-max(dot(n,view),0.),3.)*m.rim;

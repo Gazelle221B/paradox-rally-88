@@ -39,7 +39,7 @@ impl Motion {
 pub struct Traffic {
     car: ModelId,
     passenger: [ModelId; 2],
-    blocks: [ModelId; 6],
+    blocks: [ModelId; 7],
     labels: [ModelId; 8],
     band: ModelId,
     motion: [Motion; 4],
@@ -71,6 +71,9 @@ fn outline(lean: bool) -> Mesh {
 impl Traffic {
     pub fn new(models: &mut Models) -> Self {
         let blocks = std::array::from_fn(|kind| {
+            if kind == 6 {
+                return models.add(&super::skyway::drone(), true);
+            }
             let mut m = Mesh::default();
             let color = match kind {
                 0 => [132, 120, 97],
@@ -189,6 +192,8 @@ impl Traffic {
                 Kind::Sign(_) => (1.1, 0.45, 0.08),
                 Kind::Wreck(_) => (0.45, object.half_width as f32, object.half_length as f32),
                 Kind::Rock => (0.8, object.half_width as f32, object.half_length as f32),
+                // 実寸で作ってある。
+                Kind::Drone => (1., 1., 1.),
                 Kind::Log => (0.3, object.half_width as f32, object.half_length as f32),
                 _ => (0.65, object.half_width as f32, object.half_length as f32),
             };
@@ -199,6 +204,7 @@ impl Traffic {
                 Kind::Barrier => 3,
                 Kind::Wreck(_) => 4,
                 Kind::Sign(_) => 5,
+                Kind::Drone => 6,
             };
             stage.place(
                 self.blocks[kind],
