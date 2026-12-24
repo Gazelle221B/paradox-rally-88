@@ -60,12 +60,13 @@ function summarizeLap(lap) {
         return { ...stats(differences), outside_fraction: differences.length ? differences.filter(n => n > lap.band_width).length / differences.length : null };
       }) };
   });
-  const end = Math.max(0, ...points.map(p => p.tick));
+  // 以前の未完走データには終了時刻が無い。保持が0秒だったとは判定しない。
+  const end = lap.elapsed_ticks ?? points.at(-1)?.tick ?? null;
   return { lap: lap.lap, era: lap.era, complete: !!lap.gate, clean: lap.clean ?? null,
     max_links: changes.reduce((n, e) => Math.max(n, e.links), 0),
     first_three_seconds: firstThree ? firstThree.tick / hz : null,
     time: lap.gate?.time ?? null, miss: lap.gate ? !lap.gate.success : null,
-    sections, linked_seconds: held(events, 0, end, hz),
+    sections, linked_seconds: end == null ? null : held(events, 0, end, hz),
     linked: events.filter(e => e.type === 'traffic' && e.linked !== null && e.linked !== undefined).length,
     smashed: events.filter(e => e.type === 'traffic').reduce((n, e) => n + bits(e.smashes), 0),
     pushed: events.filter(e => e.type === 'traffic').reduce((n, e) => n + bits(e.pushes), 0),
@@ -92,15 +93,18 @@ export function analyze(reports, annotations = { races: [] }) {
     const annotation = annotations.races?.[raceIndex];
     const firstThree = summaries.find(lap => lap.first_three_seconds !== null);
     const first = firstThree ? { lap: firstThree.lap, seconds_in_lap: firstThree.first_three_seconds } : null;
+    let firstAttempt = null;
     if (annotation?.firstAttempt != null) {
       const id = annotation.firstAttempt;
       if (!Number.isInteger(id) || id < 1 || id > 5) throw Error('初回の試遊者は1〜5の番号で指定してください');
       if (report.settings.pilot !== false || report.settings.scene !== 'arcade' ||
+          (report.settings.changes != null && report.settings.changes !== '{}') ||
           report.dropped_events || report.reference || report.settings.adjusted || !summaries.length) {
         result.warnings.push('初回の試遊から除外した記録があります。自動運転・試験場面・参考記録・欠落を確認してください');
       } else {
         if (firstRaces.has(id)) throw Error('同じ試遊者の初回が重複しています');
         firstRaces.set(id, first !== null);
+        firstAttempt = id;
       }
     }
     const intended = annotation?.targets;
@@ -122,6 +126,8 @@ export function analyze(reports, annotations = { races: [] }) {
         unintended_smashes: unintendedSmashes, intended_targets_linked: links.size };
     }
     result.races.push({ settings: report.settings, reference: report.reference, finished: report.finished, laps: summaries,
+      first_attempt: firstAttempt,
+      warps: summaries.filter(lap => lap.miss === false).length,
       strategy: annotation?.strategy ?? null, video: annotation?.video ?? null, intent, first_three: first,
       total: report.finished ? report.laps.at(-1)?.gate?.total ?? null : null });
     if (report.settings.scene !== 'cost' || report.dropped_events || report.reference || report.settings.adjusted) continue;

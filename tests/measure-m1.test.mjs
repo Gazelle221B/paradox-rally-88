@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { analyze, crossing, lineAt, quantile } from '../tools/measure-m1.mjs';
+import { study } from '../tools/study-m1.mjs';
 
 function report() {
   return { v: 1, dropped_events: 0, settings: { scene: 'cost', pilot: false, assist: 'Off', car: 2, build: 'test' }, finished: true,
@@ -80,6 +81,26 @@ test('only explicitly identified first races count towards the five-person trial
   assert.equal(analyze([race, pilot, race, race, race], annotation).first_attempts.passed, null);
   assert.equal(analyze([race]).first_attempts.measured, 0);
   assert.throws(() => analyze([race, race], { races: [{ firstAttempt: 1 }, { firstAttempt: 1 }] }), /重複/);
+  race.settings.changes = '{"周回":1}';
+  assert.equal(analyze([race], { races: [{ firstAttempt: 1 }] }).first_attempts.measured, 0);
+});
+test('partial laps stop the chain clock at abandonment, not at the last event', () => {
+  const race = report();
+  race.settings.scene = 'arcade';
+  race.finished = false;
+  race.laps.length = 1;
+  const lap = race.laps[0];
+  lap.gate = null;
+  lap.points = [];
+  lap.events.length = 1;
+  lap.elapsed_ticks = 126;
+  const partial = analyze([race]).races[0];
+  assert.equal(partial.laps[0].linked_seconds, 2);
+  assert.equal(partial.laps[0].time, null);
+  assert.equal(partial.total, null);
+  assert.equal(partial.warps, 0);
+  delete lap.elapsed_ticks;
+  assert.equal(analyze([race]).races[0].laps[0].linked_seconds, null);
 });
 test('human and pilot runs, eras and changed setups have separate comparisons', () => {
   const a = report(), b = report();
@@ -90,6 +111,46 @@ test('human and pilot runs, eras and changed setups have separate comparisons', 
   a.finished = false;
   assert.equal(analyze([a]).races[0].total, null);
   assert.throws(() => analyze([{ v: 2 }]), /版/);
+});
+test('the five slots keep only the earliest attempt, even if the first race was abandoned', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'pr88-first-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const save = (id, name, data) => {
+    const dir = join(root, String(id), 'reports');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), JSON.stringify(data));
+  };
+  const empty = await study(root);
+  assert.equal(empty.first_attempts.measured, 0);
+  assert.equal(empty.warp_median, null);
+  const race = report();
+  race.settings.scene = 'arcade';
+  race.laps.length = 5;
+  const partial = structuredClone(race);
+  partial.finished = false;
+  partial.laps.length = 1;
+  Object.assign(partial.laps[0], { gate: null, events: [], points: [], elapsed_ticks: 120 });
+  save(1, 'm1-10000000-55-0.json', race);
+  save(1, 'm1-9000000-55-0.json', partial);
+  for (let id = 2; id <= 5; id++) {
+    race.laps[id - 1].gate.success = false;
+    save(id, 'pr88-m1-' + id + '.json', race);
+  }
+  const result = await study(root);
+  assert.equal(result.players[0].status, '未達');
+  assert.equal(result.players[0].warps, null);
+  assert.deepEqual(result.first_attempts, { measured: 5, reached_three: 4, passed: true });
+  assert.equal(result.warp_median, null);
+  save(1, 'pr88-m1-7.json', race);
+  assert.equal((await study(root)).warp_median, 2);
+  race.settings.pilot = true;
+  save(1, 'pr88-m1-6.json', race);
+  const excluded = await study(root);
+  assert.equal(excluded.first_attempts.measured, 4);
+  assert.equal(excluded.players[0].status, '集計対象外');
+  assert.equal(excluded.first_attempts.passed, null);
+  save(1, 'renamed.json', race);
+  await assert.rejects(study(root), /元の名前/);
 });
 test('only a supplied pre-drive annotation establishes intent', () => {
   const r = report();
