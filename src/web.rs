@@ -111,6 +111,20 @@ pub struct Game {
 }
 #[wasm_bindgen]
 impl Game {
+    pub fn supports_bc(&self) -> bool {
+        self.screen.supports_bc()
+    }
+    pub fn wants_hi(&self) -> bool {
+        self.screen.wants_hi()
+    }
+    pub fn load_night(&mut self, car: &[u8], era: &[u8]) -> Result<(), JsError> {
+        self.screen
+            .load_night(&mut self.play, car, era)
+            .map_err(fail)
+    }
+    pub fn upgrade_night(&mut self, car: &[u8], era: &[u8]) -> Result<(), JsError> {
+        self.screen.upgrade_night(car, era).map_err(fail)
+    }
     pub fn resize(&mut self, w: u32, h: u32) {
         self.screen.resize(w, h);
     }

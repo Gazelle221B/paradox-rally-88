@@ -3,6 +3,7 @@ import init, { Boot, initThreadPool } from './pkg/pr88.js';
 import * as wasm from './pkg/pr88.js';
 import { audioSwitch } from './audio.js';
 import { loadSongs } from './songs.js';
+import { loadNight } from './night.js';
 import { readPad } from './pad.js';
 import { openSave } from './save.js';
 
@@ -39,6 +40,7 @@ export async function play(fail) {
   let memory;
   let game;
   let songs;
+  let night;
   try {
     ({ memory } = await init());
     await initThreadPool(workers);
@@ -48,6 +50,7 @@ export async function play(fail) {
     const boot = new Boot(workers);
     await save.restore(boot);
     game = await boot.launch(canvas, JSON.stringify(Object.fromEntries(params)));
+    night = await loadNight(game);
   }
   catch (error) { save.close(); throw error; }
   let writes = Promise.resolve();
@@ -107,6 +110,7 @@ export async function play(fail) {
     audioState: sound.state,
     audioFailure: sound.trouble,
     songs,
+    visualLoad: night.state,
     ...sound.timing(),
     wasmBytes: memory.buffer.byteLength,
     saveReadOnly: save.readOnly,
@@ -124,7 +128,7 @@ export async function play(fail) {
     refresh = mountDev(game, observe);
   }
 
-  let shown = false;
+  let shown = false, requestedDetail = false;
   requestAnimationFrame(function step(now) {
     try {
       if (resized) {
@@ -155,6 +159,10 @@ export async function play(fail) {
       connected = pad !== null;
       sound.sync();
       const flags = game.frame(Math.max(0, now - (last ?? now)) / 1000);
+      if (shown && !requestedDetail) {
+        requestedDetail = true;
+        void night.upgrade().catch(error => notify(String(error.message ?? error)));
+      }
       if (flags & 1) {
         const entries = game.saves();
         writes = writes.then(() => save.write(entries)).catch(() => notify('記録を保存できませんでした。このまま遊べます。'));
