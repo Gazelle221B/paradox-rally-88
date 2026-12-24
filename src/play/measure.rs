@@ -71,6 +71,7 @@ impl Measure {
             let mut event = match e.kind {
                 EventKind::Gate(g) => {
                     lap["gate"] = json!({"time":g.millis(),"speed":g.speed,"success":g.success,"total":g.total_millis});
+                    lap["elapsed_ticks"] = json!(tick);
                     json!({"type":"gate"})
                 }
                 EventKind::Mishap(m) => json!({"type":"mishap","cause":format!("{:?}",m.cause)}),
@@ -81,7 +82,7 @@ impl Measure {
                     "overdrive":o.overdrive,"arrived":o.arrived,"passed":o.passed,
                     "returned":o.returned,"vanished":o.vanished,"expired":o.expired}),
                 EventKind::Notice { start, note } => {
-                    json!({"type":"notice","start":start,"s":note.s,
+                    json!({"type":"notice","start":start,"ahead_s":note.s,
                     "side":note.side,"train":note.train,"subject":format!("{:?}",note.subject)})
                 }
                 other => json!({"type":"other","kind":format!("{other:?}")}),
@@ -94,6 +95,12 @@ impl Measure {
     }
 
     pub fn finish(mut self, race: &Race, reference: bool) -> String {
+        // 周の途中でやめると完走した点列がない。最後の出来事より後も列は続き得る。
+        if let Some(lap) = self.laps.last_mut()
+            && lap["gate"].is_null()
+        {
+            lap["elapsed_ticks"] = json!(race.laps().ticks());
+        }
         for (i, run) in race.completed_runs().iter().enumerate() {
             if let Some(lap) = self
                 .laps
@@ -155,6 +162,14 @@ mod tests {
         }
         assert_eq!(report["dropped_events"], 0);
         assert!(report["finished"].as_bool().unwrap());
+        let lap = &report["laps"][0];
+        let events = lap["events"].as_array().unwrap();
+        let notice = events.iter().find(|e| e["type"] == "notice").unwrap();
+        assert!(notice["ahead_s"].as_f64().unwrap() > notice["s"].as_f64().unwrap());
+        assert_eq!(
+            lap["elapsed_ticks"],
+            events.iter().find(|e| e["type"] == "gate").unwrap()["tick"]
+        );
     }
 
     #[test]
@@ -171,6 +186,7 @@ mod tests {
         assert_eq!(report["settings"]["assist"], "Off");
         assert_eq!(report["settings"]["era"], "y1980");
         assert_eq!(report["laps"][0]["gate"], Value::Null);
+        assert_eq!(report["laps"][0]["elapsed_ticks"], 1);
         assert_eq!(report["laps"][0]["points"], json!([]));
         assert_eq!(report["reference"], true);
     }

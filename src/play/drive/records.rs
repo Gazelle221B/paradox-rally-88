@@ -63,12 +63,12 @@ impl Drive {
                 Assist::Off => Assist::Easy,
             };
             self.race.set_assist(self.start.assist, self.start.first88);
-            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
-            if self.start.measure_m1 {
-                self.measure = Some(super::super::measure::Measure::new(&self.start));
-            }
         } else {
             self.start.gentle = !self.start.gentle;
+        }
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        if self.ready && self.start.measure_m1 {
+            self.measure = Some(super::super::measure::Measure::new(&self.start));
         }
         if self.start.recorded() {
             let previous = self.book.settings().unwrap_or_default();
@@ -180,6 +180,19 @@ mod tests {
         assert_eq!(saved.best(Era::Ancient), None);
         assert_eq!(saved.total(&[Era::Y1980]), None);
         assert!(!saved.completed());
+    }
+
+    #[test]
+    fn measure_captures_the_light_setting_at_the_start() {
+        let mut start = Start::load().unwrap();
+        start.set("measure", "m1").unwrap();
+        let mut d = Drive::new(start).unwrap();
+        d.key("KeyL", true);
+        d.begin();
+        d.pause();
+        d.key("KeyQ", true);
+        let report: serde_json::Value = serde_json::from_str(d.report.as_ref().unwrap()).unwrap();
+        assert_eq!(report["settings"]["gentle"], true);
     }
 
     #[test]
