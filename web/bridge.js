@@ -64,14 +64,24 @@ export async function play(fail) {
     if (document.hidden) leave();
   });
 
+  const observe = () => ({
+    ...JSON.parse(game.observe()),
+    isolated: crossOriginIsolated,
+    audioState: sound.state,
+    audioFailure: sound.trouble,
+    wasmBytes: memory.buffer.byteLength,
+  });
   if (params.get('instrument') === 'on') {
-    Object.defineProperty(window, 'observePr88', { value: () => ({
-      ...JSON.parse(game.observe()),
-      isolated: crossOriginIsolated,
-      audioState: sound.state,
-      audioFailure: sound.trouble,
-      wasmBytes: memory.buffer.byteLength,
-    }) });
+    Object.defineProperty(window, 'observePr88', { value: observe });
+  }
+  let refresh;
+  if (__DEV__ && params.has('dev')) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = './dev.css';
+    document.head.append(link);
+    const { mountDev } = await import('./dev.js');
+    refresh = mountDev(game, observe);
   }
 
   let shown = false;
@@ -90,7 +100,8 @@ export async function play(fail) {
       else if (connected) game.pad(new Float32Array(), new Float32Array());
       startHeld = (pad?.buttons[9] ?? 0) > 0.5;
       connected = pad !== null;
-      const flags = game.frame(Math.min(Math.max(0, now - (last ?? now)) / 1000, 0.25));
+      const flags = game.frame(Math.max(0, now - (last ?? now)) / 1000);
+      refresh?.(now);
       if (flags & 4) sound.rest();
       canvas.classList.toggle('running', Boolean(flags & 8));
       if (!shown) {

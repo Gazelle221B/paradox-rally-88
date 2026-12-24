@@ -1,0 +1,327 @@
+/* 開発用パネル(?dev)。web/style.css の配色に合わせ、CSP のため外部 CSS だけで飾る。 */
+.dev-panel {
+  --dev-bg: rgba(23, 25, 26, 0.92);
+  --dev-surface: rgba(34, 37, 39, 0.96);
+  --dev-border: rgba(243, 235, 221, 0.2);
+  --dev-muted: rgba(243, 235, 221, 0.68);
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: min(23.5rem, calc(100vw - 1.5rem));
+  max-height: calc(100vh - 1.5rem);
+  border: 1px solid var(--dev-border);
+  background: var(--dev-bg);
+  color: var(--warm-white, #f3ebdd);
+  font: 0.8125rem/1.45 "BIZ UDPGothic", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+  box-sizing: border-box;
+}
+
+.dev-panel *,
+.dev-panel *::before,
+.dev-panel *::after {
+  box-sizing: border-box;
+}
+
+.dev-panel.is-collapsed {
+  width: auto;
+  max-height: none;
+}
+
+.dev-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--dev-border);
+  background: var(--dev-surface);
+}
+
+.dev-panel.is-collapsed .dev-head {
+  border-bottom: 0;
+}
+
+.dev-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.dev-badge {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  background: var(--orange-red, #ff5226);
+  color: var(--graphite, #17191a);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.dev-badge[hidden] {
+  display: none;
+}
+
+.dev-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dev-body[hidden] {
+  display: none;
+}
+
+.dev-section {
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--dev-border);
+}
+
+/* 小さな窓でも値の一覧を押し出さない。 */
+.dev-section:first-child {
+  max-height: 46vh;
+  flex-shrink: 0;
+  overflow: auto;
+}
+
+.dev-section-head {
+  margin: 0 0 0.35rem;
+  color: var(--dev-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.dev-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+}
+
+.dev-metric {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dev-metric dt {
+  color: var(--dev-muted);
+  font-size: 0.68rem;
+  line-height: 1.2;
+}
+
+.dev-metric dd {
+  margin: 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.dev-filter {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: 0.25rem 0.45rem;
+  border: 1px solid var(--dev-border);
+  background: var(--graphite, #17191a);
+  color: inherit;
+  font: inherit;
+}
+
+.dev-btn {
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--dev-border);
+  background: var(--graphite, #17191a);
+  color: inherit;
+  font: inherit;
+  font-size: 0.76rem;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.dev-btn:hover:not(:disabled) {
+  border-color: var(--warm-white, #f3ebdd);
+  background: var(--dev-surface);
+}
+
+.dev-btn:focus-visible,
+.dev-filter:focus-visible,
+.dev-num:focus-visible,
+.dev-range:focus-visible,
+.dev-link:focus-visible {
+  outline: 2px solid var(--orange-red, #ff5226);
+  outline-offset: 1px;
+}
+
+.dev-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.dev-btn.is-active {
+  border-color: var(--orange-red, #ff5226);
+  background: var(--orange-red, #ff5226);
+  color: var(--graphite, #17191a);
+  font-weight: 700;
+}
+
+.dev-file {
+  display: none;
+}
+
+.dev-log {
+  margin: 0.35rem 0 0;
+  min-height: 1.2em;
+  color: var(--dev-muted);
+  font-size: 0.74rem;
+  word-break: break-word;
+}
+
+.dev-log.is-error {
+  color: var(--orange-red, #ff5226);
+}
+
+.dev-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.4rem 0.6rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.dev-empty {
+  margin: 0.5rem 0;
+  color: var(--dev-muted);
+  font-size: 0.78rem;
+}
+
+.dev-item {
+  padding: 0.45rem 0.5rem;
+  border: 1px solid var(--dev-border);
+  border-left: 3px solid transparent;
+  background: var(--dev-surface);
+}
+
+.dev-item.is-modified {
+  border-left-color: var(--orange-red, #ff5226);
+}
+
+.dev-item[hidden] {
+  display: none;
+}
+
+.dev-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.dev-item-name {
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.dev-item-tag {
+  flex: 0 0 auto;
+  color: var(--orange-red, #ff5226);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.dev-item-tag[hidden] {
+  display: none;
+}
+
+.dev-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.55rem;
+  margin-top: 0.15rem;
+  color: var(--dev-muted);
+  font-size: 0.72rem;
+}
+
+.dev-link {
+  color: var(--warm-white, #f3ebdd);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dev-link:hover {
+  color: var(--orange-red, #ff5226);
+}
+
+.dev-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}
+
+.dev-range {
+  flex: 1 1 auto;
+  min-width: 4rem;
+  margin: 0;
+  accent-color: var(--orange-red, #ff5226);
+  cursor: pointer;
+}
+
+.dev-range:disabled {
+  cursor: default;
+}
+
+.dev-num {
+  width: 5.2rem;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--dev-border);
+  background: var(--graphite, #17191a);
+  color: inherit;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dev-unit {
+  flex: 0 0 auto;
+  color: var(--dev-muted);
+  font-size: 0.72rem;
+}
+
+@media (max-width: 640px) {
+  .dev-panel {
+    top: 0.5rem;
+    right: 0.5rem;
+    width: calc(100vw - 1rem);
+    max-height: calc(100vh - 1rem);
+  }
+
+  .dev-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dev-controls {
+    flex-wrap: wrap;
+  }
+
+  .dev-num {
+    width: 4.8rem;
+  }
+}

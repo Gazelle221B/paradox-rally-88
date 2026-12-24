@@ -30,7 +30,8 @@ try {
     wasm-bindgen --target web --out-dir web/pkg --no-typescript (Join-Path $env:CARGO_TARGET_DIR 'wasm32-unknown-unknown/web/pr88.wasm')
     if ($LASTEXITCODE) { throw 'wasm-bindgen に失敗した' }
     if (!$RustOnly) {
-        npm.cmd run build
+        if ($Public) { npm.cmd run build -- --public }
+        else { npm.cmd run build }
         if ($LASTEXITCODE) { throw 'dist/ の組み立てに失敗した' }
     }
 } finally {
