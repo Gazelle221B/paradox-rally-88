@@ -64,7 +64,9 @@ fn linear(c:vec3u)->vec3f{
 @vertex fn depth_vs(@location(0) pos:vec3f,i:Placement)->@builtin(position) vec4f{
     return g.vp*(model(i)*vec4f(pos,1.));
 }
+fn daylight()->bool{return night.ambient.w>0.5;}
 fn mist(rgb:vec3f,p:vec3f,d:f32)->vec3f{
+    if(daylight()){return fog(rgb,(p-g.eye.xyz)/max(0.001,d),d);}
     let height=exp(-max(0.,p.y-2.)*0.026);
     let amount=1.-exp(-max(0.,d-10.)*night.mist.w*height);
     return mix(rgb,night.mist.rgb,amount);
@@ -78,6 +80,11 @@ fn visibility(p:vec3f,n:vec3f,d:f32)->f32{
     return textureSampleCompareLevel(cascades,compare_shadow,uv,index,h.z-0.00012);
 }
 fn panorama(direction:vec3f,lod:f32)->vec3f{
+    if(daylight()){
+        // 古代の車体には、その場の空と地面だけを映す。
+        let sky=mix(day_sky(direction),horizon(direction),sat(lod/7.));
+        return mix(vec3f(0.24,0.17,0.11),sky,smoothstep(-0.16,0.045,direction.y));
+    }
     let env=textureSampleLevel(city,linear_sampler,direction,lod).rgb;
     return min(env,vec3f(6.))*night.moon.w;
 }
@@ -111,6 +118,7 @@ fn blocks(c:vec3f,turn:f32,elevation:f32,count:f32,layer:f32,pixel:f32)->vec3f{
 }
 @fragment fn night_sky(q:Quad)->@location(0) vec4f{
     let dir=ray(q.uv);
+    if(daylight()){return vec4f(day_sky(dir),0.);}
     let horizon=exp(-abs(dir.y)*4.6);
     let clouds=panorama(normalize(vec3f(dir.x,abs(dir.y)+0.93,dir.z)),3.2);
     let turn=atan2(dir.x,dir.z)*0.15915494+0.5;
@@ -147,6 +155,11 @@ fn illuminate(p:vec3f, n:vec3f,v:vec3f, d:f32, base:vec3f,rough:f32,metal:f32,ao
     let shade=visibility(p,n,d);
     let env=panorama(reflect(-v,n),rough*7.4);
     let f=fresnel(f0,dot(v,n));
+    if(daylight()){
+        let fill=mix(vec3f(0.30,0.28,0.26),vec3f(0.46,0.58,0.80),0.5+0.5*n.y);
+        return (diffuse*fill*0.62+env*f*(1.-rough*0.75))*ao
+            +3.141593*sun_color()*shade*direct(n,v,g.sun.xyz,diffuse,f0,rough);
+    }
     var c=(diffuse*night.ambient.rgb*upper+env*f*(1.-rough*0.75))*night.forward.w*ao;
     c+=night.moon.rgb*shade*direct(n,v,g.sun.xyz,diffuse,f0,rough);
     for(var i=0u;i<u32(night.options.x);i++){
@@ -197,7 +210,7 @@ fn map_normal(n:vec3f,t:vec4f,xy:vec2f)->vec3f{
     if((flags&32u)!=0u){c=color;}
     let emission=bitcast<f32>(mat.packed.w);
     let tint=unpack4x8unorm(mat.packed.z).rgb;
-    c+=tint*arm.a*emission*select(1.7,3.2,car);
+    if(!daylight()){c+=tint*arm.a*emission*select(1.7,3.2,car);}
     if(clearcoat||glass){
         let r=reflect(-v,n);
         let grazing=fifth(1.-sat(dot(v,n)));
@@ -297,6 +310,12 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
     let d=length(to_eye);
     let n=normalize(s.normal);
     let rider=s.kind==1.;
+    if(daylight()){
+        let fill=mix(vec3f(0.30,0.28,0.26),vec3f(0.46,0.58,0.80),0.5+0.5*n.y);
+        let sun=sun_color()*visibility(s.world,n,d);
+        let color=s.rgb*(fill*0.62+sun*sat(dot(n,g.sun.xyz))+s.light);
+        return vec4f(fog(color,-v,d),select(0.,1.,rider));
+    }
     var rgb=vec3f(0.);
     if(s.id==6u || s.id==7u){
         rgb=road(s,v,d,dx,dy);

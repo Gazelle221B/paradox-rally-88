@@ -10,7 +10,7 @@ pub(crate) struct Street {
     start: f64,
 }
 pub(crate) struct Frame<'a> {
-    pub street: &'a Street,
+    pub street: Option<&'a Street>,
     pub car: Mat4,
     pub steer: f32,
     pub spin: f32,
@@ -96,7 +96,9 @@ impl Street {
         car: Mat4,
         state: &rally::car::Car,
         open: bool,
+        era: rally::track::Era,
     ) -> Frame<'_> {
+        let night = era == rally::track::Era::Y1980;
         let distance = track.wrap(s - self.start);
         let straight = distance < track.length() - self.start;
         let at = track.place(s + 6., 0.);
@@ -113,15 +115,15 @@ impl Street {
         let flat = ((up.y - 0.997) / 0.0025).clamp(0., 1.);
         let under = (1. - ((distance as f32 - 12.).abs() - 4.).max(0.) / 7.).clamp(0., 1.);
         Frame {
-            street: self,
+            street: night.then_some(self),
             car,
             steer: state.steer as f32,
             spin: (state.dist / 0.295).rem_euclid(std::f64::consts::TAU) as f32,
             open,
-            straight,
+            straight: night && straight,
             plane,
-            sky: 1. - under * 0.66,
-            mirror_weight: entry * exit * flat,
+            sky: if night { 1. - under * 0.66 } else { 1. },
+            mirror_weight: if night { entry * exit * flat } else { 0. },
         }
     }
 }
@@ -135,8 +137,28 @@ mod tests {
         let street = Street::new(&track, &mut Models::default());
         let race = crate::start::Start::load().unwrap().race().unwrap();
         let s = street.start + 65.;
-        let frame = street.frame(&track, s, Mat4::IDENTITY, race.car(), false);
+        let frame = street.frame(
+            &track,
+            s,
+            Mat4::IDENTITY,
+            race.car(),
+            false,
+            rally::track::Era::Y1980,
+        );
         assert!(frame.straight && frame.mirror_weight == 1.);
+        let day = street.frame(
+            &track,
+            s,
+            Mat4::IDENTITY,
+            race.car(),
+            false,
+            rally::track::Era::Ancient,
+        );
+        assert!(day.street.is_none() && !day.straight && day.mirror_weight == 0.);
+        assert_eq!(
+            (frame.car, frame.spin, frame.steer),
+            (day.car, day.spin, day.steer)
+        );
         assert!(
             frame
                 .plane
@@ -146,7 +168,14 @@ mod tests {
         );
         assert!(
             street
-                .frame(&track, 500., Mat4::IDENTITY, race.car(), false)
+                .frame(
+                    &track,
+                    500.,
+                    Mat4::IDENTITY,
+                    race.car(),
+                    false,
+                    rally::track::Era::Y1980
+                )
                 .mirror_weight
                 == 0.
         );

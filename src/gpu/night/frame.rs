@@ -103,10 +103,12 @@ impl Look {
                 props: Vec4::new(1., 1., 0., 0.),
             });
         }
-        out.extend(frame.street.blocks.iter().map(|&pose| Instance {
-            pose,
-            props: Vec4::X,
-        }));
+        if let Some(street) = frame.street {
+            out.extend(street.blocks.iter().map(|&pose| Instance {
+                pose,
+                props: Vec4::X,
+            }));
+        }
     }
 }
 
@@ -145,10 +147,14 @@ impl Uniform {
                 .extend(29.),
             color: Vec4::new(38., 31., 22., 1.),
         });
-        let street = frame.street.lights.iter().map(|&(p, c, r)| Lamp {
-            position: p.extend(r),
-            color: c.extend(0.),
-        });
+        let street = frame
+            .street
+            .into_iter()
+            .flat_map(|s| &s.lights)
+            .map(|&(p, c, r)| Lamp {
+                position: p.extend(r),
+                color: c.extend(0.),
+            });
         let mut n = 0;
         let limit = if settings.light { 4 } else { lamps.len() };
         let distance = |l: &Lamp| {
@@ -158,7 +164,11 @@ impl Uniform {
                 .distance_squared(l.position.truncate())
         };
         // 近い順に最大8灯だけ残す。走行中に配列の確保や全灯の並べ替えをしない。
-        for lamp in headlights.into_iter().chain(street) {
+        for lamp in headlights
+            .into_iter()
+            .take(if frame.street.is_some() { 2 } else { 0 })
+            .chain(street)
+        {
             let d = distance(&lamp);
             let at = lamps[..n].partition_point(|l| distance(l) <= d);
             if at == limit {
@@ -180,7 +190,7 @@ impl Uniform {
             previous: prev.unwrap_or(globals.vp),
             moon: look.moon,
             mist: look.mist,
-            ambient: look.ambient,
+            ambient: look.ambient.with_w(f32::from(frame.street.is_none())),
             plane: frame.plane,
             car: location.extend(look.wet),
             forward: (-frame.car.z_axis.truncate()).extend(frame.sky),

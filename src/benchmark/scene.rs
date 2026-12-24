@@ -83,26 +83,25 @@ fn drawing_budget_and_live_with_local_assets() {
             base.target_bytes
         );
 
-        // 夜景を出たときは1倍の深度を用意し、戻ったときは二重に残さない。
+        // 時代が変わっても自車・ガラス・詳細画像は残り、夜の店と濡れた路面は消える。
         let mut past = start.clone();
         past.era = rally::track::Era::Ancient;
         let mut ancient = Play::new(&mut Models::default(), past).unwrap();
         ancient.enable_night();
         let old = renderer.render(&ctx, &view, &ancient.picture(16. / 9.));
-        assert!(!old.night);
+        assert!(!old.night && !old.reflection);
+        assert_eq!(old.car_triangles, if light { 36_269 } else { 107_872 });
+        assert_eq!(old.hi, !light);
+        assert!(
+            old.main_draws <= limits[0] && old.draws <= limits[1] && old.triangles <= limits[2]
+        );
         let mut back = Play::new(&mut Models::default(), start.clone()).unwrap();
         back.enable_night();
         let again = renderer.render(&ctx, &view, &back.picture(16. / 9.));
         assert!(again.texture_bytes > 0);
         assert_eq!(again.target_bytes, base.target_bytes);
-        assert_eq!(
-            old.target_bytes - again.target_bytes,
-            if light {
-                0
-            } else {
-                u64::from(size.0 * size.1) * 4
-            }
-        );
+        assert_eq!(old.target_bytes, again.target_bytes);
+        assert_eq!(old.car_triangles, again.car_triangles);
 
         // カメラが動く LIVE と、同じフレームを再利用する回。鏡なしでも小窓は1倍。
         start.set("first88", "off").unwrap();

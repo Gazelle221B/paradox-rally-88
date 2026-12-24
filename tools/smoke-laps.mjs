@@ -1,4 +1,4 @@
-// W-1 (a) 自動運転。開発版で1周(引数 --five なら両時代を交互に5周)。
+// W-1 (a) 自動運転。--five は両時代を交互に5周。--assets で手元の車と街を検査。
 // キーで開始したあとは、読み取りと画面の記録だけ。計算や時計を早送りしない。
 import assert from 'node:assert/strict';
 import { smoke } from './browser-fixture.mjs';
@@ -7,7 +7,10 @@ import { serve } from './serve.mjs';
 const laps = process.argv.includes('--five') ? 5 : 1;
 const sound = process.argv.includes('--sound');
 const offline = process.argv.includes('--offline');
-const app = await serve();
+const index = process.argv.indexOf('--assets');
+const assets = index === -1 ? undefined : process.argv[index + 1];
+if (index !== -1 && (!assets || assets.startsWith('--'))) throw Error('--assets にフォルダを指定してください');
+const app = await serve({ songs: assets });
 try {
   await smoke(app.url, async ({ open, ready, shot, query }) => {
     const args = '&pilot=ideal&assist=easy&first88=off&laps=' + laps;
@@ -16,6 +19,11 @@ try {
     assert.equal(start.pilot, true, '開発版で実行してください');
     assert.equal(start.assist, 'easy');
     assert.equal(start.first88, false);
+    if (assets) {
+      await page.waitForFunction(() => window.observePr88().hi === true);
+      const car = await page.evaluate(() => window.observePr88().carTriangles);
+      assert.equal(car, 107872, '発進前の自車が #2 と一致しません');
+    }
     await page.keyboard.press('Enter');
     const begin = performance.now();
     let heard = 0;
@@ -29,6 +37,12 @@ try {
       await onLap(5);
       const entry = await page.evaluate(() => window.observePr88());
       assert.equal(entry.era, lap % 2 === 1 ? 'y1980' : 'ancient');
+      if (assets) {
+        assert.equal(entry.hi, true);
+        assert.equal(entry.carTriangles, 107872, 'ワープ後の自車が #2 と一致しません');
+        if (entry.era === 'ancient') assert.equal(entry.reflection, false);
+        console.log('CAR', lap, entry.era, entry.carTriangles);
+      }
       if (sound) {
         assert.equal(entry.audioState, 'running');
         assert.equal(entry.audioFailure, null);
