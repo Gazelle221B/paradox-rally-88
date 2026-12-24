@@ -383,9 +383,25 @@ impl Player {
         let pos = self.source + offset as f64 * self.slope.unwrap_or(self.step);
         let side = self.side();
         let stems = self.tracks[side].playback(pos);
+        let vocals = if let Some(speed) = self.slope
+            && let Some(t) = &self.transition
+        {
+            if frame >= t.next_window || offset == 0 {
+                self.outgoing.prepare(
+                    frame as i64,
+                    pos,
+                    speed,
+                    &self.tracks[side],
+                    t.kind == BlendKind::Light,
+                );
+            }
+            self.outgoing.vocals(frame as i64)
+        } else {
+            stems.vocals
+        };
         let voice = self
             .voice
-            .apply(if self.quiet { [0.; 2] } else { stems.vocals }, weights);
+            .apply(if self.quiet { [0.; 2] } else { vocals }, weights);
         let slew = (4. / self.span as f32).min(1.);
         self.depth += (self.depth_goal - self.depth) * slew;
         self.open += (self.open_goal - self.open) * slew;
@@ -440,11 +456,7 @@ impl Player {
             }
             let light = matches!(t.kind, BlendKind::Light | BlendKind::Backspin)
                 || (t.kind == BlendKind::Failure && !self.blend.lab_active());
-            if let Some(speed) = self.slope {
-                if frame >= t.next_window || offset == 0 {
-                    self.outgoing
-                        .prepare(frame as i64, pos, speed, &self.tracks[side], light);
-                }
+            if self.slope.is_some() {
                 let aligned = self.outgoing.read(frame as i64);
                 let original = stems.accompaniment();
                 for c in 0..2 {

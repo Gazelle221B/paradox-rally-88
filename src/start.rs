@@ -22,7 +22,7 @@ pub struct Start {
     pub cost: bool,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub pilot: Option<Skill>,
-    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    /// 曲の順番は公開版でも決める。外部からの指定は開発時だけ受ける。
     pub seed: u64,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub gate_entry: Option<GateEntry>,
@@ -54,7 +54,6 @@ impl Start {
             cost: false,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             pilot: None,
-            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             seed: 88,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             gate_entry: None,
