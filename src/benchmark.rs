@@ -14,6 +14,7 @@ pub struct Trace {
     presented: u64,
     skipped: u32,
     light: bool,
+    unpaced_mailbox: bool,
 }
 impl Trace {
     pub fn new(options: &Options) -> Self {
@@ -22,6 +23,7 @@ impl Trace {
             presented: 0,
             skipped: 0,
             light: options.start.visual.light,
+            unpaced_mailbox: options.mailbox,
         }
     }
     pub fn record(&mut self, screen: &pr88::screen::Screen, play: &Play) {
@@ -57,6 +59,7 @@ impl Trace {
         let times = distribution(&intervals);
         let report = json!({"kind":"window surface (hidden)","presentMode":format!("{:?}",screen.present_mode()),"adapter":screen.adapter(),
             "resolution":screen.size(),"refreshMillihertz":refresh,"presented":self.presented,"skipped":self.skipped,
+            "pacingLimitHz":screen.pacing_limit_hz(),"unpacedMailbox":self.unpaced_mailbox,
             "intervalMs":times,"measuredFrames":rows.len(),
             "fps":{"average":1000./times["mean"].as_f64().unwrap(),"minimum":1000./times["max"].as_f64().unwrap()},
             "summary":summarize(&rows),"frames":rows});
