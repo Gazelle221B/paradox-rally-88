@@ -1,0 +1,31 @@
+use rally::{
+    pilot::guests,
+    track::{Era, Track},
+    tuning::Tuning,
+    wire,
+};
+
+#[test]
+fn recorded_guests_reproduce_without_repairing_their_points() {
+    let track = Track::new(&Tuning::load().unwrap()).unwrap();
+    for (era, bytes) in [
+        (
+            Era::Y1980,
+            include_bytes!("../../../data/guests/y1980.pr88run").as_slice(),
+        ),
+        (
+            Era::Ancient,
+            include_bytes!("../../../data/guests/ancient.pr88run").as_slice(),
+        ),
+    ] {
+        let generated = guests::record(era).unwrap();
+        assert_eq!(generated.len(), 5);
+        assert_eq!(generated.iter().filter(|r| r.clean()).count(), 4);
+        assert!(generated.iter().all(|r| r.storable()));
+        assert_eq!(wire::encode(&track, &generated).unwrap(), bytes);
+        assert_eq!(wire::decode(&track, bytes).unwrap(), generated);
+        for pair in generated[..4].windows(2) {
+            assert_ne!(pair[0].points, pair[1].points);
+        }
+    }
+}

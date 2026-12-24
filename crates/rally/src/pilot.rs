@@ -12,6 +12,8 @@ use crate::{Controls, Phase, Race};
 use libm::{cos, sin};
 use std::collections::VecDeque;
 
+pub mod guests;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Skill {
     /// 中心線を走り、限界でブレーキを踏む。検算の「理想走行」と同じ条件。種は効かない。
@@ -83,6 +85,7 @@ pub struct Pilot {
     wheel: VecDeque<f64>,
     /// いま狙っている左右位置と、次に狙う位置、それを選び直すまでの回数。
     aim: f64,
+    lane: f64,
     next_aim: f64,
     aim_left: u32,
     reactions: Rng,
@@ -98,11 +101,18 @@ impl Pilot {
             foot: Foot::Gas,
             wheel: VecDeque::new(),
             aim: 0.0,
+            lane: 0.0,
             next_aim: 0.0,
             aim_left: 0,
             reactions: Rng::stream(seed, "pilot/reactions"),
             line: Rng::stream(seed, "pilot/line"),
         }
+    }
+
+    /// 収録する線を少しずらす。人と同じ舵だけで、この位置を追う。
+    pub fn with_lane(mut self, offset: f64) -> Self {
+        self.lane = bounded(offset, -0.6, 0.6);
+        self
     }
 
     /// 次の [`Race::step`] に渡す入力。1回に1度だけ呼ぶ。走っていない間は、何も押さない。
@@ -134,7 +144,8 @@ impl Pilot {
         let along = road.curvature * cos(car.psi) / (1.0 - car.n * road.curvature);
         // 止まりかけでも、戻す分が大きくなりすぎないように。
         let rate = pull / car.v.max(5.0);
-        let back = rate * rate * (car.n - self.aim) + 2.0 * rate * sin(car.psi);
+        let aim = self.clear_line(race, self.aim + self.lane);
+        let back = rate * rate * (car.n - aim) + 2.0 * rate * sin(car.psi);
         let wheel = wheel_for(tuning, car.v, along - back);
 
         let late = (delay * tuning.hz).round() as usize;
@@ -143,6 +154,34 @@ impl Pilot {
             self.wheel.push_front(wheel);
         }
         self.wheel.pop_front().unwrap_or(wheel)
+    }
+
+    /// 車幅を足した障害物の手前から、近い側の空いている線を追う。
+    fn clear_line(&self, race: &Race, wanted: f64) -> f64 {
+        let car = race.car();
+        let t = race.tuning();
+        let look = (car.v * 2.0).max(30.);
+        let Some(o) = race
+            .objects()
+            .iter()
+            .filter(|o| {
+                !matches!(o.kind, crate::hazards::Kind::Sign(_))
+                    && (wanted - o.n).abs() < o.half_width + t.car_width / 2. + 0.45
+                    && o.s + o.half_length + t.contact_length > car.dist
+                    && o.s - car.dist < look
+            })
+            .min_by(|a, b| a.s.total_cmp(&b.s))
+        else {
+            return wanted;
+        };
+        let margin = o.half_width + t.car_width / 2. + 0.45;
+        let left = o.n + margin;
+        let right = o.n - margin;
+        if (left - wanted).abs() < (right - wanted).abs() {
+            left
+        } else {
+            right
+        }
     }
 
     /// 1〜2秒ごとに狙う位置を選び直し、0.5秒ほどかけて移る。
@@ -173,7 +212,9 @@ impl Pilot {
             self.limits.len() - 1
         });
         let mut car = *race.car();
-        let boost = nitro::burn(&mut car, tuning).and(race.first_boost());
+        let boost = nitro::burn(&mut car, tuning)
+            .and(race.first_boost())
+            .and(race.draft());
         let limit = &self.limits[known].1;
         let Some(pedals) = limit.hold(tuning, track, era, &car, controls, boost) else {
             self.foot = match self.foot {
