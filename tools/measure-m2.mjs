@@ -72,6 +72,11 @@ export function analyzeM2(report) {
   const deviceMs = complete.filter(e => finite(e.audibleAt) && finite(e.requestAt)).map(e =>
     e.audibleAt - e.requestAt - (e.responseFrame - e.commandFrame) * 1000 / e.rate);
   const hasBoth = complete.some(e => e.kind === 'increase') && complete.some(e => e.kind === 'decrease');
+  // L-1(i) is the mixer's beat deadline. L-1(ii) also needs the output
+  // timestamp for every link. A missing observation cannot certify a device.
+  const overTarget = deviceMs.filter(ms => ms > 100).length;
+  const withinDeviceTarget = overTarget ? false :
+    !hasBoth || deviceMs.length !== links.length || deviceMs.some(ms => ms < 0) ? null : true;
   const invalidCancellationFlags = links.filter(e => e.cancelled).length;
   const producer = {};
   for (const kind of ['normal', 'lab']) {
@@ -86,6 +91,7 @@ export function analyzeM2(report) {
       exclusions: { sameBeatRoundTrip: cancelled.size, interrupted: interrupted.length },
       invalidCancellationFlags, incomplete,
       failures: failed, generationMs: distribution(generationMs), reportedDeviceDelayMs: distribution(deviceMs),
+      withinDeviceTarget, overTarget, missingDeviceTimes: links.length - deviceMs.length,
       nearestPictureDelayMs: distribution(drawnMs),
       pictureMinusAudioMs: distribution(complete.filter(e => finite(e.heardAt) && finite(e.audibleAt)).map(e => e.heardAt-e.audibleAt)) },
     L2: { passed: report.seconds < 600 || !seen.size || missingCoverage ? null :

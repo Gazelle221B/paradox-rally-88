@@ -58,6 +58,15 @@ impl Vocal {
         Some(stage)
     }
 
+    /// The last samples of the transition contain only the next backing.
+    /// Even an unchanged stage needs a fresh attack on a different recording.
+    pub fn enter_song(&mut self, frame: u64, rise: u64) {
+        self.from = [0.; 4];
+        self.to = mix_for(self.stage);
+        self.start = frame;
+        self.end = frame + rise;
+    }
+
     /// On a pause the musical position stops. Do not let device time finish a ramp.
     pub fn rebase(&mut self, paused: u64, resumed: u64) {
         if self.end > paused {
@@ -131,6 +140,24 @@ impl VoiceBus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_song_fades_in_from_silence_at_every_previous_stage() {
+        for links in 0..=4 {
+            let mut v = Vocal {
+                links,
+                ..Vocal::default()
+            };
+            v.update(0, 0, 960, 48_000);
+            v.reward_until = 12;
+            v.update(50_000, 4, 960, 98_000);
+            v.enter_song(50_000, 960);
+            assert_eq!(v.weights(50_000), [0.; 4]);
+            assert_eq!(v.weights(50_480), [0.5, 0., 0., 0.]);
+            assert_eq!(v.weights(50_960), mix_for(2));
+            assert_eq!((v.links, v.stage, v.reward_until), (links, 2, 12));
+        }
+    }
 
     #[test]
     fn interrupted_ramp_keeps_the_instantaneous_weights_and_exact_end() {

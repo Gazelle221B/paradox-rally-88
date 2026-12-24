@@ -81,8 +81,24 @@ test('device estimate and nearest-picture timestamps are separate distributions'
   assert.ok(Math.abs(l.reportedDeviceDelayMs.median-50)<1e-8);
   assert.ok(Math.abs(l.nearestPictureDelayMs.median-58)<1e-8);
   assert.equal(l.pictureMinusAudioMs.median,8);
+  assert.equal(l.withinDeviceTarget,true);
   r.links.forEach(e=>delete e.audibleAt);
   assert.equal(analyzeM2(r).L1.reportedDeviceDelayMs.n,0);
+  assert.equal(analyzeM2(r).L1.missingDeviceTimes,2);
+  assert.equal(analyzeM2(r).L1.withinDeviceTarget,null);
+});
+
+test('meeting the beat deadline does not certify the output device', () => {
+  const r=report();
+  r.links[1].audibleAt += 150;
+  const l=analyzeM2(r).L1;
+  assert.equal(l.passed,true);
+  assert.equal(l.withinDeviceTarget,false);
+  assert.equal(l.overTarget,1);
+  delete r.links[0].audibleAt;
+  assert.equal(analyzeM2(r).L1.withinDeviceTarget,false);
+  r.links[1].audibleAt -= 150;
+  assert.equal(analyzeM2(r).L1.withinDeviceTarget,null);
 });
 
 test('a tiny final partial minute and ordinary countdown restarts preserve ten-minute coverage', () => {
