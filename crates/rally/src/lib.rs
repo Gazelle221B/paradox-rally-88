@@ -16,6 +16,7 @@ pub mod pilot;
 pub mod rail;
 pub mod rng;
 pub mod sweep;
+pub mod wire;
 
 use assist::{Assist, Help};
 use car::{Boost, Car, bounded};
