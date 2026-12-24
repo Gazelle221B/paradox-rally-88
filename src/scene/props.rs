@@ -72,7 +72,9 @@ pub(super) fn build(track: &Track, era: Era, look: &Look, meshes: &mut [Mesh]) {
     } else {
         site.lamps(crossing);
     }
-    if let Some(s) = crossing {
+    if era != Era::Ancient
+        && let Some(s) = crossing
+    {
         site.arch(s);
     }
     site.gate();
@@ -133,8 +135,29 @@ impl Site<'_> {
             // 台を受ける所は、道の傾きに合わせる。
             let cap = self.frame(s, 0.) * Mat4::from_translation(Vec3::NEG_Y * (DECK + 1.2));
             let wide = self.edge(s) as f32 * 0.7;
+            let ancient = self.era == Era::Ancient;
             let mesh = self.mesh(s);
             let tall = head - 1.1 - GROUND;
+            if ancient {
+                // Massive weathered abutments replace engineered highway pillars.
+                mesh.taper(
+                    &foot,
+                    Vec2::new(wide * 0.85, 3.5),
+                    Vec2::new(wide * 0.6, 2.2),
+                    tall + 1.2,
+                    0.,
+                    paint,
+                );
+                mesh.taper(
+                    &cap,
+                    Vec2::new(wide * 0.6, 2.2),
+                    Vec2::new(wide, 1.5),
+                    1.25,
+                    0.,
+                    paint,
+                );
+                continue;
+            }
             let (low, high) = (Vec2::new(1.3, 0.95), Vec2::new(0.85, 0.65));
             mesh.taper(&foot, low, high, tall, 0., paint);
             mesh.taper(&cap, high * 1.05, Vec2::new(wide, 0.85), 1.25, 0., paint);
@@ -165,11 +188,23 @@ impl Site<'_> {
                 let seen = vec3(track.place(s - 25., 0.).position) - at;
                 let stand = Mat4::look_to_rh(at, -seen.with_y(0.).normalize(), Vec3::Y).inverse();
                 let (post, board, arrow) = (self.look.gate, self.look.board, self.look.arrow);
+                let ancient = self.era == Era::Ancient;
                 let mesh = self.mesh(s);
                 // 板は、支柱から道の外へ張り出す。道の上へは出さない。
                 let outside = if left { 1.2 } else { -1.2 };
                 let up = |x: f32, y: f32| stand * Mat4::from_translation(Vec3::new(x, y, 0.));
-                mesh.cuboid(&up(0., 1.5), Vec3::new(0.07, 1.5, 0.07), post);
+                if ancient {
+                    mesh.taper(
+                        &up(0., 0.),
+                        Vec2::new(1.1, 0.6),
+                        Vec2::new(0.8, 0.5),
+                        2.3,
+                        0.,
+                        post,
+                    );
+                } else {
+                    mesh.cuboid(&up(0., 1.5), Vec3::new(0.07, 1.5, 0.07), post);
+                }
                 let half = Vec3::new(1.25, 0.8, 0.05);
                 let face = mesh.cuboid(&up(outside, 2.35), half, board).back;
                 chevrons(mesh, &face, left, arrow);

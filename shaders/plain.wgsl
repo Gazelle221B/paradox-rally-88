@@ -37,6 +37,7 @@ fn place(v:ModelVertex)->vec4f{
     if(v.mat==2u && all(v.uv>vec2f(0.09,0.14)) && all(v.uv<vec2f(0.91,0.86))){discard;}
     if(v.mat==3u && all(v.uv>vec2f(0.47,0.12)) && all(v.uv<vec2f(0.90,0.86))){discard;}
     if(v.mat==5u){discard;}
+    if(v.mat==12u){return vec4f(v.base*(1.+v.emission),1.);}
     if(v.mat==4u){
         // 閉じたガラスの細い反射だけを残す。人物の顔を覆わない。
         let edge=min(min(v.uv.x,1.-v.uv.x),min(v.uv.y,1.-v.uv.y));

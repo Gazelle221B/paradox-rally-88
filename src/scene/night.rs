@@ -11,6 +11,9 @@ pub(crate) struct Street {
 }
 pub(crate) struct Frame<'a> {
     pub street: Option<&'a Street>,
+    pub warp: bool,
+    pub volcanic: bool,
+    pub props: &'a [super::basalt::Prop],
     pub car: Mat4,
     pub steer: f32,
     pub spin: f32,
@@ -116,6 +119,9 @@ impl Street {
         let under = (1. - ((distance as f32 - 12.).abs() - 4.).max(0.) / 7.).clamp(0., 1.);
         Frame {
             street: night.then_some(self),
+            warp: false,
+            volcanic: false,
+            props: &[],
             car,
             steer: state.steer as f32,
             spin: (state.dist / 0.295).rem_euclid(std::f64::consts::TAU) as f32,

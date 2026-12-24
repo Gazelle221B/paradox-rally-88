@@ -6,6 +6,22 @@ use rally::{
 };
 
 impl Drive {
+    pub(in crate::play) fn menu_finished_ready(&self) -> bool {
+        self.finish_time >= 2.
+    }
+
+    pub(in crate::play) fn menu_stop(&mut self) {
+        if self.race.phase() == Phase::Finished {
+            // The finishing tick has already settled the race exactly once.
+            self.start.first88 = false;
+        } else {
+            self.end_race();
+        }
+        self.audio.stop();
+        self.input.blur();
+        self.restart();
+    }
+
     pub(super) fn end_race(&mut self) {
         let finished = self.race.phase() == Phase::Finished;
         let result = self.book.settle(

@@ -7,7 +7,7 @@ struct Scene {
     eye: vec4f,  // カメラの位置、時刻(秒)
     sun: vec4f,  // 太陽への向き
     size: vec4f, // 描く先の幅と高さ、その逆数
-    film: vec4f, // 明るさの倍率、出力が sRGB なら 1
+    film: vec4f, // 露出、sRGB、閃光、演出を弱めるときは1／通常は負の色ずれ量
 }
 @group(0) @binding(0) var<uniform> g: Scene;
 @group(0) @binding(1) var linear_sampler: sampler;

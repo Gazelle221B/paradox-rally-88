@@ -299,7 +299,8 @@ mod tests {
     use std::mem::offset_of;
     use wgpu::VertexFormat as Shape;
 
-    const PROGRAMS: [Source; 6] = [PLAIN, SKY, FILM, LIVE, PBR, MOTION];
+    const AVATAR: Source = &[COMMON, NIGHT, include_str!("../../shaders/buddy.wgsl")];
+    const PROGRAMS: [Source; 7] = [PLAIN, SKY, FILM, LIVE, PBR, MOTION, AVATAR];
 
     fn module(source: Source) -> naga::Module {
         let text = source.join("\n");
@@ -347,9 +348,14 @@ mod tests {
         // 置いてあるのに、どの組にも入っていないファイルを見つける。
         // HUD は3D用の Scene を持たず、1本だけで動く。
         let mut checked = PROGRAMS.concat();
-        let hud: Source = &[include_str!("../../shaders/hud.wgsl")];
-        module(hud);
-        checked.extend_from_slice(hud);
+        let standalone: [Source; 2] = [
+            &[include_str!("../../shaders/hud.wgsl")],
+            &[include_str!("../../shaders/tunnel.wgsl")],
+        ];
+        for extra in standalone {
+            module(extra);
+            checked.extend_from_slice(extra);
+        }
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders");
         for file in std::fs::read_dir(folder).unwrap() {
             let path = file.unwrap().path();

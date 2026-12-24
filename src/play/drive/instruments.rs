@@ -73,6 +73,9 @@ impl Drive {
             }
         };
         Hud {
+            overlay_menu: false,
+            transition: self.warp_info().2 || matches!(scene, Scene::Gate { .. }),
+            comparison: self.comparison,
             live: self.on_air(),
             scatter: self.show.scatter(),
             traffic: {

@@ -1,6 +1,7 @@
 //! 助手席の人形。走りの判定や保存するデータには手を加えない。
 pub(crate) mod doll;
 pub(crate) mod paper;
+pub(crate) mod rig;
 mod show;
 pub(crate) use show::{Heard, Show};
 

@@ -5,6 +5,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use rally::track::Place;
 use std::ops::Range;
 
+pub(crate) mod basalt;
 pub mod car;
 pub(crate) mod flash;
 mod land;
@@ -339,6 +340,8 @@ pub struct Live<'a> {
 /// 1フレームの絵に要る物の全部。
 pub struct Picture<'a> {
     pub(crate) night: Option<night::Frame<'a>>,
+    pub(crate) warp: Option<crate::gpu::tunnel::Warp>,
+    pub(crate) rider: Option<&'a crate::buddy::rig::Animator>,
     pub(crate) photo: bool,
     pub(crate) hud: crate::hud::Hud,
     pub live: Option<Live<'a>>,

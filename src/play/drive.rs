@@ -39,6 +39,7 @@ pub(super) struct Drive {
     tunnel: u16,
     nitro: f32,
     warped: u32,
+    comparison: Option<crate::hud::Comparison>,
     finish_time: f32,
     resuming: bool,
 }
@@ -74,6 +75,7 @@ impl Drive {
             tunnel: 0,
             nitro: 0.,
             warped: 0,
+            comparison: None,
             finish_time: 0.,
             resuming: false,
             ready: true,
@@ -238,6 +240,7 @@ impl Drive {
 
         self.previous = *self.race.car();
         let before = self.race.phase();
+        let era = self.race.era();
         #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
         let controls = self
             .start
@@ -251,17 +254,25 @@ impl Drive {
         if let Some(measure) = &mut self.measure {
             measure.step(&self.race);
         }
-        if self.race.phase() == Phase::Finished && before != Phase::Finished {
-            self.end_race();
-        }
+
         self.throttle = controls.throttle;
         self.audio.events(&self.race, controls.horn);
         if before == Phase::Running
             && matches!(self.race.phase(), Phase::Tunnel | Phase::Finished)
             && let Some(p) = self.race.last_passage()
-            && p.success
         {
-            self.warped |= 1 << (p.lap - 1);
+            self.comparison = Some(crate::hud::Comparison::lap(
+                era,
+                p.millis(),
+                self.book.best(era),
+            ));
+            if p.success {
+                self.warped |= 1 << (p.lap - 1);
+            }
+        }
+        // Settle only after capturing the old record for the last comparison.
+        if self.race.phase() == Phase::Finished && before != Phase::Finished {
+            self.end_race();
         }
         if before == Phase::Tunnel {
             self.tunnel = self.tunnel.saturating_add(1);
@@ -307,6 +318,36 @@ impl Drive {
             );
         }
         (0., 0., false)
+    }
+
+    pub(super) fn transition(&self) -> Option<crate::gpu::tunnel::Warp> {
+        let (mut seconds, mut remaining, active) = self.warp_info();
+        let launch = self.race.phase() == Phase::Countdown;
+        if !active {
+            match self.race.phase() {
+                Phase::Finished if self.finish_time < 2. => {
+                    seconds = self.finish_time;
+                    remaining = 2. - seconds;
+                }
+                // Keep the same view underneath the pause overlay.
+                Phase::Tunnel => {
+                    let hz = self.race.tuning().hz as f32;
+                    seconds = f32::from(self.tunnel) / hz;
+                    remaining = f32::from(self.tunnel_left()) / hz;
+                }
+                _ => return None,
+            }
+        }
+        Some(crate::gpu::tunnel::Warp {
+            seconds,
+            remaining,
+            launch,
+            angle: self.race.tunnel_angle() as f32,
+            beat: self.show.pose.beat,
+            ancient: self.race.era() == rally::track::Era::Ancient,
+            success: launch || self.race.last_passage().is_some_and(|p| p.success),
+            gentle: self.start.gentle,
+        })
     }
 
     pub(super) fn on_air(&self) -> bool {

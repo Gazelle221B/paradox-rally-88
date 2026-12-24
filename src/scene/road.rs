@@ -101,7 +101,7 @@ fn chunks(track: &Track, era: Era) -> Vec<Mesh> {
     let filled: Vec<bool> = cuts.windows(2).map(|w| is_filled(&w[0], &w[1])).collect();
     for (i, pair) in cuts.windows(2).enumerate() {
         let mesh = &mut meshes[chunk_at(track, pair[0].s, count)];
-        surface(mesh, &pair[0], &pair[1], i, look);
+        surface(mesh, &pair[0], &pair[1], i, era, look);
         borders(mesh, &pair[0], &pair[1], i, filled[i], look);
         // 埋めた所と橋の境目に、下の口をふさぐ面を立てる。
         if i > 0 && filled[i] != filled[i - 1] {
@@ -146,7 +146,7 @@ fn upward(left: [Vec3; 2], right: [Vec3; 2]) -> Face {
 }
 
 /// 走れる面(路面と路外)。`i` は、ゲートから数えた断面の番号。
-fn surface(mesh: &mut Mesh, a: &CrossSection, b: &CrossSection, i: usize, look: &Look) {
+fn surface(mesh: &mut Mesh, a: &CrossSection, b: &CrossSection, i: usize, era: Era, look: &Look) {
     for (from, to) in a.strips.iter().zip(&b.strips) {
         match from.surface {
             Surface::Wall => {}
@@ -169,6 +169,10 @@ fn surface(mesh: &mut Mesh, a: &CrossSection, b: &CrossSection, i: usize, look: 
                     );
                 };
                 let half = [a.half_width, b.half_width];
+                if era == Era::Ancient {
+                    band(half, half.map(|h| -h), look.road[i / 5 % 2]);
+                    continue;
+                }
                 if i < 2 {
                     let at = |j: usize| half.map(|h| h * (1. - 2. * j as f64 / CHECKS as f64));
                     for j in 0..CHECKS {
@@ -305,7 +309,7 @@ mod tests {
     fn driven(track: &Track, era: Era) -> Mesh {
         let mut mesh = Mesh::default();
         for (i, pair) in track.outline(era).windows(2).enumerate() {
-            surface(&mut mesh, &pair[0], &pair[1], i, look(era));
+            surface(&mut mesh, &pair[0], &pair[1], i, era, look(era));
         }
         mesh
     }
@@ -340,6 +344,26 @@ mod tests {
     }
 
     #[test]
+    fn ancient_road_has_no_painted_kerbs_or_lane_markings() {
+        let t = track();
+        let cuts = t.outline(Era::Ancient);
+        for (i, pair) in cuts.windows(2).enumerate() {
+            let mut m = Mesh::default();
+            surface(
+                &mut m,
+                &pair[0],
+                &pair[1],
+                i,
+                Era::Ancient,
+                look(Era::Ancient),
+            );
+            assert!(m.vertices.iter().all(|v| v.rgba[3] != 7));
+        }
+        let normal = driven(&t, Era::Y1980);
+        assert!(normal.vertices.iter().any(|v| v.rgba[3] == 7));
+    }
+
+    #[test]
     fn g4_作った路面は1周つながり_ゲートで閉じる() {
         let track = track();
         for era in ERAS {
@@ -349,7 +373,7 @@ mod tests {
             let rims: Vec<_> = (0..=last)
                 .map(|i| {
                     let mut mesh = Mesh::default();
-                    surface(&mut mesh, &cuts[i], &cuts[i + 1], i, look(era));
+                    surface(&mut mesh, &cuts[i], &cuts[i + 1], i, era, look(era));
                     let quads: Vec<[Vec3; 4]> = mesh
                         .vertices
                         .chunks(4)

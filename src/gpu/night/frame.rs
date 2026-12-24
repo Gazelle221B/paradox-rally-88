@@ -190,7 +190,11 @@ impl Uniform {
             previous: prev.unwrap_or(globals.vp),
             moon: look.moon,
             mist: look.mist,
-            ambient: look.ambient.with_w(f32::from(frame.street.is_none())),
+            ambient: look.ambient.with_w(if frame.volcanic {
+                2.
+            } else {
+                f32::from(frame.street.is_none())
+            }),
             plane: frame.plane,
             car: location.extend(look.wet),
             forward: (-frame.car.z_axis.truncate()).extend(frame.sky),

@@ -3,7 +3,10 @@ mod drive;
 mod input;
 #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
 mod measure;
+mod menu;
+mod passenger;
 mod photo;
+mod wake;
 
 use crate::{
     buddy::{doll::Doll, paper},
@@ -22,10 +25,15 @@ pub struct Play {
     course: Course,
     street: crate::scene::night::Street,
     detailed: bool,
+    dom_menu: bool,
+    rider: Option<passenger::Rider>,
+    basalt: Option<crate::scene::basalt::Field>,
+    props: Vec<crate::scene::basalt::Prop>,
     photo: photo::Photo,
     cars: [ModelId; 2],
     doll: Doll,
     paper: ModelId,
+    wake: wake::Wake,
     inset: Stage,
     stage: Stage,
     traffic: Traffic,
@@ -48,10 +56,15 @@ impl Play {
             course: Course::new(drive.race.track(), models),
             street: crate::scene::night::Street::new(drive.race.track(), models),
             detailed: false,
+            dom_menu: false,
+            rider: None,
+            basalt: None,
+            props: Vec::new(),
             photo: photo::Photo::default(),
             cars: [false, true].map(|open| models.add(&car::passenger(open), true)),
             doll: Doll::new(models),
             paper: paper::sheet(models),
+            wake: wake::Wake::new(models),
             inset: Stage::default(),
             stage: Stage::default(),
             traffic: Traffic::new(models),
@@ -161,14 +174,19 @@ impl Play {
         let mut models = Models::default();
         self.course = Course::new(self.drive.race.track(), &mut models);
         self.street = crate::scene::night::Street::new(self.drive.race.track(), &mut models);
+        if self.basalt.is_some() {
+            self.basalt = Some(crate::scene::basalt::Field::new(self.drive.race.track()));
+        }
         self.cars = [false, true].map(|open| models.add(&car::passenger(open), true));
         self.doll = Doll::new(&mut models);
         self.paper = paper::sheet(&mut models);
+        self.wake = wake::Wake::new(&mut models);
         self.traffic = Traffic::new(&mut models);
         Ok(Some(models))
     }
 
     pub fn picture(&mut self, aspect: f32) -> Picture<'_> {
+        let overlay_menu = self.dom_menu && self.menu_state() != 0;
         let track = self.drive.race.track();
         let mut ride = self.drive.ride();
         // 車体はドリフトでも横を向く。カメラは道を向いたままにする。
@@ -185,29 +203,71 @@ impl Play {
         );
         let camera =
             crate::view::portrait(car, aspect, self.drive.start.visual.view).unwrap_or(camera);
-        let camera = self.photo.camera(car, aspect, camera);
+        let warp = self.drive.transition();
+        let camera = if let Some(w) = warp {
+            // The car stays on the cylinder's floor. Steering banks the cylinder around it.
+            let angle = if w.gentle { 0. } else { w.angle.sin() * 0.24 };
+            let at = |v| car.transform_point3(v);
+            Camera::new(
+                at(Vec3::new(angle, 1.65, 5.75)),
+                at(Vec3::new(0., 0.88, -3.)),
+                car.y_axis.truncate(),
+                68.,
+                aspect,
+            )
+        } else {
+            self.photo.camera(car, aspect, camera)
+        };
+        self.props.clear();
+        if warp.is_none()
+            && self.drive.race.era() == rally::track::Era::Ancient
+            && let Some(field) = &self.basalt
+        {
+            field.visible(
+                &camera,
+                self.drive.elapsed,
+                self.drive.start.visual.light,
+                &mut self.props,
+            );
+        }
+        if let Some(rider) = &mut self.rider {
+            rider.apply(&self.drive, car);
+        }
         // 自車は同じ一台。街路と照明だけを時代に合わせる。
         let night = self.detailed.then(|| {
-            self.street.frame(
+            let mut frame = self.street.frame(
                 track,
                 ride.s,
                 car,
                 self.drive.race.car(),
                 show.window(),
                 self.drive.race.era(),
-            )
+            );
+            frame.props = &self.props;
+            frame.volcanic = self.basalt.is_some() && frame.street.is_none() && warp.is_none();
+            if warp.is_some() {
+                frame.warp = true;
+                frame.street = None;
+                frame.straight = false;
+                frame.mirror_weight = 0.;
+            }
+            frame
         });
         let focus = car.transform_point3(Vec3::NEG_Z * SHADE_AHEAD);
         self.stage.clear();
-        self.course
-            .place(self.drive.race.era(), &camera, focus, &mut self.stage);
+        if warp.is_none() {
+            self.course
+                .place(self.drive.race.era(), &camera, focus, &mut self.stage);
+        }
         let model = self.cars[usize::from(show.window())];
         if let Some(frame) = &night {
             if let Some(street) = frame.street {
                 street.place(&mut self.stage);
             }
             self.stage.kind = 1.;
-            self.doll.rider(&mut self.stage, car, show.pose);
+            if self.rider.is_none() {
+                self.doll.rider(&mut self.stage, car, show.pose);
+            }
             self.stage.kind = 0.;
         } else {
             self.stage.place(model, car);
@@ -216,7 +276,10 @@ impl Play {
         show.sheets.place(&mut self.stage, self.paper, car);
         let live = self.drive.on_air().then(|| {
             self.inset.clear();
-            let mut camera = Doll::live_camera(show.pose);
+            let mut camera = self.rider.as_ref().map_or_else(
+                || Doll::live_camera(show.pose),
+                |r| r.live_camera(show.pose),
+            );
             if self.detailed {
                 // 車と相棒は本画面の姿勢を使う。車内のカメラだけを世界の座標へ移す。
                 camera.eye = car.transform_point3(camera.eye);
@@ -231,17 +294,33 @@ impl Play {
                 frame: (show.clock * 30.) as u64,
             }
         });
-        let anchors = self.traffic.place(
-            &self.drive.race,
-            &camera,
-            self.drive.elapsed,
-            self.drive.start.gentle,
-            &mut self.stage,
-        );
+        let anchors = if warp.is_some() {
+            [None; 4]
+        } else {
+            self.traffic.place(
+                &self.drive.race,
+                &camera,
+                self.drive.elapsed,
+                self.drive.start.gentle,
+                &mut self.stage,
+            )
+        };
         let mut hud = self.drive.hud();
+        hud.overlay_menu = overlay_menu;
+        if self.drive.state() == "running" && self.drive.start.visual.photo.is_none() {
+            self.wake.place(
+                &mut self.stage,
+                car,
+                hud.mph,
+                self.drive.elapsed,
+                hud.gentle,
+            );
+        }
         hud.traffic.project(&camera, aspect, anchors);
         Picture {
             night,
+            warp,
+            rider: self.rider.as_ref().map(|r| &r.animation),
             photo: self.drive.start.visual.photo.is_some(),
             live,
             hud,

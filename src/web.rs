@@ -117,6 +117,14 @@ impl Game {
     pub fn wants_hi(&self) -> bool {
         self.screen.wants_hi()
     }
+    pub fn load_expedition(&mut self, ancient: &[u8], model: &[u8]) -> Result<(), JsError> {
+        self.screen
+            .load_expedition(&mut self.play, ancient, model)
+            .map_err(fail)
+    }
+    pub fn upgrade_expedition(&mut self, ancient: &[u8], model: &[u8]) -> Result<(), JsError> {
+        self.screen.upgrade_expedition(ancient, model).map_err(fail)
+    }
     pub fn load_night(&mut self, car: &[u8], era: &[u8]) -> Result<(), JsError> {
         self.screen
             .load_night(&mut self.play, car, era)
@@ -226,5 +234,22 @@ impl Game {
             self.screen.replace_models(models);
         }
         Ok(())
+    }
+}
+
+#[wasm_bindgen]
+impl Game {
+    pub fn use_menu(&mut self) {
+        self.play.use_menu();
+    }
+    pub fn menu_state(&self) -> u8 {
+        self.play.menu_state()
+    }
+    pub fn menu_view(&self) -> String {
+        self.play.menu_view().to_string()
+    }
+    pub fn menu_action(&mut self, name: &str, value: &str) -> Result<(), JsError> {
+        let v = serde_json::from_str(value).map_err(fail)?;
+        self.play.menu_action(name, v).map_err(fail)
     }
 }

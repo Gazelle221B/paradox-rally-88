@@ -1,4 +1,5 @@
 //! 80年代の夜。素材がそろっているときだけ確保する描画用の状態。
+mod buddy;
 mod draw;
 mod frame;
 mod pipeline;
@@ -50,6 +51,21 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum World {
+    City,
+    Ancient,
+    Tunnel,
+}
+
+struct Expedition {
+    terrain: material::Uploaded,
+    sky: BindGroup,
+    avatar: buddy::Avatar,
+    source: std::sync::Arc<pak::buddy::Buddy>,
+    hi: bool,
+}
+
 pub(super) struct Night {
     settings: Settings,
     pub hi: bool,
@@ -61,7 +77,8 @@ pub(super) struct Night {
     cameras: Vec<targets::CameraBuffer>,
     instances: Buffer,
     items: Vec<Instance>,
-    previous: Option<(Mat4, bool)>,
+    previous: Option<(Mat4, World)>,
+    expedition: Option<Expedition>,
     shadows: timing::Timing,
     color: timing::Timing,
 }
@@ -122,6 +139,7 @@ impl Night {
             instances: instance_buffer(d, 64),
             items: Vec::with_capacity(32),
             previous: None,
+            expedition: None,
             shadows: timing::Timing::with_count(
                 ctx,
                 2 * (settings.cascades() + u32::from(settings.mirror)),
@@ -140,6 +158,77 @@ impl Night {
         self.hi = true;
         Ok(())
     }
+    pub(super) fn expedition(
+        &mut self,
+        ctx: &Context,
+        play: &mut crate::play::Play,
+        ancient: &[u8],
+        model: &[u8],
+    ) -> Result<(), String> {
+        let a = Art::read(ancient)?;
+        if a.kind != art::ERA
+            || a.geometry.groups.iter().any(|g| g.role > 8)
+            || (0..9).any(|role| {
+                (0..3).any(|lod| {
+                    !a.geometry
+                        .groups
+                        .iter()
+                        .any(|g| g.role == role && g.lod_mask & (1 << lod) != 0)
+                })
+            })
+        {
+            return Err("古代の景色の組み合わせが正しくありません".into());
+        }
+        let source = std::sync::Arc::new(pak::buddy::Buddy::read(model)?);
+        play.board(source.clone())?;
+        let terrain =
+            material::Uploaded::new(ctx, &self.pipes.layouts.materials, a, self.settings.light);
+        let d = &ctx.device;
+        let sky = self.targets.environment(
+            d,
+            &self.pipes,
+            terrain.cube.as_ref().ok_or("古代の空がありません")?,
+        );
+        let avatar = buddy::Avatar::new(d, &ctx.queue, &self.pipes.layouts.frame, &source);
+        self.expedition = Some(Expedition {
+            terrain,
+            sky,
+            avatar,
+            source,
+            hi: false,
+        });
+        self.reset();
+        Ok(())
+    }
+    pub(super) fn details(
+        &mut self,
+        ctx: &Context,
+        ancient: &[u8],
+        model: &[u8],
+    ) -> Result<(), String> {
+        let e = self
+            .expedition
+            .as_mut()
+            .ok_or("相棒と古代の基本データがありません")?;
+        if self.settings.light || e.hi {
+            return Ok(());
+        }
+        let details = e.terrain.details(ancient)?;
+        e.avatar.detail(&ctx.device, &ctx.queue, &e.source, model)?;
+        e.terrain
+            .upgrade(ctx, &self.pipes.layouts.materials, details);
+        e.hi = true;
+        Ok(())
+    }
+    fn extra_bytes(&self) -> (u64, u64) {
+        self.expedition.as_ref().map_or((0, 0), |e| {
+            let (textures, geometry) = e.avatar.bytes();
+            (
+                textures + e.terrain.texture_bytes,
+                geometry + e.terrain.geometry_bytes,
+            )
+        })
+    }
     pub fn resize(&mut self, d: &Device, main: &Targets) {
         self.targets = targets::Targets::new(
             d,
@@ -148,6 +237,11 @@ impl Night {
             self.era.cube.as_ref().unwrap(),
             self.settings,
         );
+        if let Some(e) = &mut self.expedition {
+            e.sky = self
+                .targets
+                .environment(d, &self.pipes, e.terrain.cube.as_ref().unwrap());
+        }
         self.previous = None;
     }
     pub(super) fn first_shadow(&self) -> View {
@@ -166,7 +260,10 @@ impl Night {
         self.targets.bytes
     }
     pub fn allocated(&self) -> u64 {
+        let extra = self.extra_bytes();
         self.targets.bytes
+            + extra.0
+            + extra.1
             + self.instances.size()
             + self.cameras.iter().map(|c| c.data.size()).sum::<u64>()
             + self.shadows.bytes()
@@ -208,12 +305,18 @@ impl Night {
         let t = &gpu.targets;
         let mirror = frame.mirror_weight > 0. && self.settings.mirror;
         let blur = self.settings.blur;
+        let (tex, geo) = self.extra_bytes();
         let mut stats = Stats {
+            avatar: self.expedition.is_some() && picture.rider.is_some(),
+            ancient: self.expedition.is_some() && frame.street.is_none() && !frame.warp,
+            warp: frame.warp,
+            extras_hi: self.expedition.as_ref().is_some_and(|e| e.hi),
             night: frame.straight,
             hi: self.hi,
             reflection: mirror,
-            texture_bytes: self.car.texture_bytes + self.era.texture_bytes,
-            geometry_bytes: self.car.geometry_bytes
+            texture_bytes: tex + self.car.texture_bytes + self.era.texture_bytes,
+            geometry_bytes: geo
+                + self.car.geometry_bytes
                 + self.era.geometry_bytes
                 + gpu.vertices.size()
                 + gpu.indices.size(),
@@ -225,13 +328,19 @@ impl Night {
         self.color.collect(ctx);
         let shade_slot = self.shadows.free();
         let color_slot = self.color.free();
-        let city = frame.street.is_some();
-        if city {
+        let world = if frame.warp {
+            World::Tunnel
+        } else if frame.street.is_some() {
+            World::City
+        } else {
+            World::Ancient
+        };
+        if world == World::City {
             globals.sun = self.look.sun.extend(self.look.bloom);
             globals.film.x = self.look.exposure;
         }
         // ワープ前の絵や小窓を、次の時代の最初の1枚に重ねない。
-        if self.previous.is_some_and(|(_, prev)| prev != city) {
+        if self.previous.is_some_and(|(_, prev)| prev != world) {
             self.reset();
             gpu.live.invalidate();
         }
@@ -244,8 +353,20 @@ impl Night {
             self.settings,
             self.previous.filter(|_| !picture.photo).map(|(vp, _)| vp),
         );
-        self.previous = Some((globals.vp, city));
+        self.previous = Some((globals.vp, world));
         self.look.place(frame, &mut self.items);
+        if let Some(e) = &self.expedition
+            && let Some(animation) = picture.rider
+        {
+            e.avatar.upload(&ctx.queue, frame.car, animation);
+            self.items.extend(frame.props.iter().map(|p| Instance {
+                pose: p.pose,
+                props: glam::Vec4::X,
+            }));
+        }
+        if self.items.len() as u64 * size_of::<Instance>() as u64 > self.instances.size() {
+            self.instances = instance_buffer(&ctx.device, self.items.len().next_power_of_two());
+        }
         ctx.queue
             .write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.items));
         let upload = |pass: Pass| {

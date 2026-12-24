@@ -12,6 +12,7 @@ mod live;
 mod material;
 mod night;
 mod timing;
+pub(crate) mod tunnel;
 use layout::{Layouts, Pipelines, bind};
 
 const HDR: Format = Format::Rgba16Float;
@@ -180,6 +181,12 @@ impl Targets {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
     pub night: bool,
+    pub avatar: bool,
+    pub ancient: bool,
+    pub extras_hi: bool,
+    pub warp: bool,
+    pub prop_triangles: u32,
+    pub avatar_triangles: u32,
     pub hi: bool,
     pub reflection: bool,
     pub main_draws: u32,
@@ -206,6 +213,12 @@ pub struct Stats {
 impl Stats {
     pub fn append(&self, state: &mut serde_json::Value) {
         state["night"] = self.night.into();
+        state["avatar"] = self.avatar.into();
+        state["ancientScenery"] = self.ancient.into();
+        state["extraHi"] = self.extras_hi.into();
+        state["warpDrawn"] = self.warp.into();
+        state["propTriangles"] = self.prop_triangles.into();
+        state["avatarTriangles"] = self.avatar_triangles.into();
         state["hi"] = self.hi.into();
         state["reflection"] = self.reflection.into();
         state["mainDraws"] = self.main_draws.into();
@@ -232,6 +245,7 @@ pub struct Renderer {
     night: Option<Box<night::Night>>,
     live: live::Inset,
     timing: timing::Timing,
+    tunnel: tunnel::Tunnel,
     overlay: crate::hud::Overlay,
     layouts: Layouts,
     pipes: Pipelines,
@@ -295,6 +309,7 @@ impl Renderer {
             night: None,
             live: live::Inset::new(ctx, &layouts, &linear, &compare),
             timing: timing::Timing::new(ctx),
+            tunnel: tunnel::Tunnel::new(d),
             overlay: crate::hud::Overlay::new(d, output),
             pipes: Pipelines::new(d, &layouts, output),
             targets: Targets::new(d, &layouts, (w, h)),
@@ -380,6 +395,31 @@ impl Renderer {
         play.enable_night();
         Ok(())
     }
+    pub fn load_expedition(
+        &mut self,
+        ctx: &Context,
+        play: &mut crate::play::Play,
+        ancient: &[u8],
+        model: &[u8],
+    ) -> Result<(), String> {
+        self.night
+            .as_mut()
+            .ok_or("先に車と街を読み込んでください")?
+            .expedition(ctx, play, ancient, model)?;
+        self.live.invalidate();
+        Ok(())
+    }
+    pub fn upgrade_expedition(
+        &mut self,
+        ctx: &Context,
+        ancient: &[u8],
+        model: &[u8],
+    ) -> Result<(), String> {
+        self.night
+            .as_mut()
+            .ok_or("先に車と街を読み込んでください")?
+            .details(ctx, ancient, model)
+    }
     pub fn wants_hi(&self) -> bool {
         self.night.as_ref().is_some_and(|n| n.wants_hi())
     }
@@ -430,6 +470,9 @@ impl Renderer {
         let timed_slot = self.timing.free();
         let mut timed_pass = 0;
         let (w, h) = (self.targets.size.0 as f32, self.targets.size.1 as f32);
+        if let Some(warp) = picture.warp {
+            self.tunnel.upload(&ctx.queue, warp, self.targets.size);
+        }
         let camera = &picture.camera;
         let globals = Globals {
             vp: camera.view,
@@ -442,7 +485,16 @@ impl Renderer {
                 EXPOSURE,
                 f32::from(self.srgb),
                 picture.flash,
-                f32::from(picture.hud.gentle),
+                if picture.hud.gentle {
+                    1.
+                } else if picture.warp.is_none()
+                    && !picture.photo
+                    && matches!(picture.hud.scene, crate::hud::Scene::Drive)
+                {
+                    -((picture.hud.mph as f32 - 79.) / 10.).clamp(0., 1.)
+                } else {
+                    0.
+                },
             ),
         };
         picture.stage.gather(&mut self.items, &mut self.batches);
@@ -469,7 +521,10 @@ impl Renderer {
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
 
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
-        let mut stats = Stats::default();
+        let mut stats = Stats {
+            warp: picture.warp.is_some(),
+            ..Stats::default()
+        };
         self.live.update(
             ctx,
             &mut encoder,
@@ -529,8 +584,14 @@ impl Renderer {
             r.set_bind_group(1, &self.lighting, &[]);
             r.set_pipeline(&self.pipes.plain);
             self.draw_models(r, false, &mut stats);
-            r.set_pipeline(&self.pipes.sky);
-            r.draw(0..3, 0..1);
+            if picture.warp.is_some() {
+                self.tunnel.draw(r, 1);
+                r.set_bind_group(0, &self.common, &[]);
+                r.set_bind_group(1, &self.lighting, &[]);
+            } else {
+                r.set_pipeline(&self.pipes.sky);
+                r.draw(0..3, 0..1);
+            }
             for batch in self.batches.iter().filter(|b| b.transparent) {
                 let part = &self.parts[batch.model.0];
                 if batch.depth {
