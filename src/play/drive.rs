@@ -45,8 +45,9 @@ impl Drive {
         Self::with_audio(start, audio)
     }
 
-    fn with_audio(start: Start, audio: Conductor) -> Result<Self, String> {
+    fn with_audio(start: Start, mut audio: Conductor) -> Result<Self, String> {
         let race = start.race()?;
+        audio.setlist(start.seed, &race);
         Ok(Self {
             book: rally::save::Book::default(),
             first_finish: false,

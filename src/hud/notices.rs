@@ -202,13 +202,18 @@ pub fn fall(ink: &mut Ink, colors: &Palette, why: Fall, dark: f32) {
     letters::write(ink, heavy(56.), at, 0.5, text, color, NONE);
 }
 
-pub fn gate(ink: &mut Ink, colors: &Palette, gate: &Gate, dark: f32) {
+pub fn gate(ink: &mut Ink, colors: &Palette, gate: &Gate, dark: f32, band: f32) {
     let middle = ink.size() * 0.5;
     cover(ink, fade(colors.ink, dark));
     ink.alpha = words(dark);
     let base = middle.y - 10.;
     if gate.success {
         rays(ink, colors, vec2(middle.x, base - 62.));
+        if let Some(next) = gate.next
+            && band > 0.
+        {
+            crossover(ink, next, band);
+        }
         let at = vec2(middle.x, base);
         letters::write(ink, heavy(124.), at, 0.5, "WARP", colors.hot, NONE);
     } else {
@@ -270,6 +275,35 @@ pub fn gate(ink: &mut Ink, colors: &Palette, gate: &Gate, dark: f32) {
         }
     }
     ink.alpha = 1.;
+}
+
+/// 2半音ずつまとめた壁の帯。いま耳に届く8分音符で、高い方から次の時代の色に替わる。
+fn crossover(ink: &mut Ink, next: super::Look, progress: f32) {
+    use super::Look;
+    let old = match next {
+        Look::Ancient => Look::Y1980,
+        Look::Y1980 => Look::Ancient,
+    };
+    let middle = ink.size() * 0.5;
+    let reach = (middle.x - 448.).min(360.);
+    for row in 0..40 {
+        let hz = 20_000. * 2.0_f32.powf(-(row as f32 + 0.5) / 6.);
+        let blend = sound::blend::spectral::mask(hz, progress);
+        let mut color = old.palette().hot;
+        for (c, new) in color.iter_mut().zip(next.palette().hot) {
+            *c = (f32::from(*c) + (f32::from(new) - f32::from(*c)) * blend).round() as u8;
+        }
+        let height = (row as f32 - 19.5) * 12.;
+        let length = reach * (0.96 - 0.22 * (height / 240.).abs());
+        for side in [-1., 1.] {
+            let edge = vec2(middle.x * (1. + side), middle.y + height);
+            let tip = edge + vec2(-side * length, -height * 0.48);
+            let h = vec2(0., if row % 4 == 0 { 5. } else { 3. });
+            let strong = fade(color, if row % 4 == 0 { 0.84 } else { 0.54 });
+            let soft = fade(color, 0.);
+            ink.triangle([(edge - h, strong), (edge + h, strong), (tip, soft)]);
+        }
+    }
 }
 
 /// 中心から外へ伸びる、動かない光の筋。成功だけに出す。

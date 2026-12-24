@@ -31,6 +31,7 @@ pub(crate) struct Player {
     rate: u32,
     step: f64,
     tracks: [Arc<Track>; 2],
+    order: [usize; 2],
     lap: u8,
     peak: usize,
     beat: u64,
@@ -58,6 +59,8 @@ pub(crate) struct Player {
     last_gate: Option<bool>,
     muffled_until: Option<u64>,
     waited: bool,
+    band: u16,
+    band_mark: Option<u16>,
 }
 
 impl Player {
@@ -66,6 +69,7 @@ impl Player {
             rate,
             step: 48_000. / f64::from(rate),
             tracks,
+            order: [0, 1],
             lap: 0,
             peak: 0,
             beat: 0,
@@ -93,16 +97,34 @@ impl Player {
             last_gate: None,
             muffled_until: None,
             waited: false,
+            band: 0,
+            band_mark: None,
         }
     }
 
     fn side(&self) -> usize {
-        usize::from(self.lap % 2)
+        self.order[usize::from(self.lap % 2)]
+    }
+
+    fn next_side(&self) -> usize {
+        self.order[1 - usize::from(self.lap % 2)]
+    }
+
+    fn peak_for(&self, lap: u8) -> usize {
+        usize::from(if self.order[0] == self.order[1] {
+            lap
+        } else {
+            lap / 2
+        })
+    }
+
+    pub fn set_order(&mut self, order: [u8; 2]) {
+        self.order = order.map(|side| usize::from(side.min(1)));
     }
 
     pub fn select(&mut self, clock: &mut BeatClock, lap: u8, beat: u64) {
         self.lap = lap;
-        self.peak = usize::from(lap / 2);
+        self.peak = self.peak_for(lap);
         clock.select(self.tracks[self.side()].clone(), self.peak, beat);
         self.voice.reset();
         self.transition = None;
@@ -113,6 +135,8 @@ impl Player {
         self.ahead.invalidate();
         self.progress = 0.;
         self.motifs = [0; 2];
+        self.band = 0;
+        self.band_mark = None;
         self.shape(0., 1.);
         self.depth = 0.;
         self.open = 1.;
@@ -135,11 +159,15 @@ impl Player {
         self.blend.lab_active()
     }
 
+    pub fn take_band_step(&mut self) -> Option<u16> {
+        self.band_mark.take()
+    }
+
     pub fn ramp_target(&self) -> Option<f64> {
         self.transition
             .as_ref()
             .filter(|t| matches!(t.kind, BlendKind::Lab | BlendKind::Light))
-            .map(|_| self.tracks[1 - self.side()].meta().bpm)
+            .map(|_| self.tracks[self.next_side()].meta().bpm)
     }
 
     pub fn lighten(&mut self) {
@@ -159,9 +187,9 @@ impl Player {
         if kind == BlendKind::Lab && self.light {
             kind = BlendKind::Light;
         }
-        let next = &self.tracks[1 - self.side()];
+        let next = &self.tracks[self.next_side()];
         let meta = next.meta();
-        let peak = usize::from(self.lap.div_ceil(2)) % meta.peaks.len();
+        let peak = self.peak_for(self.lap + 1) % meta.peaks.len();
         self.transition = Some(Transition {
             kind,
             start_beat: self.beat + 1,
@@ -223,7 +251,7 @@ impl Player {
 
     pub fn exit(&mut self, clock: &mut BeatClock, frame: u64, beat: u64, success: bool) {
         self.lap = (self.lap + 1).min(4);
-        self.peak = usize::from(self.lap / 2);
+        self.peak = self.peak_for(self.lap);
         clock.select(self.tracks[self.side()].clone(), self.peak, beat);
         clock.continue_at(frame, beat);
         self.transition = None;
@@ -231,6 +259,10 @@ impl Player {
         self.waited = false;
         self.blend.finish();
         self.voice.reset();
+        if self.band != 0 {
+            self.band = 0;
+            self.band_mark = Some(0);
+        }
         self.muffled_until = (!success).then(|| beat + 4 * u64::from(clock.song().meter));
         self.shape(0., 1.);
     }
@@ -266,11 +298,11 @@ impl Player {
         self.span = next.saturating_sub(frame).max(1);
         (self.source, self.slope) = clock.read_head(beat);
         self.quiet = clock.quiet(beat);
-        let side = self.side();
+        let next_side = self.next_side();
         let Some(t) = &mut self.transition else {
             return;
         };
-        let incoming = &self.tracks[1 - side];
+        let incoming = &self.tracks[next_side];
         let grid = incoming.grid();
         let n = grid.beats.len();
         match tunnel {
@@ -351,9 +383,25 @@ impl Player {
         let pos = self.source + offset as f64 * self.slope.unwrap_or(self.step);
         let side = self.side();
         let stems = self.tracks[side].playback(pos);
+        let vocals = if let Some(speed) = self.slope
+            && let Some(t) = &self.transition
+        {
+            if frame >= t.next_window || offset == 0 {
+                self.outgoing.prepare(
+                    frame as i64,
+                    pos,
+                    speed,
+                    &self.tracks[side],
+                    t.kind == BlendKind::Light,
+                );
+            }
+            self.outgoing.vocals(frame as i64)
+        } else {
+            stems.vocals
+        };
         let voice = self
             .voice
-            .apply(if self.quiet { [0.; 2] } else { stems.vocals }, weights);
+            .apply(if self.quiet { [0.; 2] } else { vocals }, weights);
         let slew = (4. / self.span as f32).min(1.);
         self.depth += (self.depth_goal - self.depth) * slew;
         self.open += (self.open_goal - self.open) * slew;
@@ -367,10 +415,11 @@ impl Player {
                 + accents[c]
         });
         let mut result = current;
+        let next_side = self.next_side();
         if let Some(t) = &mut self.transition
             && t.active
         {
-            let incoming = &self.tracks[1 - side];
+            let incoming = &self.tracks[next_side];
             let grid = incoming.grid();
             let n = grid.beats.len();
             let elapsed = self.beat.saturating_sub(t.start_beat) as usize;
@@ -397,14 +446,17 @@ impl Player {
             };
             if offset == 0 || offset == self.span / 2 || t.next_window == 0 {
                 t.half_step = t.half_step.max(p);
+                if matches!(t.kind, BlendKind::Lab | BlendKind::Light) {
+                    let position = (t.half_step * f32::from(u16::MAX)).round() as u16;
+                    if position != self.band {
+                        self.band = position;
+                        self.band_mark = Some(position);
+                    }
+                }
             }
             let light = matches!(t.kind, BlendKind::Light | BlendKind::Backspin)
                 || (t.kind == BlendKind::Failure && !self.blend.lab_active());
-            if let Some(speed) = self.slope {
-                if frame >= t.next_window || offset == 0 {
-                    self.outgoing
-                        .prepare(frame as i64, pos, speed, &self.tracks[side], light);
-                }
+            if self.slope.is_some() {
                 let aligned = self.outgoing.read(frame as i64);
                 let original = stems.accompaniment();
                 for c in 0..2 {

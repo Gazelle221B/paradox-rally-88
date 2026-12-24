@@ -64,6 +64,42 @@ fn gate(m: &mut Mixer, success: bool, wait: bool) {
 
 #[test]
 #[ignore = "requires approved local PR88_TEST_SONG_DIR"]
+fn starting_era_fixed_trials_and_reopened_devices_use_the_selected_song() {
+    for (order, lap, side, peak) in [
+        ([1, 0], 0, 1, 0),
+        ([1, 0], 1, 0, 0),
+        ([1, 0], 2, 1, 1),
+        ([0, 0], 1, 0, 1),
+        ([1, 1], 2, 1, 2),
+        ([0, 1], 4, 0, 2),
+    ] {
+        let mut m = Mixer::with_tracks(44100, tracks());
+        let origin = u64::from(lap) * 137;
+        m.push(When::Now, Command::Lap { lap, origin, order });
+        let grid = tracks()[side].grid().clone();
+        let start = grid.down as usize + grid.peaks[peak] as usize * grid.meter as usize;
+        if lap == 0 {
+            m.start();
+            let marks = render(&mut m, 2 * 44100, 128).1;
+            assert!(marks.iter().any(|m| matches!(m.kind, MarkKind::Anchor { song_sample } if song_sample == grid.beats[start])));
+        } else {
+            m.push(
+                When::Now,
+                Command::Continue {
+                    generation: 2,
+                    beat: origin + 3,
+                },
+            );
+            let marks = render(&mut m, 1, 128).1;
+            let expected =
+                BeatGrid::device_frame(grid.beats[start + 4] - grid.beats[start + 3], 44100);
+            assert!(marks.iter().any(|m| matches!(m.kind, MarkKind::Beat { in_bar: 3, next_len, .. } if u64::from(next_len) == expected)));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires approved local PR88_TEST_SONG_DIR"]
 fn recorded_beats_keep_exact_device_positions_through_song_loops() {
     let song = tracks()[0].clone();
     let g = song.grid();
@@ -139,6 +175,27 @@ fn each_successful_transition_anchors_the_incoming_peak_at_exit() {
                 .unwrap()
                 .frame;
             let peak = tracks()[1].grid().peak_sample(0).unwrap();
+            let mut positions: Vec<_> = marks
+                .iter()
+                .filter_map(|m| {
+                    if let MarkKind::BandStep { position } = m.kind {
+                        Some((m.frame, position))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if kind == BlendKind::Lab {
+                assert!(positions.len() >= 4);
+                assert_eq!(positions.pop(), Some((exit, 0)));
+                assert!(
+                    positions
+                        .windows(2)
+                        .all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1)
+                );
+            } else {
+                assert!(positions.is_empty());
+            }
             assert!(
                 marks
                     .iter()
@@ -297,7 +354,14 @@ fn transition_output_matches_the_original_songs_outside_the_blend() {
             let mut incoming = Mixer::with_tracks(rate, tracks());
             incoming.set_levels(Levels::new(1., 1., 0.));
             incoming.set_beat_click(false);
-            incoming.push(When::Now, Command::Lap { lap: 1, origin: 0 });
+            incoming.push(
+                When::Now,
+                Command::Lap {
+                    lap: 1,
+                    origin: 0,
+                    order: [0, 1],
+                },
+            );
             incoming.push(
                 When::Now,
                 Command::Continue {

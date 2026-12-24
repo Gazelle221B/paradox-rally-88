@@ -1,5 +1,6 @@
 //! 走りと音の受け渡し。音の印は発進、再開、トンネル出口の回だけを選ぶ。
 //! 走っている間の1回は、音の速さや機器にかかわらず常に1/60秒。
+mod music;
 mod position;
 #[cfg(test)]
 mod tests;
@@ -30,10 +31,16 @@ pub struct Conductor {
     exit: Option<Cue>,
     beats: VecDeque<(u64, u64)>,
     beat: u64,
+    lap_origin: u64,
+    audio_lap: u8,
+    origin_exit: Option<(u32, u64)>,
     meter: bool,
     next_click: f64,
     clicks_ms: VecDeque<f64>,
     dropped: u32,
+    music: music::Music,
+    seed: u64,
+    songs: [u8; 2],
 }
 
 impl Conductor {
@@ -52,10 +59,16 @@ impl Conductor {
             exit: None,
             beats: VecDeque::with_capacity(8),
             beat: 0,
+            lap_origin: 0,
+            audio_lap: 0,
+            origin_exit: None,
             meter,
             next_click: 0.,
             clicks_ms: VecDeque::with_capacity(120),
             dropped: 0,
+            music: music::Music::default(),
+            seed: 88,
+            songs: [0, 1],
         }
     }
 
@@ -74,6 +87,7 @@ impl Conductor {
         self.launch = None;
         self.exit = None;
         self.beats.clear();
+        self.music.invalidate();
         self.generation
     }
 
@@ -88,6 +102,10 @@ impl Conductor {
             self.waiting_start = true;
             if !resume {
                 self.beat = 0;
+                self.lap_origin = 0;
+                self.audio_lap = 0;
+                self.origin_exit = None;
+                self.music = music::Music::default();
             }
             self.invalidate();
         }
@@ -127,6 +145,7 @@ impl Conductor {
                 self.pos = Position::default();
                 self.waiting_start = self.playing;
             }
+            self.music.fallback(race);
             return;
         };
         // 自分で機器を止めたときは、次の取得までの時間を補間しない。
@@ -137,6 +156,13 @@ impl Conductor {
         }
         if self.waiting_start && !self.paused && self.may_connect(counting) {
             self.waiting_start = false;
+            self.restore_silent_lap(race);
+            self.order(Command::Lap {
+                lap: self.audio_lap,
+                origin: self.lap_origin,
+                order: self.songs,
+            });
+            self.music.sent = None;
             for command in self
                 .reconnect_commands(counting, race, tunnel)
                 .into_iter()
@@ -152,9 +178,10 @@ impl Conductor {
             if frame > self.pos.nearest {
                 break;
             }
-            self.beat = beat;
+            self.heard_beat(frame, beat);
             self.beats.pop_front();
         }
+        self.music.hear(self.pos.nearest, self.pos.gaps);
         if self.meter && self.playing && !self.paused && !counting && self.time >= self.next_click {
             // id には、命令を出すときの機器の位置を入れる。Done は実際に音が始まった位置。
             let at = self.pos.taken.saturating_sub(u64::from(self.pos.delay));
@@ -174,10 +201,33 @@ impl Conductor {
         }
     }
 
+    fn restore_silent_lap(&mut self, race: &Race) {
+        // After a whole silent warp there is no device beat to preserve. Re-anchor
+        // the current lap at the last heard beat, without inventing elapsed audio.
+        if race.phase() == Phase::Running {
+            let lap = race.laps().number().saturating_sub(1) as u8;
+            if lap != self.audio_lap {
+                self.audio_lap = lap;
+                self.lap_origin = self.beat;
+            }
+        }
+    }
+    fn heard_beat(&mut self, frame: u64, beat: u64) {
+        self.beat = beat;
+        if self.exit.is_some_and(|cue| cue.frame == frame)
+            && self.origin_exit != Some((self.generation, frame))
+        {
+            self.origin_exit = Some((self.generation, frame));
+            self.lap_origin = beat;
+            self.audio_lap = self.audio_lap.saturating_add(1).min(4);
+        }
+    }
+
     fn receive(&mut self, mark: Mark, counting: bool) {
         if !mark.is_current(self.generation) || self.paused {
             return;
         }
+        self.music.receive(mark, self.pos.rate);
         // Exit は先の印として送られ、その後に手前の Count や Beat が届く。
         match mark.kind {
             MarkKind::Exit {
@@ -205,7 +255,7 @@ impl Conductor {
                 }
                 self.beats.push_back((mark.frame, beat));
             }
-            MarkKind::Done { id } if self.meter => {
+            MarkKind::Done { id } if self.meter && id < (1u64 << 49) => {
                 if self.clicks_ms.len() == 120 {
                     self.clicks_ms.pop_front();
                 }
@@ -229,7 +279,7 @@ impl Conductor {
         }
     }
 
-    fn reconnect_commands(&self, counting: bool, race: &Race, tunnel: u16) -> [Option<Command>; 4] {
+    fn reconnect_commands(&self, counting: bool, race: &Race, tunnel: u16) -> [Option<Command>; 6] {
         let generation = self.generation;
         let count = counting
             && self
@@ -243,12 +293,15 @@ impl Conductor {
                 None,
                 None,
                 None,
+                None,
+                None,
             ];
         }
         let gate = (race.phase() == Phase::Tunnel)
             .then(|| race.last_passage())
             .flatten()
             .map(|p| Command::Gate(self.gate_info(race, p, tunnel)));
+        let blend = self.reconnect_blend();
         [
             Some(Command::Continue {
                 // Gate が先に出す印は、続く Pause より古い世代にする。
@@ -259,6 +312,8 @@ impl Conductor {
                 },
                 beat: self.beat,
             }),
+            blend.map(|(kind, _)| Command::Blend(kind)),
+            blend.map(|(_, progress)| Command::Progress(progress)),
             gate,
             count.then_some(Command::Pause {
                 generation: Some(generation),
@@ -309,6 +364,7 @@ impl Conductor {
     }
 
     pub fn events(&mut self, race: &Race, horn: bool) {
+        self.music_orders(race);
         if self.pos.device == 0 {
             return;
         }
@@ -357,10 +413,12 @@ impl Conductor {
     }
 
     pub fn observe(&self, state: &mut Value) {
+        self.music.observe(state);
         let p = &self.pos;
         let audio = json!({
             "audioGeneration": p.device, "marksGeneration": self.generation,
             "rate": p.rate, "taken": p.taken, "written": p.written, "delay": p.delay,
+            "lapOrigin":self.lap_origin,"audioLap":self.audio_lap,
             "heard": p.heard, "gaps": p.gaps, "beat": self.beat,
             "launchFrame": self.launch.map(|c|c.frame), "exitFrame": self.exit.map(|c|c.frame),
             "clicksMs": self.clicks_ms, "audioDropped": self.dropped, "audioError": self.output.trouble()

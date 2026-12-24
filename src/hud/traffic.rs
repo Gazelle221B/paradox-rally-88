@@ -35,6 +35,9 @@ pub struct Traffic {
     links: u8,
     outside: f32,
     overdrive: bool,
+    pulse: f32,
+    pub(super) band: f32,
+    vocal_only: bool,
     peril: bool,
     notice: Option<(f32, Option<Drift>, bool)>,
 }
@@ -84,9 +87,22 @@ impl Traffic {
             links: fleet.train.links.len() as u8,
             outside: f32::from(fleet.train.outside) / f32::from(t.break_ticks),
             overdrive: fleet.train.overdrive,
+            pulse: 0.,
+            band: 0.,
+            vocal_only: false,
             peril: race.peril(),
             notice,
         }
+    }
+
+    /// 連結なしでも、ワープのごほうびで最初の2小節に歌が入る。
+    pub fn music(mut self, stage: u8, live: bool, pulse: f32, band: f32) -> Self {
+        self.vocal_only = self.links == 0 && stage > 0 && !live;
+        self.links = stage;
+        self.overdrive = live;
+        self.pulse = pulse;
+        self.band = band;
+        self
     }
 
     /// カメラの射影と同じ座標を使う。屋根の位置は絵の移動を補間した後で受け取る。
@@ -257,13 +273,27 @@ pub(super) fn draw(ink: &mut Ink, p: &Palette, t: &Traffic) {
     }
     if t.links > 0 || t.overdrive {
         let at = vec2(size.x * 0.5, 57.);
-        let caption = if t.overdrive { "OVERDRIVE" } else { "TRAIN" };
+        let caption = if t.overdrive {
+            "OVERDRIVE"
+        } else if t.vocal_only {
+            "VOCAL"
+        } else {
+            "TRAIN"
+        };
         let accent = if t.overdrive {
             [255, 187, 58, 255]
         } else {
             [112, 243, 255, 255]
         };
-        letters::write(ink, heavy(25.), at, 0.5, caption, accent, (3., p.ink));
+        letters::write(
+            ink,
+            heavy(25. + t.pulse * 1.5),
+            at,
+            0.5,
+            caption,
+            accent,
+            (3., p.ink),
+        );
         for id in 0..4 {
             let x = (id as f32 - 1.5) * 33.;
             let v = |w: f32, h: f32| {
@@ -319,6 +349,20 @@ pub(super) fn draw(ink: &mut Ink, p: &Palette, t: &Traffic) {
     }
     if t.peril {
         text(ink, vec2(size.x * 0.5, 181.), 21., "!", p.hot, p);
+    }
+}
+
+pub(super) fn beat(ink: &mut Ink, p: &Palette, t: &Traffic) {
+    if t.pulse <= 0. {
+        return;
+    }
+    let offset = if t.links > 0 || t.overdrive { 103. } else { 9. };
+    for side in [-1., 1.] {
+        let x = ink.size().x * 0.5 + side * offset;
+        let from = vec2(x, 43.);
+        let end = from + vec2(side * (9. + 15. * t.pulse), 0.);
+        ink.line(&[from, end], 7., fade(p.ink, t.pulse * 0.85));
+        ink.line(&[from, end], 3., fade(p.paper, t.pulse));
     }
 }
 
@@ -402,6 +446,9 @@ mod tests {
                 marks: [Some(m), None, None, None],
                 links: 3,
                 overdrive: true,
+                pulse: 1.,
+                band: 0.,
+                vocal_only: false,
                 outside: 0.5,
                 peril: true,
                 notice: Some((1., Some(Drift::Tight), true)),

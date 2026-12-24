@@ -145,6 +145,7 @@ pub enum Command {
     Lap {
         lap: u8,
         origin: u64,
+        order: [u8; 2],
     },
     /// The newest train size is sampled at the next musical grid line.
     Links(u8),
@@ -669,6 +670,9 @@ impl Mixer {
                 let music = player.sample(self.frame, self.voice.weights(self.frame));
                 song_l += music[0];
                 song_r += music[1];
+                if let Some(position) = player.take_band_step() {
+                    self.emit(self.frame, MarkKind::BandStep { position });
+                }
             }
             let (eng_l, eng_r) = self.engine.sample();
             let (road_l, road_r) = self.road.sample();
@@ -958,8 +962,9 @@ impl Mixer {
                 self.play = PlayState::Playing { next_beat: beat };
                 self.begin_pause_fade_in();
             }
-            Command::Lap { lap, origin } => {
+            Command::Lap { lap, origin, order } => {
                 if let Some(p) = &mut self.player {
+                    p.set_order(order);
                     p.select(&mut self.clock, lap.min(4), origin);
                 }
             }

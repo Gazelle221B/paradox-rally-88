@@ -73,7 +73,10 @@ impl Drive {
             }
         };
         Hud {
-            traffic: crate::hud::Traffic::new(&self.race),
+            traffic: {
+                let (stage, live, pulse, band) = self.audio.music_view();
+                crate::hud::Traffic::new(&self.race).music(stage, live, pulse, band)
+            },
             gentle: self.start.gentle,
             assist_mode: match self.start.assist {
                 rally::assist::Assist::Easy => 0,
