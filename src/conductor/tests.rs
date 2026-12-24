@@ -296,3 +296,80 @@ fn windowsの機器でクリックの遅れを測る() {
     assert_eq!(conductor.dropped, 0);
     assert!(samples[0] > 0.);
 }
+#[test]
+fn lap_origin_changes_at_heard_warp_beat_and_ignores_other_anchors() {
+    let mut c = ordered();
+    let generation = c.generation;
+    c.receive(
+        Mark {
+            generation,
+            frame: 4000,
+            kind: MarkKind::Exit {
+                kind: ExitKind::WarpSuccess,
+            },
+        },
+        false,
+    );
+    c.receive(
+        Mark {
+            generation,
+            frame: 3000,
+            kind: MarkKind::Anchor {
+                song_sample: 123456,
+            },
+        },
+        false,
+    );
+    c.heard_beat(3000, 10);
+    assert_eq!((c.audio_lap, c.lap_origin), (0, 0));
+    c.receive(
+        Mark {
+            generation,
+            frame: 4000,
+            kind: MarkKind::Beat {
+                beat: 12,
+                in_bar: 0,
+                next_len: 20000,
+            },
+        },
+        false,
+    );
+    assert_eq!((c.audio_lap, c.lap_origin), (0, 0));
+    c.heard_beat(4000, 12);
+    c.heard_beat(4000, 12);
+    assert_eq!((c.audio_lap, c.lap_origin), (1, 12));
+    c.receive(
+        Mark {
+            generation,
+            frame: 5000,
+            kind: MarkKind::Anchor { song_sample: 100 },
+        },
+        false,
+    );
+    c.heard_beat(5000, 13);
+    assert_eq!((c.audio_lap, c.lap_origin), (1, 12));
+    c.pause();
+    c.begin(true);
+    assert_eq!((c.audio_lap, c.lap_origin), (1, 12));
+    c.begin(false);
+    assert_eq!((c.audio_lap, c.lap_origin), (0, 0));
+}
+#[test]
+fn stale_exit_cannot_move_lap_origin_after_pause() {
+    let mut c = ordered();
+    let old = c.generation;
+    c.pause();
+    c.begin(true);
+    c.receive(
+        Mark {
+            generation: old,
+            frame: 4000,
+            kind: MarkKind::Exit {
+                kind: ExitKind::WarpSuccess,
+            },
+        },
+        false,
+    );
+    c.heard_beat(4000, 12);
+    assert_eq!((c.audio_lap, c.lap_origin), (0, 0));
+}

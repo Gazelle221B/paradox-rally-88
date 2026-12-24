@@ -40,6 +40,9 @@ pub enum MarkKind {
     Anchor { song_sample: u64 },
     /// The vocal envelope starts moving at this frame, on the beat grid.
     Stage { links: u8 },
+    /// Half-beat position of the Lab crossover, scaled to 0..=65535.
+    /// Zero also clears the indicator when leaving the transition.
+    BandStep { position: u16 },
     /// Instant loss cue, independent of the next vocal change.
     Break,
     /// Announces a start/resume/tunnel plan. `exit_frame` is `None` while waiting for `Release`.

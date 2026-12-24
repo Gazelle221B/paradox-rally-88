@@ -176,10 +176,16 @@ fn compose(ink: &mut Ink, hud: &Hud) {
             ink.alpha = 1. - dark;
             meters::dash(ink, colors, hud);
             ink.alpha = 1.;
-            notices::gate(ink, colors, &gate, dark);
+            notices::gate(ink, colors, &gate, dark, hud.traffic.band);
             meters::clock(ink, colors, hud);
         }
         Scene::Finish { warped } => notices::finish(ink, colors, hud, warped),
+    }
+    if matches!(
+        hud.scene,
+        Scene::Drive | Scene::Gate { .. } | Scene::Fall { .. }
+    ) {
+        traffic::beat(ink, colors, &hud.traffic);
     }
 }
 

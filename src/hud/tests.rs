@@ -66,6 +66,39 @@ fn points(hud: &Hud, size: (u32, u32)) -> Vec<Point> {
 }
 
 #[test]
+fn トンネルの帯は拍に従って色だけ変わり中央の表示を動かさない() {
+    for size in [(800, 600), (1320, 743), (900, 1600), (3440, 1440)] {
+        let mut hud = scenes()
+            .into_iter()
+            .find(|h| {
+                !h.paused
+                    && matches!(
+                        h.scene,
+                        Scene::Gate {
+                            gate: Gate { success: true, .. },
+                            ..
+                        }
+                    )
+            })
+            .unwrap();
+        let before = points(&hud, size);
+        hud.traffic.band = 0.5;
+        let middle = points(&hud, size);
+        hud.traffic.band = 0.9;
+        let after = points(&hud, size);
+        assert_eq!(middle.len(), before.len() + 40 * 2 * 3);
+        assert_eq!(middle.len(), after.len());
+        assert!(middle.iter().zip(&after).all(|(a, b)| a.pos == b.pos));
+        assert!(middle.iter().zip(&after).any(|(a, b)| a.rgba != b.rgba));
+        assert!(after.len() / 3 < 20_000);
+        hud.paused = true;
+        let paused = points(&hud, size);
+        hud.traffic.band = 0.;
+        assert_eq!(paused.len(), points(&hud, size).len());
+    }
+}
+
+#[test]
 fn g1_画面表示の_wgsl_が検査を通る() {
     let module = naga::front::wgsl::parse_str(SHADER)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(SHADER)));
