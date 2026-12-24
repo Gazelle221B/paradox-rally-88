@@ -45,6 +45,7 @@ fn drawing_budget_and_live_with_local_assets() {
         play.begin();
         let base = renderer.render(&ctx, &view, &play.picture(16. / 9.));
         assert!(!base.hi);
+        assert!(base.target_bytes <= if light { 22_000_000 } else { 195_000_000 });
         assert_eq!(renderer.wants_hi(), !light);
         if !light {
             renderer.upgrade_night(&ctx, &car_hi, &era_hi).unwrap();
@@ -79,6 +80,27 @@ fn drawing_budget_and_live_with_local_assets() {
         println!(
             "{mode} n={frames} peak={peak:?} target={} B",
             base.target_bytes
+        );
+
+        // 夜景を出たときは1倍の深度を用意し、戻ったときは二重に残さない。
+        let mut past = start.clone();
+        past.era = rally::track::Era::Ancient;
+        let mut ancient = Play::new(&mut Models::default(), past).unwrap();
+        ancient.enable_night();
+        let old = renderer.render(&ctx, &view, &ancient.picture(16. / 9.));
+        assert!(!old.night);
+        let mut back = Play::new(&mut Models::default(), start.clone()).unwrap();
+        back.enable_night();
+        let again = renderer.render(&ctx, &view, &back.picture(16. / 9.));
+        assert!(again.texture_bytes > 0);
+        assert_eq!(again.target_bytes, base.target_bytes);
+        assert_eq!(
+            old.target_bytes - again.target_bytes,
+            if light {
+                0
+            } else {
+                u64::from(size.0 * size.1) * 4
+            }
         );
 
         // カメラが動く LIVE と、同じフレームを再利用する回。鏡なしでも小窓は1倍。

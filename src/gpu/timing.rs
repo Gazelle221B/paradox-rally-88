@@ -26,6 +26,7 @@ impl Timing {
         Self::with_count(ctx, 4)
     }
     pub(super) fn with_count(ctx: &Context, count: u32) -> Self {
+        assert!(count <= COUNT && count.is_multiple_of(2));
         let slots = if ctx.can_time() {
             (0..3)
                 .map(|_| {
@@ -75,8 +76,11 @@ impl Timing {
                         continue;
                     };
                     let words = mapped.as_chunks::<8>().0;
-                    let values: Vec<u64> = words.iter().map(|w| u64::from_ne_bytes(*w)).collect();
-                    self.latest = durations(&values, self.period);
+                    let mut values = [0; COUNT as usize];
+                    for (n, word) in values.iter_mut().zip(words) {
+                        *n = u64::from_ne_bytes(*word);
+                    }
+                    self.latest = durations(&values[..words.len()], self.period);
                     drop(mapped);
                     slot.read.unmap();
                     slot.state.store(0, Ordering::Release);

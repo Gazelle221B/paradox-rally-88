@@ -138,31 +138,36 @@ impl Uniform {
     ) -> Self {
         let location = frame.car.w_axis.truncate();
         let mut lamps = [Lamp::zeroed(); 8];
-        let mut sources = Vec::with_capacity(frame.street.lights.len() + 2);
-        for x in [-0.68, 0.68] {
-            sources.push(Lamp {
-                position: frame
-                    .car
-                    .transform_point3(Vec3::new(x, 0.59, -2.12))
-                    .extend(29.),
-                color: Vec4::new(38., 31., 22., 1.),
-            });
-        }
-        sources.extend(frame.street.lights.iter().map(|&(p, c, r)| Lamp {
+        let headlights = [-0.68, 0.68].map(|x| Lamp {
+            position: frame
+                .car
+                .transform_point3(Vec3::new(x, 0.59, -2.12))
+                .extend(29.),
+            color: Vec4::new(38., 31., 22., 1.),
+        });
+        let street = frame.street.lights.iter().map(|&(p, c, r)| Lamp {
             position: p.extend(r),
             color: c.extend(0.),
-        }));
-        sources.sort_unstable_by(|a, b| {
-            let distance = |l: &Lamp| {
-                globals
-                    .eye
-                    .truncate()
-                    .distance_squared(l.position.truncate())
-            };
-            distance(a).total_cmp(&distance(b))
         });
-        let n = sources.len().min(if settings.light { 4 } else { 8 });
-        lamps[..n].copy_from_slice(&sources[..n]);
+        let mut n = 0;
+        let limit = if settings.light { 4 } else { lamps.len() };
+        let distance = |l: &Lamp| {
+            globals
+                .eye
+                .truncate()
+                .distance_squared(l.position.truncate())
+        };
+        // 近い順に最大8灯だけ残す。走行中に配列の確保や全灯の並べ替えをしない。
+        for lamp in headlights.into_iter().chain(street) {
+            let d = distance(&lamp);
+            let at = lamps[..n].partition_point(|l| distance(l) <= d);
+            if at == limit {
+                continue;
+            }
+            n = (n + 1).min(limit);
+            lamps.copy_within(at..n - 1, at + 1);
+            lamps[at] = lamp;
+        }
         let mirror = reflection(frame.plane);
         let reaches = if settings.light {
             [15., 60., 60.]
