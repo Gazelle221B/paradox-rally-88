@@ -33,7 +33,8 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
     if (request.method !== 'GET' && request.method !== 'HEAD') return refuse(405);
     const [pathname] = request.url.split('?');
     const name = pathname === path ? 'index.html' : pathname.slice(path.length);
-    const type = types[extname(name)];
+    const type = /^assets\/[a-z0-9-]+(?:\.[a-f0-9]{64})?\.pak$/.test(name)
+      ? 'application/octet-stream' : types[extname(name)];
     if (!pathname.startsWith(path) || !type || !/^[\w./-]+$/.test(name) || name.includes('..')) return refuse(404);
     const bytes = await readFile(join(folder, name)).catch(() => null);
     if (!bytes) return refuse(404);

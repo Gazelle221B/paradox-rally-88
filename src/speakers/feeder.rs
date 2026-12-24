@@ -68,7 +68,10 @@ pub fn line(rate: u32) -> (Line, Source) {
         marks: post,
         ring,
         rate,
-        mixer: Box::new(Mixer::new(rate)),
+        mixer: Box::new(match super::songs::tracks() {
+            Some(pair) => Mixer::with_tracks(rate, pair),
+            None => Mixer::new(rate),
+        }),
         backlog: Backlog(Vec::with_capacity(ORDERS)),
         held: None,
     };
@@ -95,6 +98,9 @@ impl Source {
             }
             if ring.gaps() != gaps {
                 gaps = ring.gaps();
+                if self.mixer.lab_active() {
+                    self.mixer.lighten();
+                }
                 ahead += ahead / 2;
                 calm = 0;
             } else if calm > CALM * self.rate as usize {
@@ -115,7 +121,15 @@ impl Source {
                 for order in self.backlog.0.drain(..) {
                     self.mixer.submit(order);
                 }
+                #[cfg(all(feature = "dev", target_arch = "wasm32"))]
+                let timing = (self.mixer.lab_active(), super::web::now_ms());
                 self.mixer.render(&mut chunk);
+                #[cfg(all(feature = "dev", target_arch = "wasm32"))]
+                ring.record(
+                    timing.0 || self.mixer.lab_active(),
+                    CHUNK,
+                    super::web::now_ms() - timing.1,
+                );
             }
             // 音より先に渡す。本体が、印の届いていない位置を聞くことが無いように。
             self.post_marks();
@@ -177,6 +191,9 @@ fn state(order: &ScheduledCommand) -> Option<u8> {
         Command::Level(_) => Some(1),
         Command::BeatClick(_) => Some(2),
         Command::SnapWindow(_) => Some(3),
+        Command::Links(_) => Some(4),
+        Command::Progress(_) => Some(5),
+        Command::Shape { .. } => Some(6),
         _ => None,
     }
 }

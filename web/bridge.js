@@ -2,6 +2,7 @@
 import init, { Boot, initThreadPool } from './pkg/pr88.js';
 import * as wasm from './pkg/pr88.js';
 import { audioSwitch } from './audio.js';
+import { loadSongs } from './songs.js';
 import { readPad } from './pad.js';
 import { openSave } from './save.js';
 
@@ -37,9 +38,12 @@ export async function play(fail) {
 
   let memory;
   let game;
+  let songs;
   try {
     ({ memory } = await init());
     await initThreadPool(workers);
+    songs = await loadSongs(wasm);
+    if (songs.error) notify('曲を読み込めなかったため、拍の音で続けます。');
     size();
     const boot = new Boot(workers);
     await save.restore(boot);
@@ -47,7 +51,7 @@ export async function play(fail) {
   }
   catch (error) { save.close(); throw error; }
   let writes = Promise.resolve();
-  const sound = audioSwitch(wasm, memory, params.has('mute'));
+  const sound = audioSwitch(wasm, memory, params.has('mute'), __DEV__ && params.get('measure') === 'm2');
   const audioStart = document.getElementById('audio-start');
   const wake = () => {
     audioStart.hidden = true;
@@ -102,6 +106,8 @@ export async function play(fail) {
     isolated: crossOriginIsolated,
     audioState: sound.state,
     audioFailure: sound.trouble,
+    songs,
+    ...sound.timing(),
     wasmBytes: memory.buffer.byteLength,
     saveReadOnly: save.readOnly,
   });
@@ -147,6 +153,7 @@ export async function play(fail) {
       else if (connected) game.pad(new Float32Array(), new Float32Array());
       startHeld = (pad?.buttons[9] ?? 0) > 0.5;
       connected = pad !== null;
+      sound.sync();
       const flags = game.frame(Math.max(0, now - (last ?? now)) / 1000);
       if (flags & 1) {
         const entries = game.saves();

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { get } from 'node:http';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -50,4 +52,20 @@ test('ほかの名前で来た要求と、フォルダの外は断る', async t 
   for (const path of ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json', '/..%5cpackage.json', '/pkg']) {
     assert.equal((await ask(path)).status, 404, path);
   }
+});
+
+test('曲の pak は assets 直下の通常名と配布名だけを読める', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pr88-packs-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'assets', 'extra'), { recursive: true });
+  const names = ['assets/song-local.pak', 'assets/song-test.' + '1'.repeat(64) + '.pak'];
+  const denied = ['song-local.pak', 'assets/extra/song-test.pak', 'assets/song-test.123.pak'];
+  for (const name of ['index.html', ...names, ...denied]) await writeFile(join(root, name), 'data');
+  const { ask } = await start(t, () => serve({ folder: root }));
+  for (const name of names) {
+    const { status, headers } = await ask('/' + name);
+    assert.equal(status, 200);
+    assert.equal(headers['content-type'], 'application/octet-stream');
+  }
+  for (const name of denied) assert.equal((await ask('/' + name)).status, 404);
 });

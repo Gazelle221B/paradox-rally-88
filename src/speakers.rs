@@ -14,6 +14,7 @@ mod feeder;
 mod mute;
 #[cfg_attr(not(any(windows, target_arch = "wasm32")), allow(dead_code))]
 mod ring;
+mod songs;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -29,6 +30,8 @@ use web::Outlet;
 /// 機器の側から見た音の時計。数はどれも、機器のレートのフレーム。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock {
+    /// Optional device position projected onto the current drawing frame.
+    pub presented: Option<u32>,
     pub rate: u32,
     /// 機器が取った数。32 ビットでひと回りする。音が途切れている間は進まない。
     pub taken: u32,
@@ -92,7 +95,7 @@ impl Speakers {
         self.line = Some(line);
         self.generation = self.generation.wrapping_add(1);
         self.owed = true;
-        self.trouble = None;
+        self.trouble = songs::trouble();
     }
 
     /// 待たずに送る。機器が無いときと、列が満ちているときは false。音量などの設定だけは、
@@ -124,6 +127,10 @@ impl Speakers {
         // `taken` を先に読む。逆にすると、`written` を追い越して見えることがある。
         let taken = ring.taken();
         Some(Clock {
+            #[cfg(target_arch = "wasm32")]
+            presented: web::presented(),
+            #[cfg(not(target_arch = "wasm32"))]
+            presented: None,
             rate: *rate,
             taken,
             written: ring.written(),
