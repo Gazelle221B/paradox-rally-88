@@ -184,6 +184,8 @@ impl Start {
             "car" if value == "2" => {}
             "measure" if value == "click" => self.measure_click = true,
             "measure" if value == "m1" => self.measure_m1 = true,
+            // The browser collects M2 worklet timestamps. The pilot still races normally.
+            "measure" if value == "m2" => {}
             "scene" if value == "cost" => {
                 self.gate_entry = None;
                 self.cost = true;

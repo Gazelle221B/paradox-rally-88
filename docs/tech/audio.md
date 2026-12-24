@@ -29,7 +29,7 @@ Yoibi(aa1142e)の音は、次の形で動いています。この章は、これ
 - ミキサー(`crates/sound/src/lib.rs` の `Mixer`)は、専用のスレッドで動く。ブラウザでは Web Worker、Windows では普通のスレッド。
 - `src/speakers/feeder.rs` が、128 フレーム(48 kHz の機器で約 2.7 ミリ秒)ずつ音を作り、`src/speakers/ring.rs` のリング(16,384 フレーム)へ入れる。命令は、かたまりとかたまりの間で効く。
 - ミキサーは、機器のレートで音を作る(ブラウザでは `AudioContext.sampleRate`)。48 kHz に固定していない。
-- 先に作っておく量(先読み)は、ブラウザと Windows で共通です([音楽の反応](../features/music/design.md#数値)、D-056)。音が途切れると最大 170 ミリ秒まで増え、20秒途切れなければ戻る。
+- 先に作っておく量(先読み)は、ブラウザと Windows で共通です([音楽の反応](../features/music/design.md#数値)、D-056、D-059)。音が途切れると最大 170 ミリ秒まで増え、安定してから短くします。
 - リングは、書いた数 `written`、機器が取った数 `taken`、機器の遅れ `delay` を持つ。`taken` は、音が途切れている間は進まない。
 - ブラウザでは、`web/audio.js` が1秒ごとに `AudioContext.outputLatency` を読んで `delay` に書く。Windows 版(`src/speakers/device.rs`)は、機器の遅れを書いていない。
 - 曲(`crates/sound/src/clip.rs` の `Clip`)は、全部を 16 ビットの波形に復号して持つ。1本 60秒、8 MiB が上限。同時に持つ曲は3つ(`src/speakers/desk.rs`)。
