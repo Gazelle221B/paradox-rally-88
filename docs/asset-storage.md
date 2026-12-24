@@ -30,4 +30,4 @@ python tools/assets/asset.py trim --free 80     空きが 80GB になるまで�
 
 ## 公開前に確かめること
 
-新しく入れた21件は、商品ページの「Open in Unity」からそのまま入り、購入の操作はしていません。ただし、アカウントの購入一覧には出てきません。**公開するゲームに使える権利があるかは未確認です**([#6](https://github.com/Gazelle221B/paradox-rally-88/issues/6))。
+新しく入れた21件は、商品ページの「Open in Unity」からそのまま入り、購入の操作はしていません。ただし、アカウントの購入一覧には出てきません。**4時代版で使う5点(1980s Classic Car #2、LVE 2019、Realistic Dinosaur Pack、Ferns Package、Japanese Night City)は、2026-12-25 にユーザーが購入済みと確認しました(D-067)。1.0 以降で使う残りの有料素材の権利確認は引き続き [#6](https://github.com/Gazelle221B/paradox-rally-88/issues/6) で管理します。**

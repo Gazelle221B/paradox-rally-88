@@ -96,7 +96,7 @@
 - CC0 ではなく、著作権は IZUMO(現 AnotherBall)にある。規約は予告なく変わることがあるので、入手した日の規約を保存しておく。
 - 配布元の izumo.com は 2026-12-23 時点でつながらないが、公式のフォームから Ver.2.0 一式(207ファイル、約537MB)を入手できた。入手日の規約も全文を保存した。
 - 直近使う VRM、設定画、説明書は `G:\AssetBankWork\pr88\ailis\`、残りは Google ドライブの `PARADOX RALLY 88/Ailis/`(非公開)に置く。`manifest.json` に全ファイルの SHA-256 がある。
-- CoeFont 以外の AI で作った声や歌をアイリスに当てることは、Art License に書かれていない。公開前に AnotherBall へ問い合わせる。
+- CoeFont 以外の AI で作った声や歌をアイリスに当てることは、Art License に書かれていない。2026-12-25 のユーザー決定(D-067)により、GitHub Pages の試遊版には Fish Audio で作った声C(`companion.pak`)を含め、クレジットに非公式の生成AI音声である旨を明記する。公開前(1.0)に AnotherBall へ問い合わせるかどうかは [#9](https://github.com/Gazelle221B/paradox-rally-88/issues/9) で追跡する。
 
 ### アイリスの VRM を調べた結果
 
