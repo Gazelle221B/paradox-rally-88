@@ -374,3 +374,95 @@ fn stale_exit_cannot_move_lap_origin_after_pause() {
     c.heard_beat(4000, 12);
     assert_eq!((c.audio_lap, c.lap_origin), (0, 0));
 }
+
+#[test]
+fn l3_twenty_real_mixer_exits_select_the_nearest_display_frame() {
+    for rate in [44_100, 48_000] {
+        for fps in [60., 120., 165.] {
+            for sample in 0..20 {
+                let success = sample % 2 == 0;
+                let mut mixer = sound::Mixer::new(rate);
+                mixer.push(
+                    When::Now,
+                    Command::Continue {
+                        generation: 3,
+                        beat: 0,
+                    },
+                );
+                let mut buffer = [0.; 2048];
+                mixer.render(&mut buffer);
+                mixer.gate(GateInfo {
+                    heard_frame: sample * 173,
+                    success,
+                    final_lap: false,
+                    wait: false,
+                    tunnel_secs: None,
+                });
+                mixer.render(&mut buffer);
+                let mark = mixer
+                    .take_marks()
+                    .into_iter()
+                    .find(|m| {
+                        matches!(
+                            m.kind,
+                            MarkKind::Exit {
+                                kind: ExitKind::WarpSuccess | ExitKind::WarpMiss
+                            }
+                        )
+                    })
+                    .expect("mixer schedules exit");
+                let mut c = ordered();
+                c.generation = mark.generation;
+                c.pos.rate = rate;
+                c.receive(mark, false);
+                let step = f64::from(rate) / fps;
+                let target = mark.frame as f64;
+                let first = ((target - step / 2.) / step).ceil().max(0.) * step;
+                c.pos.heard = first.round() as u64;
+                c.pos.nearest = c.pos.heard + (step / 2.).round() as u64;
+                assert_eq!(c.tunnel_left(), Some(0.));
+                c.road_exit(2, success);
+                let row = c.warp_exits.back().unwrap();
+                assert!(row["deltaMs"].as_f64().unwrap().abs() <= 1000. / fps / 2. + 0.025);
+                assert_eq!(row["frame"], mark.frame);
+                assert_eq!(row["success"], success);
+                c.road_exit(2, success);
+                assert_eq!(c.warp_exits.len(), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn l3_measurement_history_is_bounded_and_discards_cancelled_exits() {
+    let mut c = ordered();
+    for index in 0..40 {
+        c.pos.heard = 10_000 + index * 100;
+        c.pos.nearest = c.pos.heard;
+        let mark = Mark {
+            generation: c.generation,
+            frame: c.pos.heard,
+            kind: MarkKind::Exit {
+                kind: ExitKind::WarpSuccess,
+            },
+        };
+        c.receive(mark, false);
+        c.road_exit(2, true);
+    }
+    assert_eq!(c.warp_exits.len(), 32);
+    assert_eq!(c.warp_exits.front().unwrap()["id"], 9);
+    assert_eq!(c.warp_exits.back().unwrap()["id"], 40);
+    let old = Mark {
+        generation: c.generation,
+        frame: c.pos.heard + 100,
+        kind: MarkKind::Exit {
+            kind: ExitKind::WarpMiss,
+        },
+    };
+    c.receive(old, false);
+    c.pause();
+    c.begin(true);
+    c.receive(old, false);
+    c.road_exit(2, false);
+    assert_eq!(c.warp_exits.back().unwrap()["id"], 40);
+}

@@ -22,6 +22,7 @@ pub mod rail;
 pub mod record;
 pub mod rng;
 pub mod save;
+pub mod setlist;
 pub mod sweep;
 pub mod train;
 pub mod wire;

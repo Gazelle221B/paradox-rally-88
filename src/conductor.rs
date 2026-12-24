@@ -43,6 +43,7 @@ pub struct Conductor {
     calls: calls::Guide,
     seed: u64,
     songs: [u8; 2],
+    warp_exits: VecDeque<Value>,
 }
 
 impl Conductor {
@@ -72,6 +73,7 @@ impl Conductor {
             calls: calls::Guide::default(),
             seed: 88,
             songs: [0, 1],
+            warp_exits: VecDeque::with_capacity(32),
         }
     }
 
@@ -339,6 +341,25 @@ impl Conductor {
         self.exit.map(|cue| cue.remaining(&self.pos, self.time))
     }
 
+    /// Called on the first road frame, once per exit. Uses the output device clock.
+    pub fn road_exit(&mut self, lap: u16, success: bool) {
+        let Some(cue) = self.exit.take() else { return };
+        if self.pos.rate == 0 {
+            return;
+        }
+        if self.warp_exits.len() == 32 {
+            self.warp_exits.pop_front();
+        }
+        self.warp_exits.push_back(json!({
+            "id": self.warp_exits.back().and_then(|r| r["id"].as_u64()).unwrap_or(0) + 1,
+            "frame": cue.frame, "heard": self.pos.heard, "rate": self.pos.rate,
+            "deltaMs": (self.pos.heard as f64 - cue.frame as f64) * 1000. / f64::from(self.pos.rate),
+            "generation": self.generation, "deviceGeneration": self.pos.device,
+            "gaps": self.pos.gaps, "lap": lap, "success": success,
+            "fallback": self.pos.nearest < cue.frame,
+        }));
+    }
+
     fn gate(&mut self, race: &Race, p: Passage, already: u16) {
         self.exit = None;
         self.order(Command::Gate(self.gate_info(race, p, already)));
@@ -428,6 +449,7 @@ impl Conductor {
             "rate": p.rate, "taken": p.taken, "written": p.written, "delay": p.delay,
             "lapOrigin":self.lap_origin,"audioLap":self.audio_lap,
             "heard": p.heard, "gaps": p.gaps, "beat": self.beat,
+            "warpExits": self.warp_exits,
             "launchFrame": self.launch.map(|c|c.frame), "exitFrame": self.exit.map(|c|c.frame),
             "clicksMs": self.clicks_ms, "audioDropped": self.dropped, "audioError": self.output.trouble()
         });

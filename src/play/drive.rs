@@ -201,6 +201,11 @@ impl Drive {
             self.sub_tick = 0.;
             return;
         }
+        // Audio cues select a display frame independently of fixed physics ticks.
+        if self.race.phase() == Phase::Tunnel && self.audio.tunnel_left() == Some(0.) {
+            self.leave_tunnel();
+            self.sub_tick = 0.;
+        }
         self.sub_tick += dt as f64 * self.race.tuning().hz;
         let steps = self.sub_tick.floor() as u32;
         self.sub_tick -= f64::from(steps);
@@ -261,8 +266,7 @@ impl Drive {
         if before == Phase::Tunnel {
             self.tunnel = self.tunnel.saturating_add(1);
             if self.tunnel_left() == 0 {
-                self.race.release();
-                self.tunnel = 0;
+                self.leave_tunnel();
             }
         }
         // ワープや復帰の前後で、道を巻き戻すような補間をしない。
@@ -275,6 +279,34 @@ impl Drive {
             0.
         };
         self.nitro += (target - self.nitro) * 0.15;
+    }
+
+    fn leave_tunnel(&mut self) {
+        let success = self.race.last_passage().is_some_and(|p| p.success);
+        self.audio.road_exit(self.race.laps().number(), success);
+        self.race.release();
+        self.previous = *self.race.car();
+        self.tunnel = 0;
+    }
+
+    /// Initial launch and warp, excluding paused and resumed countdowns.
+    pub(super) fn warp_info(&self) -> (f32, f32, bool) {
+        if self.ready || self.paused || self.resuming && self.count > 0 {
+            return (0., 0., false);
+        }
+        let hz = self.race.tuning().hz as f32;
+        if self.count > 0 && self.race.phase() == Phase::Countdown {
+            let left = f32::from(self.count) / hz;
+            return ((COUNT_SECONDS as f32 - left).max(0.), left, true);
+        }
+        if self.race.phase() == Phase::Tunnel {
+            return (
+                f32::from(self.tunnel) / hz,
+                f32::from(self.tunnel_left()) / hz,
+                true,
+            );
+        }
+        (0., 0., false)
     }
 
     pub(super) fn on_air(&self) -> bool {
@@ -350,6 +382,9 @@ impl Drive {
                 "seconds": p.seconds, "totalMillis": p.total_millis,
             })),
         });
+        result["tunnelTicks"] = json!(self.tunnel);
+        result["tunnelRemaining"] = json!(self.tunnel_left());
+        result["warpVisual"] = json!(self.warp_info());
         result["links"] = json!(self.race.fleet().map_or(0, |f| f.train.links.len()));
         result["overdrive"] = json!(self.race.fleet().is_some_and(|f| f.train.overdrive));
         result["ghosts"] =
