@@ -24,7 +24,7 @@ impl Draw<'_> {
     fn color(&self) -> Option<&pipeline::Color> {
         match self.pass {
             Pass::Shadow(_) => None,
-            Pass::Mirror => Some(
+            Pass::Mirror | Pass::Live => Some(
                 self.night
                     .pipes
                     .mirror
@@ -39,6 +39,7 @@ impl Draw<'_> {
         match self.pass {
             Pass::Shadow(index) => d < [19., 74., 260.][index as usize],
             Pass::Mirror => d < 116. && self.camera.sees(center, radius + 9.),
+            Pass::Live => false,
             Pass::Main => d < 260. && self.camera.sees(center, radius),
         }
     }
@@ -57,6 +58,9 @@ impl Draw<'_> {
             let part = &models.parts[batch.model.0];
             let kind = models.items[batch.instances.start as usize].props.y as u32;
             if matches!(self.pass, Pass::Shadow(_)) && !part.shadow {
+                continue;
+            }
+            if self.pass == Pass::Live && kind != 1 {
                 continue;
             }
             if self.pass == Pass::Mirror && !matches!(kind, 1 | 2) {
@@ -92,9 +96,9 @@ impl Draw<'_> {
         for i in first..first + count {
             let lod = if car {
                 match self.pass {
-                    Pass::Main if !self.night.settings.light => 0,
+                    Pass::Main | Pass::Live if !self.night.settings.light => 0,
                     Pass::Shadow(1 | 2) => continue,
-                    Pass::Main | Pass::Mirror | Pass::Shadow(_) => 2,
+                    Pass::Main | Pass::Live | Pass::Mirror | Pass::Shadow(_) => 2,
                 }
             } else {
                 let at = self.night.items[i]
@@ -142,18 +146,22 @@ impl Draw<'_> {
         r.set_bind_group(0, &self.night.cameras[self.pass.index()].group, &[]);
         match self.pass {
             Pass::Mirror => r.set_bind_group(1, &views.mirror_lighting, &[]),
-            Pass::Main => r.set_bind_group(1, &views.lighting, &[]),
+            Pass::Live | Pass::Main => r.set_bind_group(1, &views.lighting, &[]),
             Pass::Shadow(_) => {}
         }
         self.asset(r, stats, true, false);
         self.street(r, stats);
-        self.asset(r, stats, false, false);
+        if self.pass != Pass::Live {
+            self.asset(r, stats, false, false);
+        }
         if let Some(color) = self.color() {
             r.set_pipeline(&color.sky);
             r.draw(0..3, 0..1);
             stats.draws += 1;
             stats.triangles += 1;
-            self.asset(r, stats, false, true);
+            if self.pass != Pass::Live {
+                self.asset(r, stats, false, true);
+            }
             self.asset(r, stats, true, true);
             if self.pass == Pass::Main {
                 self.ghost(r, stats);

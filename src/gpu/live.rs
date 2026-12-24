@@ -2,7 +2,7 @@
 use super::*;
 use crate::scene::Live;
 
-const SIZE: u32 = 256;
+pub(super) const SIZE: u32 = 256;
 
 pub(super) struct Inset {
     timing: timing::Timing,
@@ -80,24 +80,17 @@ impl Inset {
             + self.timing.bytes()
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn update(
+    pub(super) fn refresh(
         &mut self,
         ctx: &Context,
         encoder: &mut wgpu::CommandEncoder,
         live: Option<&Live<'_>>,
-        time: f32,
-        pipes: &Pipelines,
-        vertices: &Buffer,
-        indices: &Buffer,
-        parts: &[Part],
-        stats: &mut Stats,
-    ) {
+    ) -> bool {
         self.timing.collect(ctx);
         self.slot = self.timing.free();
         let Some(live) = live else {
             self.invalidate();
-            return;
+            return false;
         };
         if self.frame == Some(live.frame) {
             // 更新しない回も計測を上書きし、前の描画時間を持ち越さない。
@@ -117,9 +110,55 @@ impl Inset {
                 occlusion_query_set: None,
                 multiview_mask: None,
             }));
-            return;
+            return false;
         }
         self.frame = Some(live.frame);
+        true
+    }
+
+    pub(super) fn begin<'a>(&self, encoder: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("live camera"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.color,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: self.timing.writes(self.slot, 0),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(
+        &mut self,
+        ctx: &Context,
+        encoder: &mut wgpu::CommandEncoder,
+        live: Option<&Live<'_>>,
+        time: f32,
+        pipes: &Pipelines,
+        vertices: &Buffer,
+        indices: &Buffer,
+        parts: &[Part],
+        stats: &mut Stats,
+    ) {
+        if !self.refresh(ctx, encoder, live) {
+            return;
+        }
+        let live = live.expect("refresh requires a live camera");
         live.stage.gather(&mut self.items, &mut self.batches);
         if (self.items.len() * size_of::<Instance>()) as u64 > self.instances.size() {
             self.instances = instance_buffer(&ctx.device, self.items.len().next_power_of_two());
@@ -153,29 +192,7 @@ impl Inset {
             occlusion_query_set: None,
             multiview_mask: None,
         }));
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("live camera"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.color,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.),
-                    store: wgpu::StoreOp::Discard,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: self.timing.writes(self.slot, 0),
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = self.begin(encoder);
         pass.set_bind_group(0, &self.common, &[]);
         pass.set_bind_group(1, &self.lighting, &[]);
         pass.set_pipeline(&pipes.plain);

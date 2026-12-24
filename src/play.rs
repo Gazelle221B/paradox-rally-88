@@ -185,11 +185,18 @@ impl Play {
         show.sheets.place(&mut self.stage, self.paper, car);
         let live = self.drive.on_air().then(|| {
             self.inset.clear();
-            self.inset.place(model, Mat4::IDENTITY);
-            self.doll.place(&mut self.inset, Mat4::IDENTITY, show.pose);
+            let mut camera = Doll::live_camera(show.pose);
+            if detailed {
+                // 車と相棒は本画面の姿勢を使う。車内のカメラだけを世界の座標へ移す。
+                camera.eye = car.transform_point3(camera.eye);
+                camera.view *= car.inverse();
+            } else {
+                self.inset.place(model, Mat4::IDENTITY);
+                self.doll.place(&mut self.inset, Mat4::IDENTITY, show.pose);
+            }
             Live {
                 stage: &self.inset,
-                camera: Doll::live_camera(show.pose),
+                camera,
                 frame: (show.clock * 30.) as u64,
             }
         });
@@ -277,6 +284,46 @@ mod tests {
         play.begin();
         assert!(play.drive.practice);
         assert_eq!(play.table().changes(), "{}");
+    }
+
+    #[test]
+    fn live_keeps_the_same_view_in_car_space_without_drawing_a_second_car() {
+        let mut start = Start::load().unwrap();
+        start.set("first88", "off").unwrap();
+        start.set("laps", "2").unwrap();
+        start.pilot = Some(rally::pilot::Skill::Ideal);
+        start.mute = true;
+        start.seed = 88;
+        let mut play = Play::new(&mut Models::default(), start).unwrap();
+        play.begin();
+        for _ in 0..3800 {
+            play.advance(1. / 60.);
+            if play.drive.on_air() && play.drive.show.pose.lean > 0.8 {
+                break;
+            }
+        }
+        assert!(play.drive.on_air());
+        let mut items = Vec::new();
+        let mut batches = Vec::new();
+        let local = play.picture(16. / 9.).live.unwrap();
+        local.stage.gather(&mut items, &mut batches);
+        assert!(!items.is_empty());
+        let reference = local.camera;
+        play.enable_night();
+        let p = play.picture(16. / 9.);
+        let live = p.live.unwrap();
+        let car = p.night.unwrap().car;
+        live.stage.gather(&mut items, &mut batches);
+        assert!(items.is_empty());
+        assert!(
+            live.camera
+                .eye
+                .distance(car.transform_point3(reference.eye))
+                < 0.001
+        );
+        assert!((live.camera.view * car).abs_diff_eq(reference.view, 0.001));
+        p.stage.gather(&mut items, &mut batches);
+        assert!(items.iter().any(|i| i.props.y == 1.));
     }
 
     #[test]

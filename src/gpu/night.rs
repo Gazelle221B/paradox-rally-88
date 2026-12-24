@@ -13,6 +13,7 @@ use targets::pass;
 enum Pass {
     Main,
     Mirror,
+    Live,
     Shadow(u32),
 }
 impl Pass {
@@ -20,7 +21,8 @@ impl Pass {
         match self {
             Self::Main => 0,
             Self::Mirror => 1,
-            Self::Shadow(i) => 2 + i as usize,
+            Self::Live => 2,
+            Self::Shadow(i) => 3 + i as usize,
         }
     }
 }
@@ -105,7 +107,7 @@ impl Night {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let cameras = (0..settings.cascades() + 2)
+        let cameras = (0..settings.cascades() + 3)
             .map(|_| targets::CameraBuffer::new(d, &pipes.layouts.frame, &sampler))
             .collect();
         Ok(Self {
@@ -263,17 +265,26 @@ impl Night {
             );
             draw(Pass::Mirror).render(&mut r, &mut stats);
         }
-        gpu.live.update(
-            ctx,
-            &mut encoder,
-            picture.live.as_ref(),
-            picture.time,
-            &gpu.pipes,
-            &gpu.vertices,
-            &gpu.indices,
-            &gpu.parts,
-            &mut stats,
-        );
+        if gpu.live.refresh(ctx, &mut encoder, picture.live.as_ref())
+            && let Some(live) = &picture.live
+        {
+            let camera = &live.camera;
+            let inset = uniform.for_live(camera);
+            ctx.queue.write_buffer(
+                &self.cameras[Pass::Live.index()].data,
+                0,
+                bytemuck::bytes_of(&inset),
+            );
+            let mut r = gpu.live.begin(&mut encoder);
+            draw::Draw {
+                gpu,
+                frame,
+                camera,
+                night: self,
+                pass: Pass::Live,
+            }
+            .render(&mut r, &mut stats);
+        }
         upload(Pass::Main);
         let target = self.targets.sharp.as_ref().unwrap_or(&t.color);
         {
