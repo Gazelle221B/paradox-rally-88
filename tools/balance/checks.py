@@ -101,6 +101,154 @@ def with_judge(mph, fn):
         T.V88 = keep
 
 
+SCENES = None                                      # リストにすると、scene が場面ごとの記録を足す(trace.py)
+
+
+def scene(name, plan, **kw):
+    """12・13・15 の場面を1つ回す。name は、書き出すファイルの名前になるので変えない。"""
+    if SCENES is None:
+        return B.simulate(plan, **kw)
+    record = []
+    r = B.simulate(plan, record=record, **kw)
+    SCENES.append((name, kw, record))
+    return r
+
+
+def check_12():
+    print("\n=== 12. 狙った過去車とミス地点(規則: 消えるのは、位置がミス地点以上で、一度は届いたことがある過去車。1回の中では「消える → 接触」の順)===")
+    tr = []
+    scene("12a-probe", "-...", bars0=1.0, script={}, trace=tr)
+    A = first(tr, 0, 'pass')
+    f = A + 30
+    tr = []
+    scene("12a-clean", "-...", bars0=1.0, script={f: 'nitro'}, trace=tr)
+    Tc = first(tr, 0, 'gone')
+    p_prev, p_c = tr[Tc - 1][4][0][1], tr[Tc][4][0][1]
+    print(f"  (a) 届いたあとの過去車を狙う: 1台目は {tr[A][1]:.1f} m で届く(見送る)。その {f - A} 回後、{tr[f - 1][4][0][1] - tr[f - 1][1]:.2f} m 先にいる所でニトロを押す")
+    print(f"      クリーンなら、押した回から {Tc - f} 回後({(Tc - f) / B.HZ:.2f} 秒後)に当たる。その回の過去車の位置 {p_c:.3f} m(1つ前の回は {p_prev:.3f} m)")
+    for key, label, m, want in (("prev", "1つ前の回の位置ちょうど", p_prev, 0), ("before", "直前(当たる回の位置の 1 mm 手前)", p_c - 0.001, 0),
+                           ("exact", "同時(当たる回の位置ちょうど)", p_c, 0), ("after", "直後(当たる回の位置の 1 mm 先)", p_c + 0.001, 1)):
+        tr2 = []
+        r = scene(f"12a-miss-{key}", "-...", bars0=1.0, script={f: 'nitro'}, miss=[m, None, None, None], trace=tr2)
+        gone = first(tr2, 0, 'gone')
+        assert r["smashes"] == want and gone == (Tc - 1 if m == p_prev else Tc)
+        print(f"      ミス地点が {label:<22}: {'スマッシュ(+1.00 本)' if r['smashes'] else '当たる前に消える(1.00 本を失う)'}。消えたのは、押した回から {gone - f} 回後")
+    lg = []
+    scene("12b-clean", "S...", bars0=1.0, log=lg)
+    aim = next(q for q in lg if "狙う" in q[3]); hit = next(q for q in lg if "スマッシュ" in q[3])
+    hit_pos = float(hit[3].split("位置 ")[1].split(" m")[0])
+    print(f"  (b) 届く前の過去車を狙う: 1台目を {aim[1]:.1f} m で狙い({aim[3].split('(')[1].split('。')[0]})、{hit[1]:.1f} m で当たる(過去車の位置 {hit_pos:.1f} m)")
+    for key, m in (("318", 318.0), ("near", hit_pos - 5.0), ("20", 20.0)):
+        r = scene(f"12b-miss-{key}", "S...", bars0=1.0, miss=[m, None, None, None])
+        assert r["smashes"] == 1 and r["lost"] == 0.0
+        print(f"      ミス地点 {m:6.1f} m: スマッシュ {r['smashes']} 回(届く前の過去車は、ミス地点では消えない)")
+    for m in (600.0, 20.0):
+        tr2, lg = [], []
+        r = scene(f"12c-miss-{m:.0f}", "C...", bars0=0.0, use_nitro=False, miss=[m, None, None, None], trace=tr2, log=lg)
+        a_, g_ = first(tr2, 0, 'wait'), first(tr2, 0, 'gone')
+        ev = next(q for q in lg if "消える" in q[3])
+        print(f"  (c) 連ねる作戦で、ミス地点 {m:.0f} m: 届いた回から {g_ - a_} 回後に消える(自車 {ev[1]:.1f} m。{ev[3].split('(')[1].rstrip(')')})。連結 {r['links']} 回")
+        assert (r["links"], g_ - a_) == ((0, 1) if m == 20.0 else (1, g_ - a_))
+    rel = ("E4", "E5", "E6", "F") + B.DROP
+    tr = []
+    scene("12d-break", "CCCC", bars0=1.0, release=rel, after="lose", script={}, trace=tr)
+    Bk = next(i for i in range(1, len(tr)) if tr[i][3] == 0 and tr[i - 1][3] > 0)
+    f = Bk - 20
+    d0 = tr[f - 1][4][3][1] - (tr[f - 1][1] + tr[f - 1][3] * B.P["GAP"])
+    tr2 = []
+    r = scene("12d-aim-break", "CCCC", bars0=1.0, release=rel, after="lose", script={f: 'nitro'}, trace=tr2)
+    Bk2 = next(i for i in range(1, len(tr2)) if tr2[i][3] == 0 and tr2[i - 1][3] > 0)
+    Th = first(tr2, 3, 'gone')
+    d1 = tr2[Bk2][4][3][1] - tr2[Bk2][1]
+    assert r["smashes"] == 1 and f < Bk2 < Th and (Th - f) > B.NITRO_N and tr2[Bk2][4][3][0] == 'tgt'
+    print(f"  (d) 狙ったあとに列が切れる: 3台を連ねたまま、列の先頭の {d0:.1f} m 先にいる 4台目を狙う。その {Bk2 - f} 回後に、帯から外れていた列が切れる")
+    print(f"      狙いは解けない。当たる相手が列の先頭から自車に替わり、距離は {d1:.1f} m になる。押した回から {Th - f} 回後({(Th - f) / B.HZ:.2f} 秒後。ニトロの {B.NITRO_N} 回より長い)に自車に当たり、スマッシュ {r['smashes']} 回")
+
+
+def check_13():
+    print("\n=== 13. 1回の更新の順序(入力 → 自車 → ゲート → 過去車を動かす → 消える → 接触 → 列が切れる → 届く・待つ・連結 → エネルギー)===")
+    tr = []
+    r = scene("13a-drain", "C...", bars0=0.0, use_nitro=False, trace=tr)
+    A, L = first(tr, 0, 'wait'), first(tr, 0, 'link')
+    assert L - A == B.ticks(B.P["LINK_T"]) == 27
+    given = 1.0 - tr[L + 600][4][0][3]
+    expect = 600 * B.DT / B.P["DRAIN"]
+    empty = next(q[0] for q in tr if q[0] > L and q[4][0][3] < 1e-9)
+    assert tr[L][4][0][3] == 1.0 and abs(given - expect) < 1e-9 and abs(tr[L + 600][5] - given) < 1e-9 and empty - L == 1800 and abs(r["bars"] - 1.0) < 1e-9
+    print(f"  (a) 待ち時間: 1台目は {A} 回めに届き({tr[A][1]:.2f} m)、{L} 回めに連結する({tr[L][1]:.2f} m)。その差 {L - A} 回 = {(L - A) / B.HZ:.3f} 秒(0.44 秒以上になる最初の回)")
+    print(f"      エネルギー: 連結した回には渡さない(残り {tr[L][4][0][3]:.4f} 本)。次の回から 1 回に 1/1800 本。600 回後までに渡した量 {given:.5f} 本(式 600 ÷ 60 ÷ 30 = {expect:.5f})、"
+          f"ゲージ {tr[L + 600][5]:.5f} 本。渡し終えるのは連結の {empty - L} 回後(30.0 秒)")
+    r1 = scene("13b-press-on-link", "C...", bars0=1.0, script={L: 'nitro'})
+    r2 = scene("13b-press-after-link", "C...", bars0=1.0, script={L + 1: 'nitro'})
+    assert (r1["smashes"], r1["links"]) == (1, 0) and (r2["smashes"], r2["links"], r2["used"]) == (0, 1, 1)
+    print(f"  (b) 入力は、前の回が終わった時点の状態で決まる: 連結する回({L} 回め)にニトロを押すと、まだ未連結なので狙いになる(スマッシュ {r1['smashes']} / 連結 {r1['links']})。")
+    print(f"      次の回({L + 1} 回め)に押すと、もう連結しているので、ふつうのニトロになる(スマッシュ {r2['smashes']} / 連結 {r2['links']})")
+    tr = []
+    scene("13c-relink", "CCCC", bars0=1.0, release=B.DROP, after="relink", script={}, trace=tr)
+    W2 = first(tr, 1, 'wait', start=first(tr, 0, 'behind'))
+    base3 = first(tr, 2, 'link', start=W2)
+    f = W2 + 5
+    tr2 = []
+    r = scene("13c-nitro-wait", "CCCC", bars0=1.0, release=B.DROP, after="relink", script={f: 'nitro'}, trace=tr2)
+    L3 = first(tr2, 2, 'link', start=W2)
+    assert L3 == f + B.NITRO_N - 1 + 27 and r["smashes"] == 1
+    print(f"  (c) ニトロが効いている間は待ち時間を数えない: 落下で列が切れ、橋の入口で 2〜4台目が並び直す。ニトロなしなら、3台目は 2台目が並んだ回から {base3 - W2} 回後に連結する")
+    print(f"      2台目が並んだ {f - W2} 回後にニトロを押すと(2台目が狙いになる)、3台目の連結は、押した回から {L3 - f} 回後({B.NITRO_N} 回のニトロが終わってから 27 回め)")
+
+
+def check_15():
+    print("\n=== 15. 過去車の位置の動き(位置は1台ごとに持つ値。1回の動きは状態ごとに1通りで、近づく速さに別の上限は要らない)===")
+    G_, K_, TV = B.P["GAP"], B.P["KAPPA"], B.P["TARGET_V"]
+    cases = (("15-relink", "全部連結(落下で切れ、橋から合わせ直す)", dict(plan="CCCC", release=B.DROP, after="relink")),
+             ("15-cash", "全部連結(落下で切れたら弾く)", dict(plan="CCCC", release=B.DROP, after="cash")),
+             ("15-smash", "全部弾く", dict(plan="SSSS", policy="登りと最終で弾く")),
+             ("15-pass", "全部見送る", dict(plan="----")),
+             ("15-miss-600", "全部連結(1台目が 600 m でミス)", dict(plan="CCCC", miss=[600.0, None, None, None])))
+    print("  動き: 近づく・通過中 = 自車が進んだ分の 90% / 並ぶ = 自車と同じ / 狙い = 自車と同じ − 15 m/s / 連結 = 自車の前方 12 m × 順番 / 通り過ぎた・消えた = 動かない")
+    for key, name, kw in cases:
+        tr = []
+        scene(key, bars0=1.0, trace=tr, **kw)
+        checked, close, close_v, brake, brake_c = 0, 0.0, 0.0, 0.0, 0.0
+        jump = {"連結した回": [], "列の順番が詰まった回": [], "現れ直した回": []}
+        for a_, b_ in zip(tr, tr[1:]):
+            dM = b_[1] - a_[1]
+            # 連結中の過去車は、どの回の終わりでも、自車の前方 12、24、36、48 m に空きなく並ぶ
+            for i_, s_ in enumerate(sorted(c_[1] for c_ in b_[4] if c_[0] == 'link')):
+                assert abs(s_ - b_[1] - G_ * (i_ + 1)) < 1e-6, (name, b_[0], i_ + 1, s_ - b_[1])
+            for (st0, s0, _, _), (st1, s1, _, _) in zip(a_[4], b_[4]):
+                dd = s1 - s0
+                if st1 == 'link':
+                    order = (s1 - b_[1]) / G_
+                    assert abs(order - round(order)) < 1e-6 and round(order) >= 1
+                    if st0 != 'link':
+                        jump["連結した回"].append(abs(dd - dM))
+                    elif abs(dd - dM) > 1e-6:
+                        jump["列の順番が詰まった回"].append(abs(dd - dM))
+                    checked += 1
+                    continue
+                if st0 == 'behind' and st1 == 'app':
+                    jump["現れ直した回"].append(s1 - b_[1])
+                    checked += 1
+                    continue
+                rule = {'app': (1 - K_) * dM, 'pass': (1 - K_) * dM, 'wait': dM, 'link': dM, 'tgt': dM - TV * B.DT, 'behind': 0.0, 'gone': 0.0}
+                wants = [rule[st0]] + ([rule['tgt']] if st1 in ('tgt', 'gone') else [])
+                assert min(abs(dd - w) for w in wants) < 1e-6, (name, a_[0], st0, st1, dd, wants)
+                checked += 1
+                if st0 in ('app', 'pass') and st1 in ('app', 'pass', 'wait', 'behind'):
+                    c = (dM - dd) * B.HZ
+                    if c > close:
+                        close, close_v = c, b_[2]
+                    dec = (a_[2] - b_[2]) * B.HZ
+                    if dec > brake:
+                        brake, brake_c = dec, c / b_[2] if b_[2] else 0.0
+        assert close <= K_ * (close_v + 1.0) and abs(brake_c - K_) < 0.01
+        txt = " / ".join(f"{k_} {len(v_)} 回(最大 {max(v_):.1f} m)" if k_ != "現れ直した回" else f"{k_} {len(v_)} 回(自車の {min(v_):.0f}〜{max(v_):.0f} m 前方)"
+                         for k_, v_ in jump.items() if v_)
+        print(f"  {name}: {checked} 個の動き(台 × 回)が、すべて上の決まりどおり。未連結の過去車が近づく速さは最大 {close:.2f} m/s(自車 {close_v / MPH:.0f} mph の {close / close_v * 100:.0f}%)。"
+              f"いちばん強いブレーキ(減速 {brake:.1f} m/s2)の回でも、自車の速度の {brake_c * 100:.0f}%")
+        print(f"      位置が跳ぶのは: {txt}")
+
+
 if __name__ == "__main__":
     print("=== 1. 88 の判定: 0.1 の値と 0.2 の値の比べ(1970-80年代。単独、ニトロなし)===")
     v_clean = [q for q in T.steady_lap(PTS, 0.80, 0.80)[0] if q["id"] == "J"][0]["v"] / MPH
@@ -323,83 +471,8 @@ if __name__ == "__main__":
     ideal_sum = sum(T.steady_lap(PTS, e[2], e[3], e[4])[1] for e in T.ERAS)
     print(f"  1レース(5周)の走行データ: {kb:.1f} KB × 5 = {kb * 5:.0f} KB / 端末に保存する走り(時代ごとに 4 本 × 7時代 = 自己ベスト 1 本 + 先客用 3 本。理想走行の長さで数える): {ideal_sum * 4 * 20 * POINT_BYTES / 1000:.0f} KB")
 
-    print("\n=== 12. 狙った過去車とミス地点(規則: 消えるのは、位置がミス地点以上で、一度は届いたことがある過去車。1回の中では「消える → 接触」の順)===")
-    tr = []
-    B.simulate("-...", bars0=1.0, script={}, trace=tr)
-    A = first(tr, 0, 'pass')
-    f = A + 30
-    tr = []
-    B.simulate("-...", bars0=1.0, script={f: 'nitro'}, trace=tr)
-    Tc = first(tr, 0, 'gone')
-    p_prev, p_c = tr[Tc - 1][4][0][1], tr[Tc][4][0][1]
-    print(f"  (a) 届いたあとの過去車を狙う: 1台目は {tr[A][1]:.1f} m で届く(見送る)。その {f - A} 回後、{tr[f - 1][4][0][1] - tr[f - 1][1]:.2f} m 先にいる所でニトロを押す")
-    print(f"      クリーンなら、押した回から {Tc - f} 回後({(Tc - f) / B.HZ:.2f} 秒後)に当たる。その回の過去車の位置 {p_c:.3f} m(1つ前の回は {p_prev:.3f} m)")
-    for label, m, want in (("1つ前の回の位置ちょうど", p_prev, 0), ("直前(当たる回の位置の 1 mm 手前)", p_c - 0.001, 0),
-                           ("同時(当たる回の位置ちょうど)", p_c, 0), ("直後(当たる回の位置の 1 mm 先)", p_c + 0.001, 1)):
-        tr2 = []
-        r = B.simulate("-...", bars0=1.0, script={f: 'nitro'}, miss=[m, None, None, None], trace=tr2)
-        gone = first(tr2, 0, 'gone')
-        assert r["smashes"] == want and gone == (Tc - 1 if m == p_prev else Tc)
-        print(f"      ミス地点が {label:<22}: {'スマッシュ(+1.00 本)' if r['smashes'] else '当たる前に消える(1.00 本を失う)'}。消えたのは、押した回から {gone - f} 回後")
-    lg = []
-    B.simulate("S...", bars0=1.0, log=lg)
-    aim = next(q for q in lg if "狙う" in q[3]); hit = next(q for q in lg if "スマッシュ" in q[3])
-    hit_pos = float(hit[3].split("位置 ")[1].split(" m")[0])
-    print(f"  (b) 届く前の過去車を狙う: 1台目を {aim[1]:.1f} m で狙い({aim[3].split('(')[1].split('。')[0]})、{hit[1]:.1f} m で当たる(過去車の位置 {hit_pos:.1f} m)")
-    for m in (318.0, hit_pos - 5.0, 20.0):
-        r = B.simulate("S...", bars0=1.0, miss=[m, None, None, None])
-        assert r["smashes"] == 1 and r["lost"] == 0.0
-        print(f"      ミス地点 {m:6.1f} m: スマッシュ {r['smashes']} 回(届く前の過去車は、ミス地点では消えない)")
-    for m in (600.0, 20.0):
-        tr2, lg = [], []
-        r = B.simulate("C...", bars0=0.0, use_nitro=False, miss=[m, None, None, None], trace=tr2, log=lg)
-        a_, g_ = first(tr2, 0, 'wait'), first(tr2, 0, 'gone')
-        ev = next(q for q in lg if "消える" in q[3])
-        print(f"  (c) 連ねる作戦で、ミス地点 {m:.0f} m: 届いた回から {g_ - a_} 回後に消える(自車 {ev[1]:.1f} m。{ev[3].split('(')[1].rstrip(')')})。連結 {r['links']} 回")
-        assert (r["links"], g_ - a_) == ((0, 1) if m == 20.0 else (1, g_ - a_))
-    rel = ("E4", "E5", "E6", "F") + B.DROP
-    tr = []
-    B.simulate("CCCC", bars0=1.0, release=rel, after="lose", script={}, trace=tr)
-    Bk = next(i for i in range(1, len(tr)) if tr[i][3] == 0 and tr[i - 1][3] > 0)
-    f = Bk - 20
-    d0 = tr[f - 1][4][3][1] - (tr[f - 1][1] + tr[f - 1][3] * B.P["GAP"])
-    tr2 = []
-    r = B.simulate("CCCC", bars0=1.0, release=rel, after="lose", script={f: 'nitro'}, trace=tr2)
-    Bk2 = next(i for i in range(1, len(tr2)) if tr2[i][3] == 0 and tr2[i - 1][3] > 0)
-    Th = first(tr2, 3, 'gone')
-    d1 = tr2[Bk2][4][3][1] - tr2[Bk2][1]
-    assert r["smashes"] == 1 and f < Bk2 < Th and (Th - f) > B.NITRO_N and tr2[Bk2][4][3][0] == 'tgt'
-    print(f"  (d) 狙ったあとに列が切れる: 3台を連ねたまま、列の先頭の {d0:.1f} m 先にいる 4台目を狙う。その {Bk2 - f} 回後に、帯から外れていた列が切れる")
-    print(f"      狙いは解けない。当たる相手が列の先頭から自車に替わり、距離は {d1:.1f} m になる。押した回から {Th - f} 回後({(Th - f) / B.HZ:.2f} 秒後。ニトロの {B.NITRO_N} 回より長い)に自車に当たり、スマッシュ {r['smashes']} 回")
-
-    print("\n=== 13. 1回の更新の順序(入力 → 自車 → ゲート → 過去車を動かす → 消える → 接触 → 列が切れる → 届く・待つ・連結 → エネルギー)===")
-    tr = []
-    r = B.simulate("C...", bars0=0.0, use_nitro=False, trace=tr)
-    A, L = first(tr, 0, 'wait'), first(tr, 0, 'link')
-    assert L - A == B.ticks(B.P["LINK_T"]) == 27
-    given = 1.0 - tr[L + 600][4][0][3]
-    expect = 600 * B.DT / B.P["DRAIN"]
-    empty = next(q[0] for q in tr if q[0] > L and q[4][0][3] < 1e-9)
-    assert tr[L][4][0][3] == 1.0 and abs(given - expect) < 1e-9 and abs(tr[L + 600][5] - given) < 1e-9 and empty - L == 1800 and abs(r["bars"] - 1.0) < 1e-9
-    print(f"  (a) 待ち時間: 1台目は {A} 回めに届き({tr[A][1]:.2f} m)、{L} 回めに連結する({tr[L][1]:.2f} m)。その差 {L - A} 回 = {(L - A) / B.HZ:.3f} 秒(0.44 秒以上になる最初の回)")
-    print(f"      エネルギー: 連結した回には渡さない(残り {tr[L][4][0][3]:.4f} 本)。次の回から 1 回に 1/1800 本。600 回後までに渡した量 {given:.5f} 本(式 600 ÷ 60 ÷ 30 = {expect:.5f})、"
-          f"ゲージ {tr[L + 600][5]:.5f} 本。渡し終えるのは連結の {empty - L} 回後(30.0 秒)")
-    r1 = B.simulate("C...", bars0=1.0, script={L: 'nitro'})
-    r2 = B.simulate("C...", bars0=1.0, script={L + 1: 'nitro'})
-    assert (r1["smashes"], r1["links"]) == (1, 0) and (r2["smashes"], r2["links"], r2["used"]) == (0, 1, 1)
-    print(f"  (b) 入力は、前の回が終わった時点の状態で決まる: 連結する回({L} 回め)にニトロを押すと、まだ未連結なので狙いになる(スマッシュ {r1['smashes']} / 連結 {r1['links']})。")
-    print(f"      次の回({L + 1} 回め)に押すと、もう連結しているので、ふつうのニトロになる(スマッシュ {r2['smashes']} / 連結 {r2['links']})")
-    tr = []
-    B.simulate("CCCC", bars0=1.0, release=B.DROP, after="relink", script={}, trace=tr)
-    W2 = first(tr, 1, 'wait', start=first(tr, 0, 'behind'))
-    base3 = first(tr, 2, 'link', start=W2)
-    f = W2 + 5
-    tr2 = []
-    r = B.simulate("CCCC", bars0=1.0, release=B.DROP, after="relink", script={f: 'nitro'}, trace=tr2)
-    L3 = first(tr2, 2, 'link', start=W2)
-    assert L3 == f + B.NITRO_N - 1 + 27 and r["smashes"] == 1
-    print(f"  (c) ニトロが効いている間は待ち時間を数えない: 落下で列が切れ、橋の入口で 2〜4台目が並び直す。ニトロなしなら、3台目は 2台目が並んだ回から {base3 - W2} 回後に連結する")
-    print(f"      2台目が並んだ {f - W2} 回後にニトロを押すと(2台目が狙いになる)、3台目の連結は、押した回から {L3 - f} 回後({B.NITRO_N} 回のニトロが終わってから 27 回め)")
+    check_12()
+    check_13()
 
     print("\n=== 14. 刻みによる違い(収支の検算とゲームは毎秒 60 回。コースの区間表は 1 m 刻み)===")
     worst = 0.0
@@ -422,53 +495,4 @@ if __name__ == "__main__":
     print("  単独との差: " + " / ".join(f"{n_} {r60['単独'] - r60[n_]:+.2f} → {r240['単独'] - r240[n_]:+.2f}" for n_, _ in rows[1:])
           + "(毎秒 240 回では、連結の待ちは 106 回 = 0.442 秒、ニトロは 427 回 = 1.779 秒)")
 
-    print("\n=== 15. 過去車の位置の動き(位置は1台ごとに持つ値。1回の動きは状態ごとに1通りで、近づく速さに別の上限は要らない)===")
-    G_, K_, TV = B.P["GAP"], B.P["KAPPA"], B.P["TARGET_V"]
-    cases = (("全部連結(落下で切れ、橋から合わせ直す)", dict(plan="CCCC", release=B.DROP, after="relink")),
-             ("全部連結(落下で切れたら弾く)", dict(plan="CCCC", release=B.DROP, after="cash")),
-             ("全部弾く", dict(plan="SSSS", policy="登りと最終で弾く")),
-             ("全部見送る", dict(plan="----")),
-             ("全部連結(1台目が 600 m でミス)", dict(plan="CCCC", miss=[600.0, None, None, None])))
-    print("  動き: 近づく・通過中 = 自車が進んだ分の 90% / 並ぶ = 自車と同じ / 狙い = 自車と同じ − 15 m/s / 連結 = 自車の前方 12 m × 順番 / 通り過ぎた・消えた = 動かない")
-    for name, kw in cases:
-        tr = []
-        B.simulate(bars0=1.0, trace=tr, **kw)
-        checked, close, close_v, brake, brake_c = 0, 0.0, 0.0, 0.0, 0.0
-        jump = {"連結した回": [], "列の順番が詰まった回": [], "現れ直した回": []}
-        for a_, b_ in zip(tr, tr[1:]):
-            dM = b_[1] - a_[1]
-            # 連結中の過去車は、どの回の終わりでも、自車の前方 12、24、36、48 m に空きなく並ぶ
-            for i_, s_ in enumerate(sorted(c_[1] for c_ in b_[4] if c_[0] == 'link')):
-                assert abs(s_ - b_[1] - G_ * (i_ + 1)) < 1e-6, (name, b_[0], i_ + 1, s_ - b_[1])
-            for (st0, s0, _, _), (st1, s1, _, _) in zip(a_[4], b_[4]):
-                dd = s1 - s0
-                if st1 == 'link':
-                    order = (s1 - b_[1]) / G_
-                    assert abs(order - round(order)) < 1e-6 and round(order) >= 1
-                    if st0 != 'link':
-                        jump["連結した回"].append(abs(dd - dM))
-                    elif abs(dd - dM) > 1e-6:
-                        jump["列の順番が詰まった回"].append(abs(dd - dM))
-                    checked += 1
-                    continue
-                if st0 == 'behind' and st1 == 'app':
-                    jump["現れ直した回"].append(s1 - b_[1])
-                    checked += 1
-                    continue
-                rule = {'app': (1 - K_) * dM, 'pass': (1 - K_) * dM, 'wait': dM, 'link': dM, 'tgt': dM - TV * B.DT, 'behind': 0.0, 'gone': 0.0}
-                wants = [rule[st0]] + ([rule['tgt']] if st1 in ('tgt', 'gone') else [])
-                assert min(abs(dd - w) for w in wants) < 1e-6, (name, a_[0], st0, st1, dd, wants)
-                checked += 1
-                if st0 in ('app', 'pass') and st1 in ('app', 'pass', 'wait', 'behind'):
-                    c = (dM - dd) * B.HZ
-                    if c > close:
-                        close, close_v = c, b_[2]
-                    dec = (a_[2] - b_[2]) * B.HZ
-                    if dec > brake:
-                        brake, brake_c = dec, c / b_[2] if b_[2] else 0.0
-        assert close <= K_ * (close_v + 1.0) and abs(brake_c - K_) < 0.01
-        txt = " / ".join(f"{k_} {len(v_)} 回(最大 {max(v_):.1f} m)" if k_ != "現れ直した回" else f"{k_} {len(v_)} 回(自車の {min(v_):.0f}〜{max(v_):.0f} m 前方)"
-                         for k_, v_ in jump.items() if v_)
-        print(f"  {name}: {checked} 個の動き(台 × 回)が、すべて上の決まりどおり。未連結の過去車が近づく速さは最大 {close:.2f} m/s(自車 {close_v / MPH:.0f} mph の {close / close_v * 100:.0f}%)。"
-              f"いちばん強いブレーキ(減速 {brake:.1f} m/s2)の回でも、自車の速度の {brake_c * 100:.0f}%")
-        print(f"      位置が跳ぶのは: {txt}")
+    check_15()
