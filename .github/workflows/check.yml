@@ -28,7 +28,11 @@ jobs:
             target
           key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - run: cargo fmt --all --check
+      - name: 検算12・13・15の入力と結果を回ごとに書く
+        run: python3 tools/balance/trace.py "${{ runner.temp }}/pr88-trace"
       - run: cargo test --workspace --locked
+        env:
+          PR88_TRACE_DIR: ${{ runner.temp }}/pr88-trace
 
   web:
     runs-on: ubuntu-latest
