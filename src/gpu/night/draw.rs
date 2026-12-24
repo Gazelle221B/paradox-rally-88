@@ -91,7 +91,10 @@ impl Draw<'_> {
         let count = if car {
             1
         } else {
-            self.frame.street.blocks.len()
+            let Some(street) = self.frame.street else {
+                return;
+            };
+            street.blocks.len()
         };
         for i in first..first + count {
             let lod = if car {

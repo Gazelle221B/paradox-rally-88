@@ -9,7 +9,7 @@ struct Night {
     previous: mat4x4f,
     moon: vec4f,
     mist: vec4f,
-    ambient: vec4f,
+    ambient: vec4f, // 周囲の光、昼なら1
     plane: vec4f,
     car: vec4f,
     forward: vec4f,

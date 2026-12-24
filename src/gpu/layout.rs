@@ -90,7 +90,12 @@ pub(super) const INSTANCE: [VertexAttribute; 5] = wgpu::vertex_attr_array![
 /// つないで1つのシェーダーにする、ファイルの組。
 type Source = &'static [&'static str];
 const NIGHT: &str = include_str!("../../shaders/night.wgsl");
-pub(super) const PBR: Source = &[COMMON, NIGHT, include_str!("../../shaders/pbr.wgsl")];
+pub(super) const PBR: Source = &[
+    COMMON,
+    DAY_SKY,
+    NIGHT,
+    include_str!("../../shaders/pbr.wgsl"),
+];
 pub(super) const MOTION: Source = &[COMMON, NIGHT, include_str!("../../shaders/motion.wgsl")];
 const COMMON: &str = include_str!("../../shaders/common.wgsl");
 pub(super) const PLAIN: Source = &[
@@ -98,7 +103,8 @@ pub(super) const PLAIN: Source = &[
     include_str!("../../shaders/sun.wgsl"),
     include_str!("../../shaders/plain.wgsl"),
 ];
-const SKY: Source = &[COMMON, include_str!("../../shaders/sky.wgsl")];
+const DAY_SKY: &str = include_str!("../../shaders/sky.wgsl");
+const SKY: Source = &[COMMON, DAY_SKY];
 const FILM: Source = &[COMMON, include_str!("../../shaders/film.wgsl")];
 const LIVE: Source = &[COMMON, include_str!("../../shaders/live.wgsl")];
 

@@ -61,7 +61,7 @@ pub(super) struct Night {
     cameras: Vec<targets::CameraBuffer>,
     instances: Buffer,
     items: Vec<Instance>,
-    previous: Option<Mat4>,
+    previous: Option<(Mat4, bool)>,
     shadows: timing::Timing,
     color: timing::Timing,
 }
@@ -225,12 +225,26 @@ impl Night {
         self.color.collect(ctx);
         let shade_slot = self.shadows.free();
         let color_slot = self.color.free();
-        globals.sun = self.look.sun.extend(self.look.bloom);
-        globals.film.x = self.look.exposure;
+        let city = frame.street.is_some();
+        if city {
+            globals.sun = self.look.sun.extend(self.look.bloom);
+            globals.film.x = self.look.exposure;
+        }
+        // ワープ前の絵や小窓を、次の時代の最初の1枚に重ねない。
+        if self.previous.is_some_and(|(_, prev)| prev != city) {
+            self.reset();
+            gpu.live.invalidate();
+        }
         ctx.queue
             .write_buffer(&gpu.globals, 0, bytemuck::bytes_of(&globals));
-        let uniform = frame::Uniform::new(globals, &self.look, frame, self.settings, self.previous);
-        self.previous = Some(globals.vp);
+        let uniform = frame::Uniform::new(
+            globals,
+            &self.look,
+            frame,
+            self.settings,
+            self.previous.map(|(vp, _)| vp),
+        );
+        self.previous = Some((globals.vp, city));
         self.look.place(frame, &mut self.items);
         ctx.queue
             .write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.items));

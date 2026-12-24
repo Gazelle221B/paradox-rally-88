@@ -163,18 +163,26 @@ impl Play {
         );
         let camera =
             crate::view::portrait(car, aspect, self.drive.start.visual.view).unwrap_or(camera);
-        let detailed = self.detailed && self.drive.race.era() == rally::track::Era::Y1980;
-        let night = detailed.then(|| {
-            self.street
-                .frame(track, ride.s, car, self.drive.race.car(), show.window())
+        // 自車は同じ一台。街路と照明だけを時代に合わせる。
+        let night = self.detailed.then(|| {
+            self.street.frame(
+                track,
+                ride.s,
+                car,
+                self.drive.race.car(),
+                show.window(),
+                self.drive.race.era(),
+            )
         });
         let focus = car.transform_point3(Vec3::NEG_Z * SHADE_AHEAD);
         self.stage.clear();
         self.course
             .place(self.drive.race.era(), &camera, focus, &mut self.stage);
         let model = self.cars[usize::from(show.window())];
-        if detailed {
-            self.street.place(&mut self.stage);
+        if let Some(frame) = &night {
+            if let Some(street) = frame.street {
+                street.place(&mut self.stage);
+            }
             self.stage.kind = 1.;
             self.doll.rider(&mut self.stage, car, show.pose);
             self.stage.kind = 0.;
@@ -186,7 +194,7 @@ impl Play {
         let live = self.drive.on_air().then(|| {
             self.inset.clear();
             let mut camera = Doll::live_camera(show.pose);
-            if detailed {
+            if self.detailed {
                 // 車と相棒は本画面の姿勢を使う。車内のカメラだけを世界の座標へ移す。
                 camera.eye = car.transform_point3(camera.eye);
                 camera.view *= car.inverse();
