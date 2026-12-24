@@ -458,6 +458,11 @@ fn event_bits(events: &[Event]) -> Vec<u64> {
                 bits.extend(mishap_bits(&mishap));
             }
             EventKind::Restarted => bits.push(11),
+            EventKind::Targeted(_)
+            | EventKind::Traffic(_)
+            | EventKind::WreckHit(_)
+            | EventKind::Notice { .. }
+            | EventKind::Speed80 => panic!("単独の走りで過去車のある場面の出来事が出た"),
         }
     }
     bits

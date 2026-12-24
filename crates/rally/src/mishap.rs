@@ -1,5 +1,5 @@
 //! クラッシュ、落下、復帰。車を戻る位置へ移し、暗転を数える。
-//! 決まりの正は `docs/features/crash-wreck/design.md`。残骸は M1 で足す。
+//! 決まりの正は `docs/features/crash-wreck/design.md`。残骸は hazards で扱う。
 
 use crate::car::Car;
 use crate::track::Track;

@@ -66,16 +66,16 @@ impl Field {
         self.lap = lap;
         self.objects.clear();
         if matches!(era, Era::Y1980 | Era::Ancient) {
-            // 中央をかすめる3個と、路肩の5個。実際の道幅から置く。
+            // 代表ラインにかかる3個と、路肩の5個。暗転明けの車が中央から動き出せる道を残す。
             for (i, (id, part, side, center)) in [
-                ("E1", 0.55, 1., true),
-                ("E3", 0.5, -1., false),
-                ("E5", 0.5, 1., false),
-                ("G1", 0.4, -1., true),
-                ("G2", 0.5, 1., false),
+                ("E1", 0.55, 1., false),
+                ("E3", 0.75, 1., era == Era::Ancient),
+                ("E5", 0.5, 1., era == Era::Y1980),
+                ("G1", 0.4, -1., era == Era::Y1980),
+                ("G2", 0.5, 1., era == Era::Ancient),
                 ("G3", 0.6, -1., false),
-                ("G4", 0.65, 1., true),
-                ("G5", 0.65, -1., false),
+                ("G4", 0.65, 1., era == Era::Y1980),
+                ("G5", 0.65, -1., era == Era::Ancient),
             ]
             .into_iter()
             .enumerate()
@@ -87,12 +87,12 @@ impl Field {
                     .expect("固定区間");
                 let s = sec.start + part * sec.length;
                 let half_width = 0.35;
-                let n = side
-                    * if center {
-                        0.15
-                    } else {
-                        track.road(era, s).half_width - half_width - 0.3
-                    };
+                let n = if center {
+                    let avoid = if era == Era::Ancient { 1. } else { -1. };
+                    avoid * (half_width + t.car_width / 2. + 0.25)
+                } else {
+                    side * (track.road(era, s).half_width - half_width - 0.3)
+                };
                 let kind = match (era, i % 2) {
                     (Era::Ancient, 0) => Kind::Rock,
                     (Era::Ancient, _) => Kind::Log,
@@ -314,6 +314,10 @@ mod tests {
             for o in f.objects() {
                 assert!(!track.road(era, o.s).zone.runway);
                 assert!(
+                    o.n.abs() > o.half_width + t.car_width / 2.,
+                    "復帰した車が障害物と重なっている {era:?} {o:?}"
+                );
+                assert!(
                     2. * track.road(era, o.s).half_width - 2. * o.half_width >= t.wreck_clearance
                 );
             }
@@ -349,7 +353,7 @@ mod tests {
     fn wreck_hit_slows_without_crashing() {
         let (t, track) = setup();
         let mut f = Field::new(&t, &track, Era::Y1980);
-        f.crash(1, 500., 0.);
+        f.crash(1, 520., 0.);
         f.next_lap(&t, &track, Era::Y1980, 2);
         let o = *f
             .objects
@@ -378,7 +382,7 @@ mod tests {
     fn obstacle_stops_a_fast_car_at_first_face() {
         let (t, track) = setup();
         let mut f = Field::new(&t, &track, Era::Y1980);
-        let o = f.objects[0];
+        let o = *f.objects.iter().find(|o| o.n.abs() < t.car_width).unwrap();
         let mut c = Car::at(&track, o.s - 4., 40., 1.);
         c.n = o.n;
         let step = Move {
@@ -397,10 +401,10 @@ mod tests {
     fn deleting_one_wreck_keeps_other_crashes_from_the_same_lap() {
         let (t, track) = setup();
         let mut f = Field::new(&t, &track, Era::Y1980);
-        f.crash(1, 500., 0.);
+        f.crash(1, 520., 0.);
         f.crash(1, 600., 0.);
         f.next_lap(&t, &track, Era::Y1980, 2);
-        let mut car = Car::at(&track, 495., 20., 1.);
+        let mut car = Car::at(&track, 515., 20., 1.);
         car.n = 3.;
         assert_eq!(
             f.travel(
@@ -437,7 +441,7 @@ mod tests {
         let (t, track) = setup();
         for velocity in [0., 5., 11.9, 12., 40.] {
             let mut f = Field::new(&t, &track, Era::Y1980);
-            let o = f.objects[0];
+            let o = *f.objects.iter().find(|o| o.n.abs() < t.car_width).unwrap();
             let mut car = Car::at(&track, o.s - 4., velocity, 1.);
             car.n = o.n;
             let cause = f

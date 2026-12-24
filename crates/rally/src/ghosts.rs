@@ -168,6 +168,18 @@ impl Fleet {
 
     /// 段4〜10。
     pub fn step(&mut self, t: &Tuning, input: Frame, gauge: &mut f64) -> Outcome {
+        self.step_on_road(t, input, gauge, |_| input.lateral)
+    }
+
+    /// 連結した過去車が段6で消えると、当たる相手も変わる。
+    /// 検算では横ずれが入力済み。レースでは並びを詰めた後の実車同士で調べる。
+    pub(crate) fn step_on_road(
+        &mut self,
+        t: &Tuning,
+        mut input: Frame,
+        gauge: &mut f64,
+        lateral: impl FnOnce(&Self) -> [f64; CARS],
+    ) -> Outcome {
         let mut out = Outcome::default();
         let linked_before = self.train.links.len();
 
@@ -189,6 +201,7 @@ impl Fleet {
         // 6. 消える地点
         settling |= self.expire(t, &input, &mut out);
         // 7. 接触
+        input.lateral = lateral(self);
         let mut fresh = self.touch(t, &input, gauge, &mut out);
         // 8. 列が切れる
         let drifted = self.train.drifted(t, input.in_band, settling);

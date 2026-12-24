@@ -6,6 +6,8 @@
 pub mod track;
 pub mod tuning;
 
+mod arcade;
+pub use arcade::Trial;
 pub mod assist;
 pub mod car;
 pub mod envelope;
@@ -91,6 +93,14 @@ pub enum EventKind {
     NitroFired,
     /// 効き終わった。ゲートで捨てたときも出る。
     NitroEnded,
+    Targeted(usize),
+    Traffic(ghosts::Outcome),
+    WreckHit(u16),
+    Notice {
+        start: bool,
+        note: notes::Notice,
+    },
+    Speed80,
     /// すり鉢に入った。周に1度だけ。
     BowlEntered,
     /// 最終直線に入った。周に1度だけ。
@@ -125,6 +135,7 @@ pub struct Race {
     tuning: Tuning,
     track: Track,
     first: Era,
+    arcade: Option<Box<arcade::Arcade>>,
     help: Help,
     car: Car,
     laps: Laps,
@@ -150,6 +161,7 @@ impl Race {
             tuning,
             track,
             first,
+            arcade: None,
             help: Help::OFF,
             laps: Laps::default(),
             phase: Phase::Countdown,
@@ -246,7 +258,7 @@ impl Race {
 
     /// いまの周の時代。トンネルの間は、これから出る時代。
     pub fn era(&self) -> Era {
-        if self.laps.number() % 2 == 1 {
+        if self.laps.number() % 2 == 1 || self.trial().fixed_ghosts {
             self.first
         } else {
             self.second()
@@ -313,6 +325,9 @@ impl Race {
             }
             Phase::Running | Phase::Blackout | Phase::Finished => return,
         }
+        if let Some(a) = &mut self.arcade {
+            a.start(&self.track, &self.car, self.help.level);
+        }
         self.phase = Phase::Running;
     }
 
@@ -332,6 +347,7 @@ impl Race {
                     self.phase = Phase::Running;
                     self.emit(EventKind::Restarted);
                 }
+                self.traffic_step(self.car.progress, false, false, false, false);
             }
             Phase::Tunnel => {
                 self.tunnel_angle += controls.steer * self.tuning.tunnel_turn / self.tuning.hz;
@@ -347,30 +363,44 @@ impl Race {
             self.emit(EventKind::LapStarted { lap, era });
         }
         // 1. 入力
-        if controls.nitro && nitro::press(&mut self.car, &self.tuning) {
-            self.emit(EventKind::NitroFired);
-        }
+        let mut controls = *controls;
+        controls.drift &= !self.trial().no_drift;
+        self.press_nitro(controls.nitro);
         // 2. 自車を動かす
         let before = self.car;
         let era = self.era();
-        let boost = nitro::burn(&mut self.car, &self.tuning).and(self.first_boost());
+        let nitro = self.car.nitro_left > 0;
+        let boost = nitro::burn(&mut self.car, &self.tuning)
+            .and(self.first_boost())
+            .and(self.draft());
         let (tuning, track) = (&self.tuning, &self.track);
         let helped = self
             .help
-            .controls(tuning, track, era, &self.car, *controls, boost);
-        let movement = self.car.steer_for(tuning, track, era, &helped, boost);
+            .controls(tuning, track, era, &self.car, controls, boost);
+        let mut movement = self.car.steer_for(tuning, track, era, &helped, boost);
+        movement.dn += self.magnet();
         // ゲートより先の壁は、通過時刻や速度に影響しない。
         // 衝突で縮めた移動を1回全体として補間すると、88の判定も変わってしまう。
         let gate_first = lap::crossing(track.length(), before.dist, before.dist + movement.ds)
             .is_some_and(|part| {
                 sweep::trace(tuning, track, era, &self.car, &movement)
                     .is_none_or(|hit| part <= hit.part)
+                    && self
+                        .arcade
+                        .as_ref()
+                        .and_then(|a| a.field.trace(tuning, &self.car, &movement))
+                        .is_none_or(|hit| part <= hit.part)
             });
-        let struck = if gate_first {
+        let (struck, wreck) = if gate_first {
             self.car.apply(track, &movement);
-            None
+            (None, None)
+        } else if let Some(a) = &mut self.arcade {
+            a.field.travel(&mut self.car, tuning, track, era, &movement)
         } else {
-            sweep::travel(&mut self.car, tuning, track, era, &movement)
+            (
+                sweep::travel(&mut self.car, tuning, track, era, &movement),
+                None,
+            )
         };
         self.stuck = if self.car.dist > before.dist {
             0
@@ -378,11 +408,18 @@ impl Race {
             self.stuck.saturating_add(1)
         };
         // 3. ゲート。通った回は、4 から 10 をしない。
+        let tick = self.laps.ticks() + 1;
         let passage = self
             .laps
             .tick(&self.tuning, &self.track, &before, &self.car);
         if let Some(passage) = passage {
+            if let Some(a) = &mut self.arcade {
+                a.finish(&self.track, &self.car, tick, helped.drift, nitro, &passage);
+            }
             self.pass_gate(passage);
+            if !passage.last {
+                self.prepare_traffic();
+            }
         } else {
             self.enter_section(&before);
             // 4. クラッシュ、落下、復帰。復帰は入力の段で決まるので、同じ回の当たりより先。
@@ -390,6 +427,16 @@ impl Race {
             if let Some(cause) = asked.or(struck) {
                 self.settle(cause);
             }
+            if let Some(lap) = wreck {
+                self.emit(EventKind::WreckHit(lap));
+            }
+            self.traffic_step(
+                before.progress,
+                helped.drift,
+                nitro,
+                asked.or(struck).is_some(),
+                wreck.is_some(),
+            );
         }
         // 11. 触れている間と、効いている間の、始めと終わり
         if self.car.touching && !before.touching {
@@ -400,6 +447,14 @@ impl Race {
         }
         if before.nitro_left > 0 && self.car.nitro_left == 0 {
             self.emit(EventKind::NitroEnded);
+        }
+        let threshold = 80. * tuning::MPH;
+        if self.arcade.is_some()
+            && before.v < threshold
+            && self.car.v >= threshold
+            && passage.is_none()
+        {
+            self.emit(EventKind::Speed80);
         }
     }
 
@@ -415,6 +470,9 @@ impl Race {
             lap: self.laps.number(),
             before: self.car,
         };
+        if let Some(a) = &mut self.arcade {
+            a.mishap(&self.track, &mishap);
+        }
         mishap::settle(&mut self.car, &self.tuning, &self.track, cause);
         self.last_mishap = Some(mishap);
         self.stuck = 0;

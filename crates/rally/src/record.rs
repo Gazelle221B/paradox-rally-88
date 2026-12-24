@@ -114,6 +114,7 @@ impl Recorder {
     pub fn finish(mut self, end: Point, gate: &Passage, reference: bool) -> Run {
         self.push(end, true);
         self.run.time = gate.millis();
+        // 9周以上走る測定は配列の順で周を識別し、走行ファイルには保存しない。
         self.run.marks |= ((gate.lap - 1) as u8 & 7) << 3;
         if !gate.success {
             self.run.marks |= MISSED_GATE;
