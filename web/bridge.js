@@ -153,6 +153,21 @@ export async function play(fail) {
         writes = writes.then(() => save.write(entries)).catch(() => notify('記録を保存できませんでした。このまま遊べます。'));
       }
       if (flags & 16) void writes.then(() => save.persist()).catch(() => {});
+      if (__DEV__ && (flags & 32)) {
+        const report = game.report();
+        if (report) {
+          const url = URL.createObjectURL(new Blob([report], { type: 'application/json' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `pr88-m1-${Date.now()}.json`;
+          link.textContent = '測定を保存';
+          link.className = 'measurement-download';
+          document.querySelector('.measurement-download')?.remove();
+          document.body.append(link);
+          link.click();
+          setTimeout(() => { URL.revokeObjectURL(url); link.remove(); }, 60_000);
+        }
+      }
       refresh?.(now);
       if (flags & 4) sound.rest();
       canvas.classList.toggle('running', Boolean(flags & 8));

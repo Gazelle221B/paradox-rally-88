@@ -5,6 +5,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 const MAX: u64 = 16 * 1024 * 1024;
@@ -193,10 +194,33 @@ fn decode(b: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
     }
     Ok(out)
 }
+pub(crate) fn report(json: &str) -> Result<PathBuf, String> {
+    let dir = folder("PR88_REPORT_DIR", "reports")?;
+    report_at(json, &dir)
+}
+fn report_at(json: &str, dir: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_nanos();
+    for serial in 0..1000 {
+        let path = dir.join(format!("m1-{stamp}-{}-{serial}.json", std::process::id()));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                f.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("測定の保存先を用意できません".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
     fn temporary() -> PathBuf {
         let root = std::env::temp_dir();
         root.join(format!(
@@ -207,6 +231,17 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ))
+    }
+    #[test]
+    fn reports_keep_each_run_and_fail_without_overwriting() {
+        let dir = temporary();
+        let a = report_at("{\"v\":1}", &dir).unwrap();
+        let b = report_at("{\"v\":2}", &dir).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "{\"v\":1}");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "{\"v\":2}");
+        assert!(report_at("{}", &a).is_err());
+        assert_eq!(fs::read_to_string(&a).unwrap(), "{\"v\":1}");
     }
     #[test]
     fn envelope_and_corruption() {

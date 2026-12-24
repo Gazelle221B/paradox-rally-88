@@ -17,6 +17,10 @@ pub struct Start {
     explicit_assist: bool,
     explicit_first: bool,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub measure_m1: bool,
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub cost: bool,
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub pilot: Option<Skill>,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub seed: u64,
@@ -45,6 +49,10 @@ impl Start {
             explicit_assist: false,
             explicit_first: false,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+            measure_m1: false,
+            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+            cost: false,
+            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             pilot: None,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             seed: 88,
@@ -53,9 +61,20 @@ impl Start {
         })
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub fn scene_name(&self) -> &'static str {
+        match self.gate_entry {
+            Some(g) if g.nitro => "nitro-110",
+            Some(g) if g.mph == 40. => "gate-40",
+            Some(_) => "gate-30",
+            None if self.cost => "cost",
+            None => "arcade",
+        }
+    }
+
     pub fn recorded(&self) -> bool {
         #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
-        if self.pilot.is_some() || self.gate_entry.is_some() {
+        if self.cost || self.pilot.is_some() || self.gate_entry.is_some() {
             return false;
         }
         !self.adjusted && !self.measure_click && self.table.changes() == "{}"
@@ -109,6 +128,10 @@ impl Start {
     }
 
     pub fn trial(&self) -> rally::Trial {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        if self.cost {
+            return rally::Trial::cost();
+        }
         rally::Trial::default()
     }
 
@@ -161,6 +184,12 @@ impl Start {
             }
             "car" if value == "2" => {}
             "measure" if value == "click" => self.measure_click = true,
+            "measure" if value == "m1" => self.measure_m1 = true,
+            "scene" if value == "cost" => {
+                self.gate_entry = None;
+                self.cost = true;
+                self.measure_m1 = true;
+            }
             "assist" => {
                 self.explicit_assist = true;
                 self.assist = match value {
@@ -206,6 +235,11 @@ impl Start {
             }
             "car" => return Err("この版で選べる車は 2 だけです".into()),
             _ => return Err(format!("知らない設定です ({name})")),
+        }
+        if self.cost {
+            self.era = Era::Y1980;
+            self.assist = Assist::Off;
+            self.first88 = false;
         }
         Ok(())
     }

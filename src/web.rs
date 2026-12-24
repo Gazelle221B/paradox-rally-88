@@ -146,6 +146,10 @@ impl Game {
         if self.play.take_first_finish() {
             flags |= 16;
         }
+        #[cfg(feature = "dev")]
+        if self.play.has_report() {
+            flags |= 32;
+        }
         Ok(flags)
     }
     pub fn saves(&mut self) -> Array {
@@ -172,6 +176,9 @@ impl Game {
 #[cfg(feature = "dev")]
 #[wasm_bindgen]
 impl Game {
+    pub fn report(&mut self) -> Option<String> {
+        self.play.take_report()
+    }
     pub fn tuning(&self) -> Result<String, JsError> {
         serde_json::to_string(self.play.table().entries()).map_err(fail)
     }

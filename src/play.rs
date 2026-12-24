@@ -1,6 +1,8 @@
 //! 操作を受け、走りの計算を進め、補間した車と道を描く。
 mod drive;
 mod input;
+#[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+mod measure;
 
 use crate::{
     scene::{ModelId, Models, Picture, Stage, car, road::Course, traffic::Traffic},
@@ -81,6 +83,16 @@ impl Play {
 
     pub fn take_first_finish(&mut self) -> bool {
         std::mem::take(&mut self.drive.first_finish)
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub fn take_report(&mut self) -> Option<String> {
+        self.drive.report.take()
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub fn has_report(&self) -> bool {
+        self.drive.report.is_some()
     }
 
     pub fn observe(&self) -> serde_json::Value {
