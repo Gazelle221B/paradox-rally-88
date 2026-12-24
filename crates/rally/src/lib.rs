@@ -352,7 +352,20 @@ impl Race {
         let helped = self
             .help
             .controls(tuning, track, era, &self.car, *controls, boost);
-        let struck = self.car.advance(tuning, track, era, &helped, boost);
+        let movement = self.car.steer_for(tuning, track, era, &helped, boost);
+        // ゲートより先の壁は、通過時刻や速度に影響しない。
+        // 衝突で縮めた移動を1回全体として補間すると、88の判定も変わってしまう。
+        let gate_first = lap::crossing(track.length(), before.dist, before.dist + movement.ds)
+            .is_some_and(|part| {
+                sweep::trace(tuning, track, era, &self.car, &movement)
+                    .is_none_or(|hit| part <= hit.part)
+            });
+        let struck = if gate_first {
+            self.car.apply(track, &movement);
+            None
+        } else {
+            sweep::travel(&mut self.car, tuning, track, era, &movement)
+        };
         self.stuck = if self.car.dist > before.dist {
             0
         } else {
@@ -447,6 +460,108 @@ impl Race {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gate_before_wall_uses_the_original_tick_time_and_speed() {
+        for psi in [0.45, 0.1] {
+            let tuning = Tuning::load().unwrap();
+            let track = Track::new(&tuning).unwrap();
+            let mut clear = Race::at(
+                tuning,
+                Era::Y1980,
+                track.length() - 0.05,
+                88.05 * tuning::MPH,
+            )
+            .unwrap();
+            clear.car.psi = psi;
+            clear.release();
+            let mut wall = Race::at(
+                tuning,
+                Era::Y1980,
+                track.length() - 0.05,
+                88.05 * tuning::MPH,
+            )
+            .unwrap();
+            wall.car.psi = psi;
+            wall.car.n = sweep::reach(&tuning, &track.road(Era::Y1980, wall.car.s), 1.) - 0.04;
+            wall.release();
+            let controls = Controls {
+                brake: 1.,
+                ..Controls::default()
+            };
+            let mut planned = wall.car;
+            let movement = planned.steer_for(&tuning, &track, Era::Y1980, &controls, Boost::NONE);
+            let hit = sweep::trace(&tuning, &track, Era::Y1980, &planned, &movement).unwrap();
+            assert!(hit.part > 0.05 / movement.ds && hit.part < 1.);
+            assert_eq!(hit.speed >= tuning.crash_speed, psi > 0.4);
+            clear.step(controls);
+            wall.step(controls);
+            let (a, b) = (clear.last_passage.unwrap(), wall.last_passage.unwrap());
+            assert!((a.seconds - b.seconds).abs() < 1e-12, "{a:?} {b:?}");
+            assert!((a.speed - b.speed).abs() < 1e-12, "{a:?} {b:?}");
+            assert!(a.success && b.success);
+            assert!(wall.last_mishap.is_none());
+        }
+    }
+
+    #[test]
+    fn wall_before_gate_does_not_create_a_passage() {
+        let tuning = Tuning::load().unwrap();
+        let track = Track::new(&tuning).unwrap();
+        let mut race = Race::at(
+            tuning,
+            Era::Y1980,
+            track.length() - 0.5,
+            88.05 * tuning::MPH,
+        )
+        .unwrap();
+        race.car.psi = 0.45;
+        race.car.n = sweep::reach(&tuning, &track.road(Era::Y1980, race.car.s), 1.) - 0.04;
+        race.release();
+        race.step(Controls {
+            brake: 1.,
+            ..Controls::default()
+        });
+        assert!(race.last_passage.is_none());
+        assert_eq!(race.phase, Phase::Blackout);
+        assert_eq!(race.laps.ticks(), 1);
+    }
+
+    #[test]
+    fn scraping_before_gate_still_affects_the_passage() {
+        let tuning = Tuning::load().unwrap();
+        let track = Track::new(&tuning).unwrap();
+        let mut clear = Race::at(
+            tuning,
+            Era::Y1980,
+            track.length() - 0.5,
+            88.05 * tuning::MPH,
+        )
+        .unwrap();
+        let mut wall = Race::at(
+            tuning,
+            Era::Y1980,
+            track.length() - 0.5,
+            88.05 * tuning::MPH,
+        )
+        .unwrap();
+        clear.car.psi = 0.1;
+        wall.car.psi = 0.1;
+        wall.car.n = sweep::reach(&tuning, &track.road(Era::Y1980, wall.car.s), 1.) - 0.001;
+        clear.release();
+        wall.release();
+        let controls = Controls {
+            brake: 1.,
+            ..Controls::default()
+        };
+        clear.step(controls);
+        wall.step(controls);
+        assert!(wall.last_mishap.is_none());
+        let (a, b) = (clear.last_passage.unwrap(), wall.last_passage.unwrap());
+        assert!(b.speed < a.speed, "{a:?} {b:?}");
+        assert_eq!(wall.laps.number(), 2);
+        assert_eq!(wall.laps.ticks(), 0);
+    }
 
     fn race() -> Race {
         Race::new(Tuning::load().unwrap(), Era::Y1980).unwrap()
