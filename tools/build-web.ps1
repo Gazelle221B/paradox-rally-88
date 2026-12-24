@@ -33,6 +33,8 @@ try {
         if ($Public) { npm.cmd run build -- --public }
         else { npm.cmd run build }
         if ($LASTEXITCODE) { throw 'dist/ の組み立てに失敗した' }
+        node tools/notices.mjs dist/notices.txt
+        if ($LASTEXITCODE) { throw 'ライセンスの一覧を作れなかった' }
     }
 } finally {
     $env:RUSTFLAGS = $oldFlags

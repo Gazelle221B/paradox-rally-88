@@ -1,4 +1,8 @@
-// Local visual packs are enabled only by the loopback server's explicit marker.
+// 景色の pak は、手元のサーバーの印か、配布一覧にあるときだけ読む。
+import { PAIRS, openShelf } from './shelf.js';
+
+const LIMIT = 48 * 1024 * 1024;
+
 export function renderSize(width, height, dpr, light) {
   const ratio = Math.min(dpr, (light ? 1280 : 2560) / Math.max(1, width),
     (light ? 720 : 1440) / Math.max(1, height));
@@ -8,29 +12,21 @@ export function renderSize(width, height, dpr, light) {
 export async function loadNight(game, options = {}) {
   const doc = options.document ?? globalThis.document;
   const state = { loaded: false, hi: false, bytes: 0, hiBytes: 0, loadMs: 0, hiLoadMs: 0 };
-  const enabled = doc.querySelector('meta[name="pr88-local-night"]')?.content === '1';
-  const high = doc.querySelector('meta[name="pr88-local-night-hi"]')?.content === '1';
-  if (!enabled || doc.querySelector('meta[name="pr88-manifest"]')) return { state, upgrade: async () => {} };
+  const mark = name => doc.querySelector(`meta[name="pr88-local-${name}"]`)?.content === '1';
+  const marks = { 'car-2': 'night', 'era-1980': 'night', 'era-ancient': 'expedition', 'buddy-default': 'expedition' };
+  const shelf = await openShelf('景色', mark('night') && (name => {
+    const high = name.endsWith('-hi');
+    return mark(marks[high ? name.slice(0, -3) : name] + (high ? '-hi' : ''));
+  }), options);
+  // 2つで1組。片方だけの組は、無いものとして扱う。
+  const both = (pair, suffix = '') => Boolean(shelf) && pair.every(id => shelf.has(id + suffix));
+  if (!both(PAIRS[0])) return { state, upgrade: async () => {} };
   if (!game.supports_bc()) throw Error('この端末には対応していません');
-  const base = new URL(options.baseURI ?? doc.baseURI);
-  if (!/^https?:$/.test(base.protocol)) throw Error('景色の参照先が不正です');
-  const get = async name => {
-    const url = new URL('./assets/' + name + '.pak', base);
-    if (url.origin !== base.origin) throw Error('景色の参照先が不正です');
-    const response = await (options.fetch ?? globalThis.fetch)(url.href, { credentials: 'same-origin', redirect: 'error' });
-    if (!response.ok) throw Error('景色の読み込みに失敗しました');
-    const limit = 48 * 1024 * 1024;
-    if (Number(response.headers?.get('content-length')) > limit) throw Error('景色の大きさが予算を超えました');
-    const data = new Uint8Array(await response.arrayBuffer());
-    if (!data.length || data.length > limit) throw Error('景色の大きさが予算を超えました');
-    return data;
-  };
+  const high = both(PAIRS[0], '-hi');
   const start = performance.now();
-  const extras = doc.querySelector('meta[name="pr88-local-expedition"]')?.content === '1';
-  const hires = extras && doc.querySelector('meta[name="pr88-local-expedition-hi"]')?.content === '1';
-  const packs = (extra, suffix = '') => Promise.all([
-    'car-2', 'era-1980', ...(extra ? ['era-ancient', 'buddy-default'] : []),
-  ].map(id => get(id + suffix)));
+  const extras = both(PAIRS[1]);
+  const hires = extras && both(PAIRS[1], '-hi');
+  const packs = (extra, suffix = '') => Promise.all((extra ? PAIRS.flat() : PAIRS[0]).map(id => shelf.take(id + suffix, LIMIT)));
   const pair = await packs(extras);
   game.load_night(pair[0], pair[1]);
   if (extras) game.load_expedition(pair[2], pair[3]);
