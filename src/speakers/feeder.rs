@@ -18,6 +18,19 @@ const CALM: usize = 20;
 /// 続けてこの回数休んだら、機器は取りに来ていない(0.2〜0.3 秒)。
 const STUCK: u32 = 64;
 
+/// Web で次に音を取るまでの時間と出力の遅れを引く。音切れからの回復中は削らない。
+fn web_target(ahead: usize, lead: usize, rate: u32, delay: u32, gulp: usize) -> usize {
+    let limit = (rate / 10) as usize;
+    if ahead > lead || delay == 0 || delay as usize >= limit || gulp >= lead {
+        return ahead;
+    }
+    // 実際の読み出しは 128 フレームの倍数。連続2回と次の補充分を残す。
+    let pull = gulp.next_multiple_of(CHUNK);
+    let minimum = (2 * pull + CHUNK).max(HEAD as usize + CHUNK);
+    let budget = (limit - delay as usize).saturating_sub(pull);
+    ahead.min(budget.max(minimum))
+}
+
 /// 開いている機器1つの、本体の側。
 pub struct Line {
     orders: SyncSender<ScheduledCommand>,
@@ -112,7 +125,12 @@ impl Source {
             ahead = ahead.min(most).max(least).min(FRAMES - CHUNK);
             // ブラウザが再開直後にまとめて取る分だけ増やす。通常の先読みには残さない。
             let filled = ring.filled();
-            let idle = filled + CHUNK > ahead && filled >= ring.prime().min(FRAMES - CHUNK);
+            let target = if cfg!(target_arch = "wasm32") {
+                web_target(ahead, lead, self.rate, ring.delay(), ring.gulp())
+            } else {
+                ahead
+            };
+            let idle = filled + CHUNK > target && filled >= ring.prime().min(FRAMES - CHUNK);
             if idle {
                 naps += 1;
                 if naps > STUCK {
@@ -354,6 +372,21 @@ mod tests {
         );
         let (sound, _) = expected(48_000, still as usize);
         assert_eq!(device.heard[2 * 128..sound.len()], sound[2 * 128..]);
+    }
+
+    #[test]
+    fn web_budget_keeps_two_pulls_and_does_not_cancel_recovery() {
+        for (rate, gulp, delay) in [(48_000, 481, 3072), (44_100, 441, 2823)] {
+            let lead = (rate as f32 * LEAD) as usize;
+            let target = |ahead, delay| web_target(ahead, lead, rate, delay, gulp);
+            let actual = target(lead, delay) / CHUNK * CHUNK;
+            assert_eq!(actual, 2 * 512 + CHUNK);
+            assert_eq!(target(lead, 0), lead);
+            assert_eq!(target(lead, rate / 10), lead);
+            assert_eq!(target(lead - CHUNK, 500), lead - CHUNK);
+            assert_eq!(target(lead * 3 / 2, delay), lead * 3 / 2);
+            assert_eq!(web_target(lead, lead, rate, delay, 1024), lead);
+        }
     }
 
     #[test]

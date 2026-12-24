@@ -5,7 +5,7 @@
 //! 描画の計算を待つスレッドがそれを拾い、戻れなくなるため。
 use super::feeder::{Line, Source, line};
 use super::ring::{FRAMES, Ring};
-use js_sys::{Array, JsString};
+use js_sys::{Array, Atomics, Int32Array, JsString, WebAssembly::Memory};
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::sleep;
@@ -138,13 +138,25 @@ pub fn feed() {
     };
     let Some(mut source) = source else { return };
     let ring = source.ring.clone();
-    let (mut beats, mut still) = (0, 0);
+    let memory = wasm_bindgen::memory().unchecked_into::<Memory>();
+    let counter =
+        Int32Array::new_with_byte_offset_and_length(&memory.buffer(), ring.taken_address(), 1);
+    let (mut last, mut still) = (ring.taken(), 0);
     source.run(|idle| {
         if idle {
-            if ring.beats() != beats {
-                (beats, still) = (ring.beats(), 0);
+            let taken = ring.taken();
+            if taken != last {
+                // 前の空き量の確認と待機の間に取られた分を見落とさない。
+                (last, still) = (taken, 0);
+                return true;
             }
-            sleep(if still < STILL { NAP } else { REST });
+            // 待つのは専用ワーカーだけ。取り出しの通知か期限で、空き量を調べ直す。
+            let nap = if still < STILL { NAP } else { REST };
+            if Atomics::wait_with_timeout(&counter, 0, taken as i32, nap.as_millis() as f64)
+                .is_err()
+            {
+                sleep(nap);
+            }
             still += 1;
         }
         true
