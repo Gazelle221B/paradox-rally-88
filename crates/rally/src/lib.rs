@@ -10,6 +10,7 @@ pub mod assist;
 pub mod car;
 pub mod envelope;
 pub mod ghosts;
+pub mod hazards;
 pub mod lap;
 pub mod mishap;
 pub mod nitro;
