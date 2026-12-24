@@ -105,6 +105,14 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
         .join("assets");
     if let Some([car, era]) = crate::native::night::pair(&folder, "")? {
         renderer.load_night(&ctx, &mut play, &car, &era)?;
+        if let Some([scene, model]) = crate::native::night::expedition(&folder, "")? {
+            renderer.load_expedition(&ctx, &mut play, &scene, &model)?;
+            if !play.visual().light
+                && let Some([scene, model]) = crate::native::night::expedition(&folder, "-hi")?
+            {
+                renderer.upgrade_expedition(&ctx, &scene, &model)?;
+            }
+        }
         if !play.visual().light
             && let Some([car, era]) = crate::native::night::pair(&folder, "-hi")?
         {

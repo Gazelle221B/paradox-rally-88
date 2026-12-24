@@ -26,8 +26,15 @@ export async function loadNight(game, options = {}) {
     return data;
   };
   const start = performance.now();
-  const pair = await Promise.all(['car-2', 'era-1980'].map(get));
-  game.load_night(...pair);
+  const extras = doc.querySelector('meta[name="pr88-local-expedition"]')?.content === '1';
+  const hires = extras && doc.querySelector('meta[name="pr88-local-expedition-hi"]')?.content === '1';
+  const packs = (extra, suffix = '') => Promise.all([
+    'car-2', 'era-1980', ...(extra ? ['era-ancient', 'buddy-default'] : []),
+  ].map(id => get(id + suffix)));
+  const pair = await packs(extras);
+  game.load_night(pair[0], pair[1]);
+  if (extras) game.load_expedition(pair[2], pair[3]);
+  state.expedition = extras;
   state.loaded = true;
   state.bytes = pair.reduce((sum, bytes) => sum + bytes.length, 0);
   state.loadMs = performance.now() - start;
@@ -36,8 +43,10 @@ export async function loadNight(game, options = {}) {
     if (tried || !high || !game.wants_hi()) return;
     tried = true;
     const start = performance.now();
-    const pair = await Promise.all(['car-2-hi', 'era-1980-hi'].map(get));
-    game.upgrade_night(...pair);
+    const pair = await packs(hires, '-hi');
+    game.upgrade_night(pair[0], pair[1]);
+    if (hires) game.upgrade_expedition(pair[2], pair[3]);
+    state.expeditionHi = hires;
     state.hi = true;
     state.hiBytes = pair.reduce((sum, bytes) => sum + bytes.length, 0);
     state.hiLoadMs = performance.now() - start;

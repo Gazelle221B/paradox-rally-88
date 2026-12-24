@@ -3,6 +3,21 @@
   "out": "assets",
   "credit": "Fan creation of Ailis by IZUMO.com",
   "triangle_limit": 50000,
+  "keep": {
+    "Ailis_hair": 0.31,
+    "Ailis_cloth": 0.165,
+    "Ailis_cloth_collar": 0.2,
+    "Ailis_cloth_trA": 0.145,
+    "Ailis_cloth_trB": 0.265,
+    "Ailis_eyeL": 1,
+    "Ailis_eyeR": 1,
+    "Ailis_headphone": 0.11,
+    "Ailis_skin": 0.138,
+    "Ailis_shoes": 0.04,
+    "Ailis_speakerA": 0.07,
+    "Ailis_speakerB": 0.07,
+    "Ailis_wristband": 0.08
+  },
   "texture_layers": 8,
   "texture_size": 1024,
   "expressions": ["aa", "ih", "ou", "ee", "oh", "blink", "happy", "angry", "sad", "relaxed", "surprised"]

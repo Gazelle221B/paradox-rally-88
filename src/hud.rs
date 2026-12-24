@@ -9,6 +9,7 @@ mod letters;
 mod meters;
 mod notices;
 mod traffic;
+mod warp;
 pub use traffic::Traffic;
 
 const SHADER: &str = include_str!("../shaders/hud.wgsl");
@@ -74,10 +75,40 @@ pub enum Scene {
     },
 }
 
+/// 新記録で上書きする前の自己ベストか、走りの設計にある目安との差。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Comparison {
+    Best(i64),
+    Target(i64),
+}
+impl Comparison {
+    pub(crate) fn lap(era: rally::track::Era, ms: u32, best: Option<u32>) -> Self {
+        use rally::track::Era::*;
+        if let Some(previous) = best {
+            return Self::Best(i64::from(ms) - i64::from(previous));
+        }
+        // docs/features/driving/design.md「目安タイム」。表示のみに使用。
+        let target = match era {
+            Ancient => 68_250,
+            Medieval => 65_560,
+            EarlyModern => 63_200,
+            Y1980 => 60_240,
+            Modern => 55_550,
+            NearFuture => 57_680,
+            FarFuture => 52_130,
+        };
+        Self::Target(i64::from(ms) - target)
+    }
+}
+
 /// 1フレームの画面表示に要る値の全部。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hud {
     pub traffic: Traffic,
+    pub(crate) overlay_menu: bool,
+    /// Use transparent captions over the rendered transition tube.
+    pub transition: bool,
+    pub(crate) comparison: Option<Comparison>,
     pub live: bool,
     pub scatter: f32,
     pub gentle: bool,
@@ -138,6 +169,9 @@ impl Look {
 
 fn compose(ink: &mut Ink, hud: &Hud) {
     let colors = hud.look.palette();
+    if hud.overlay_menu {
+        return;
+    }
     if hud.paused {
         // 真ん中の案内と屋根の印を隠し、止めたときの時計は残す。
         meters::clock(ink, colors, hud);
@@ -156,7 +190,11 @@ fn compose(ink: &mut Ink, hud: &Hud) {
             } else {
                 meters::dash(ink, colors, hud);
             }
-            notices::count(ink, colors, number);
+            if hud.transition && guide {
+                warp::launch(ink, colors, hud, number);
+            } else {
+                notices::count(ink, colors, number);
+            }
         }
         Scene::Drive => {
             traffic::draw(ink, colors, &hud.traffic);
@@ -183,7 +221,11 @@ fn compose(ink: &mut Ink, hud: &Hud) {
             ink.alpha = 1. - dark;
             meters::dash(ink, colors, hud);
             ink.alpha = 1.;
-            notices::gate(ink, colors, &gate, dark, hud.traffic.band);
+            if hud.transition {
+                warp::gate(ink, colors, hud, &gate);
+            } else {
+                notices::gate(ink, colors, &gate, dark, hud.traffic.band);
+            }
             meters::clock(ink, colors, hud);
         }
         Scene::Finish { warped } => notices::finish(ink, colors, hud, warped),

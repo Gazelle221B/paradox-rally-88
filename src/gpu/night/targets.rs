@@ -33,6 +33,8 @@ pub(super) struct Targets {
     pub mirror: View,
     pub mirror_depth: View,
     pub lighting: BindGroup,
+    array: View,
+    compare: wgpu::Sampler,
     pub mirror_lighting: BindGroup,
     pub color: Option<View>,
     pub depth: Option<View>,
@@ -41,6 +43,23 @@ pub(super) struct Targets {
     pub bytes: u64,
 }
 impl Targets {
+    pub(super) fn environment(
+        &self,
+        d: &Device,
+        pipes: &pipeline::Pipes,
+        cube: &View,
+    ) -> BindGroup {
+        bind(
+            d,
+            &pipes.layouts.light,
+            &[
+                Image(&self.array),
+                Sampler(&self.compare),
+                Image(cube),
+                Image(&self.mirror),
+            ],
+        )
+    }
     pub fn new(
         d: &Device,
         main: &super::super::Targets,
@@ -109,6 +128,8 @@ impl Targets {
             shadows,
             lighting: lighting(&mirror),
             mirror_lighting: lighting(&blank),
+            array,
+            compare,
             mirror,
             mirror_depth,
             color,

@@ -18,7 +18,7 @@ export async function packageWeb({ pkg = join(root, 'web/pkg'), dist = join(root
   });
   if (previous && !previous.isDirectory()) throw Error('dist/ が通常のフォルダではない');
   const files = new Map();
-  for (const name of ['index.html', 'style.css', 'icon.svg', 'manifest.json', 'pr88-sw.js', 'audio-worklet.js']) {
+  for (const name of ['index.html', 'style.css', 'menu.css', 'icon.svg', 'manifest.json', 'pr88-sw.js', 'audio-worklet.js']) {
     files.set(name, await readFile(join(root, 'web', name)));
   }
   if (dev) {

@@ -38,6 +38,9 @@ pub(super) fn verge(track: &Track, era: Era, s: f64) -> f64 {
 }
 
 pub(super) fn mesh(track: &Track, era: Era) -> Mesh {
+    if era == Era::Ancient {
+        return super::basalt::mesh(track);
+    }
     let look = look(era);
     let spots = spots(track, era);
     let low = spots.iter().fold(Vec3::MAX, |a, s| a.min(s.at));

@@ -1,5 +1,9 @@
 use super::*;
 
+/// 揺れる骨と、当たりの球の上限。アイリスは79本と163個。
+const MAX_SPRINGS: usize = 128;
+const MAX_COLLIDERS: usize = 256;
+
 #[derive(Default)]
 pub(super) struct Writer(pub Vec<u8>);
 impl Writer {
@@ -63,8 +67,8 @@ impl Rig {
         if !(1..=MAX_NODES).contains(&nodes)
             || self.humanoid.len() > 256
             || self.expressions.len() > 128
-            || self.springs.len() > 64
-            || self.colliders.len() > 32
+            || self.springs.len() > MAX_SPRINGS
+            || self.colliders.len() > MAX_COLLIDERS
             || !finite(&self.orientation)
             || self.credit != CREDIT
             || ["hips", "head"]
@@ -109,7 +113,7 @@ impl Rig {
                 || !(0.0..=4.).contains(&s.stiffness)
                 || !(0.0..=1.).contains(&s.drag)
                 || !s.gravity.iter().all(|v| v.is_finite())
-                || s.colliders.len() > 32
+                || s.colliders.len() > MAX_COLLIDERS
                 || s.colliders.iter().any(|&i| i >= self.colliders.len())
             {
                 return Err("invalid buddy spring".into());
@@ -212,18 +216,22 @@ impl Rig {
                 return Err("duplicate bone".into());
             }
         }
-        for _ in 0..r.count(32)? {
+        for _ in 0..r.count(MAX_COLLIDERS)? {
             rig.colliders.push(Collider {
                 node: r.u32()? as usize,
                 offset: r.pod()?,
                 radius: r.pod()?,
             });
         }
-        for _ in 0..r.count(64)? {
+        for _ in 0..r.count(MAX_SPRINGS)? {
             let node = r.u32()? as usize;
             let [stiffness, drag, radius] = r.pod::<[f32; 3]>()?;
             let gravity = r.pod()?;
-            let colliders = r.list::<u32>(32)?.into_iter().map(|v| v as usize).collect();
+            let colliders = r
+                .list::<u32>(MAX_COLLIDERS)?
+                .into_iter()
+                .map(|v| v as usize)
+                .collect();
             rig.springs.push(Spring {
                 node,
                 stiffness,

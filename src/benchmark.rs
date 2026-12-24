@@ -192,6 +192,11 @@ pub fn run(options: &Options) -> Result<(), String> {
     let loading = Instant::now();
     let [car, era] = crate::native::night::pair(&folder, "")?.ok_or("基本の車と街がありません")?;
     renderer.load_night(&ctx, &mut play, &car, &era)?;
+    let mut extra_bytes = 0;
+    if let Some([terrain, buddy]) = crate::native::night::expedition(&folder, "")? {
+        renderer.load_expedition(&ctx, &mut play, &terrain, &buddy)?;
+        extra_bytes = terrain.len() + buddy.len();
+    }
     let base_ms = loading.elapsed().as_secs_f64() * 1000.;
     let mut hi_bytes = 0;
     if !start.visual.light {
@@ -199,6 +204,10 @@ pub fn run(options: &Options) -> Result<(), String> {
             crate::native::night::pair(&folder, "-hi")?.ok_or("車と街の追加画像がありません")?;
         hi_bytes = car_hi.len() + era_hi.len();
         renderer.upgrade_night(&ctx, &car_hi, &era_hi)?;
+        if let Some([terrain, buddy]) = crate::native::night::expedition(&folder, "-hi")? {
+            renderer.upgrade_expedition(&ctx, &terrain, &buddy)?;
+            hi_bytes += terrain.len() + buddy.len();
+        }
     }
     ctx.device
         .poll(wgpu::PollType::wait_indefinitely())
@@ -217,7 +226,7 @@ pub fn run(options: &Options) -> Result<(), String> {
             || attempts > wanted.saturating_mul(60).saturating_add(3600)
         {
             return Err(format!(
-                "最終直線の描画を{}回しか測れませんでした",
+                "測る区間の描画を{}回しか記録できませんでした",
                 rows.len()
             ));
         }
@@ -243,7 +252,12 @@ pub fn run(options: &Options) -> Result<(), String> {
         state["completionMs"] = (end.duration_since(begin).as_secs_f64() * 1000.).into();
         state["gpuWaitMs"] = (end.duration_since(submitted).as_secs_f64() * 1000.).into();
         state["attempt"] = attempts.into();
-        let night = state["night"] == true;
+        // 80年代は最終直線、古代は景色が出ている間を測る。
+        let night = if start.era == rally::track::Era::Ancient {
+            state["ancientScenery"] == true
+        } else {
+            state["night"] == true
+        };
         let running = state["phase"] == "running" || start.visual.photo.is_some();
         if night && running {
             trial_detailed = true;
@@ -272,9 +286,9 @@ pub fn run(options: &Options) -> Result<(), String> {
         "adapter":ctx.describe(),"integratedRequested":options.integrated,"gpuTimestampAvailable":ctx.can_time(),
         "width":width,"height":height,"quality":if start.visual.light {"light"} else {"standard"},
         "mirror":start.visual.mirror(),"msaa":start.visual.msaa(),"blur":start.visual.blur(),
-        "photo":start.visual.photo,"simulationDt":simulation_dt,"warmupFrames":warmup,
+        "photo":start.visual.photo,"era":format!("{:?}",start.era),"simulationDt":simulation_dt,"warmupFrames":warmup,
         "measuredFrames":rows.len(),"attempts":attempts,"resets":resets,
-        "basePackBytes":car.len()+era.len(),"hiPackBytes":hi_bytes,"baseReadyMs":base_ms,"hiReadyMs":load_ms,
+        "basePackBytes":car.len()+era.len()+extra_bytes,"hiPackBytes":hi_bytes,"baseReadyMs":base_ms,"hiReadyMs":load_ms,
         "totalWallSeconds":began.elapsed().as_secs_f64(),"summary":summarize(&rows),"frames":rows,
         "limitations":["GPU completion throughput is not presented FPS or vsync pacing.",
             "GPU stage timestamps can lag the current frame.","No wasm memory or browser download timing in a native run.",

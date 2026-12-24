@@ -51,7 +51,14 @@ fn grain(p:vec2f)->f32{return fract(52.982*fract(dot(p,vec2f(0.06711,0.00583))))
     let edge=(q.uv-0.5)*2.;
     let vignette=smoothstep(0.28,1.87,dot(edge,edge));
     let bloom=min(vec3f(2.9),textureSampleLevel(halo,linear_sampler,q.uv,0.).rgb);
-    var c=(antialias(q.uv)+bloom*select(0.13,g.sun.w,g.sun.w>0.))*g.film.x*(1.-0.3*vignette);
+    var sharp=antialias(q.uv);
+    // Keep the middle of the road, lettering and in-car feed sharp.
+    if(g.film.w<0. && vignette>0.01){
+        let shift=-g.film.w*edge*g.size.zw*(0.36+vignette*2.75);
+        let fringes=vec3f(sample_color(q.uv+shift).r,sharp.g,sample_color(q.uv-shift).b);
+        sharp=mix(sharp,fringes,0.82*vignette);
+    }
+    var c=(sharp+bloom*select(0.13,g.sun.w,g.sun.w>0.))*g.film.x*(1.-0.3*vignette);
     // 光の山は画面の縁に寄せ、路面と表示の明暗を保つ。
     c+=vec3f(0.32,0.69,0.95)*g.film.z*(0.15+vignette);
     c=pow(aces(max(c,vec3f(0.))),vec3f(0.454545));

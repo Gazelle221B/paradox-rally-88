@@ -58,7 +58,18 @@ pub(super) fn run(path: &Path, list: bool) -> Result<()> {
     if paths.iter().any(|p| p.exists()) {
         return Err("buddy output already exists".into());
     }
-    let (b, hi) = convert(&avatar)?;
+    let mut keep = BTreeMap::new();
+    for (name, share) in cfg["keep"].as_object().into_iter().flatten() {
+        let share = share
+            .as_f64()
+            .filter(|x| (0. ..=1.).contains(x))
+            .ok_or("keep must be between 0 and 1")?;
+        if !avatar.nodes.iter().any(|n| n.name == *name) {
+            return Err(format!("keep names an unknown node: {name}"));
+        }
+        keep.insert(name.clone(), share);
+    }
+    let (b, hi) = convert(&avatar, &keep)?;
     let (base, high) = b.write(&hi)?;
     for (path, bytes) in paths.iter().zip([&base, &high]) {
         fs::File::create_new(path)
@@ -77,11 +88,12 @@ pub(super) fn run(path: &Path, list: bool) -> Result<()> {
     Ok(())
 }
 
-fn selected(a: &Avatar) -> Result<Vec<Vec<u32>>> {
-    let positions: Vec<_> = a.vertices.iter().map(|v| v.position).collect();
-    let adapter = meshopt::VertexDataAdapter::new(bytemuck::cast_slice(&positions), 12, 0)
-        .map_err(|e| e.to_string())?;
-    let mut locks = vec![false; positions.len()];
+fn trace() -> bool {
+    std::env::var_os("PR88_BAKE_TRACE").is_some()
+}
+/// `keep` は、節の名前ごとに残す三角形の割合。書かれていない部品は、残りを同じ割合で分ける。
+fn selected(a: &Avatar, keep: &BTreeMap<String, f64>) -> Result<Vec<Vec<u32>>> {
+    let mut locks = vec![false; a.vertices.len()];
     for p in &a.parts {
         for morph in &p.morphs {
             for d in morph {
@@ -106,53 +118,109 @@ fn selected(a: &Avatar) -> Result<Vec<Vec<u32>>> {
     if fixed > buddy::MAX_TRIANGLES {
         return Err(format!("expression meshes alone exceed budget: {fixed}"));
     }
-    let ratio = ((buddy::MAX_TRIANGLES - fixed) as f64 / (total - fixed).max(1) as f64).min(1.);
-    let attrs: Vec<f32> = a
-        .vertices
+    let named: Vec<_> = a
+        .parts
         .iter()
-        .flat_map(|v| {
-            v.uv.into_iter()
-                .chain(v.weights)
-                .chain(v.joints.map(|j| j as f32))
-        })
+        .map(|p| keep.get(&a.nodes[p.node].name).copied())
         .collect();
+    let (mut promised, mut open) = (0., total - fixed);
+    for (p, share) in a.parts.iter().zip(&named) {
+        if let Some(share) = share
+            && !p.indices.iter().any(|i| locks[*i as usize])
+        {
+            promised += (p.indices.len() / 3) as f64 * share;
+            open -= p.indices.len() / 3;
+        }
+    }
+    let left = (buddy::MAX_TRIANGLES - fixed) as f64 - promised;
+    if left < 0. {
+        return Err("keep asks for more triangles than the budget".into());
+    }
+    let ratio = (left / open.max(1) as f64).min(1.) * 0.88;
     let mut out = Vec::new();
-    for p in &a.parts {
+    for (p, share) in a.parts.iter().zip(named) {
         if p.indices.len() < 6 || p.indices.iter().any(|i| locks[*i as usize]) {
             out.push(p.indices.clone());
             continue;
         }
-        let target = ((p.indices.len() as f64 * ratio * 0.95) as usize / 3 * 3).max(3);
-        let mut reduced = p.indices.clone();
-        for error in [0.01, 0.05, 0.2, 1.] {
-            reduced = meshopt::simplify_with_attributes_and_locks(
-                &p.indices,
+        let target = ((p.indices.len() as f64 * share.unwrap_or(ratio)) as usize / 3 * 3).max(3);
+        // 使う頂点だけを渡す。ほかの部品にある同じ位置の頂点まで渡すと、
+        // 複雑な継ぎ目と見なされて、減らせなくなる。
+        let used: Vec<u32> = p
+            .indices
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let local: Vec<u32> = p
+            .indices
+            .iter()
+            .map(|i| used.binary_search(i).unwrap_or(0) as u32)
+            .collect();
+        let source = || used.iter().map(|i| &a.vertices[*i as usize]);
+        let positions: Vec<_> = source().map(|v| v.position).collect();
+        let attrs: Vec<f32> = source()
+            .flat_map(|v| {
+                v.uv.into_iter()
+                    .chain(v.weights)
+                    .chain(v.joints.map(|j| j as f32))
+            })
+            .collect();
+        let adapter = meshopt::VertexDataAdapter::new(bytemuck::cast_slice(&positions), 12, 0)
+            .map_err(|e| e.to_string())?;
+        let free = vec![false; used.len()];
+        let mut reduced = local.clone();
+        // 継ぎ目をまたいで減らすと、細い所に穴が開く。まず継ぎ目を守り、届かないときだけ緩める。
+        use meshopt::SimplifyOptions as Mode;
+        for (mode, error) in [
+            (Mode::None, 0.01),
+            (Mode::None, 0.05),
+            (Mode::None, 0.2),
+            (Mode::Permissive, 0.05),
+            (Mode::Permissive, 1.),
+        ] {
+            let next = meshopt::simplify_with_attributes_and_locks(
+                &local,
                 &adapter,
                 &attrs,
                 &[0.1, 0.1, 0.5, 0.5, 0.5, 0.5, 2., 2., 2., 2.],
                 40,
-                &locks,
+                &free,
                 target,
                 error,
-                meshopt::SimplifyOptions::Permissive,
+                mode,
                 None,
             );
-            if reduced.len() <= target + 3 {
+            if next.len() < reduced.len() {
+                reduced = next;
+            }
+            if trace() {
+                eprintln!(
+                    "{} {mode:?} {error} {} target {} -> {}",
+                    a.nodes[p.node].name,
+                    local.len() / 3,
+                    target / 3,
+                    reduced.len() / 3
+                );
+            }
+            if reduced.len() <= target + target / 20 + 3 {
                 break;
             }
         }
-        out.push(reduced);
+        out.push(reduced.into_iter().map(|i| used[i as usize]).collect());
     }
     if out.iter().map(|i| i.len() / 3).sum::<usize>() > buddy::MAX_TRIANGLES {
-        return Err(
-            "cannot reduce avatar within triangle budget while preserving expressions".into(),
-        );
+        let counts: Vec<_> = out.iter().map(|i| i.len() / 3).collect();
+        return Err(format!(
+            "cannot reduce avatar within triangle budget: {counts:?}"
+        ));
     }
     Ok(out)
 }
 
-pub(super) fn convert(a: &Avatar) -> Result<(Buddy, Vec<u8>)> {
-    let selected = selected(a)?;
+pub(super) fn convert(a: &Avatar, keep: &BTreeMap<String, f64>) -> Result<(Buddy, Vec<u8>)> {
+    let selected = selected(a, keep)?;
     let mut b = Buddy::default();
     b.rig.nodes = a
         .nodes
@@ -197,7 +265,6 @@ pub(super) fn convert(a: &Avatar) -> Result<(Buddy, Vec<u8>)> {
     b.rig.colliders = a
         .colliders
         .iter()
-        .take(32)
         .map(|c| buddy::Collider {
             node: c.node,
             offset: c.offset,
@@ -207,14 +274,13 @@ pub(super) fn convert(a: &Avatar) -> Result<(Buddy, Vec<u8>)> {
     b.rig.springs = a
         .springs
         .iter()
-        .take(64)
         .map(|s| buddy::Spring {
             node: s.node,
             stiffness: s.stiffness,
             drag: s.drag,
             gravity: s.gravity,
             radius: s.radius,
-            colliders: s.colliders.iter().copied().filter(|i| *i < 32).collect(),
+            colliders: s.colliders.clone(),
         })
         .collect();
     let ids: BTreeSet<_> = a
@@ -352,12 +418,10 @@ pub(super) fn convert(a: &Avatar) -> Result<(Buddy, Vec<u8>)> {
                         joints.get(&(v.joints[k] as usize)).copied().unwrap_or(0)
                     }),
                     weights,
-                    normal: [
-                        (v.normal[0] * 127.).round() as i8,
-                        (v.normal[1] * 127.).round() as i8,
-                        (v.normal[2] * 127.).round() as i8,
-                        0,
-                    ],
+                    normal: {
+                        let n = v.normal.map(|x| (x * 127.).round() as i8);
+                        [n[0], n[1], n[2], 0]
+                    },
                     material: mat,
                     reserved: 0,
                 });
@@ -460,20 +524,24 @@ mod tests {
     #[test]
     fn expression_mesh_keeps_its_authored_triangles() {
         let a = triangle();
-        assert_eq!(selected(&a).unwrap(), vec![vec![0, 1, 2]]);
+        assert_eq!(selected(&a, &BTreeMap::new()).unwrap(), vec![vec![0, 1, 2]]);
     }
     #[test]
     fn an_expression_mesh_over_budget_is_rejected() {
         let mut a = triangle();
         a.parts[0].indices = [0, 1, 2].repeat(50001);
-        assert!(selected(&a).unwrap_err().contains("expression meshes"));
+        assert!(
+            selected(&a, &BTreeMap::new())
+                .unwrap_err()
+                .contains("expression meshes")
+        );
     }
     #[test]
     #[ignore = "authorized local VRM is required"]
     fn default_avatar_bakes_and_roundtrips() {
         let path = std::env::var("PR88_TEST_AVATAR").unwrap();
         let a = pr88_import::read_default_vrm(&fs::read(path).unwrap()).unwrap();
-        let (b, hi) = convert(&a).unwrap();
+        let (b, hi) = convert(&a, &BTreeMap::new()).unwrap();
         let original: BTreeSet<_> = a
             .vertices
             .iter()
@@ -484,7 +552,7 @@ mod tests {
                 .iter()
                 .all(|v| original.contains(&v.map(f32::to_bits)))
         );
-        let picked = selected(&a).unwrap();
+        let picked = selected(&a, &BTreeMap::new()).unwrap();
         for (part, indices) in a.parts.iter().zip(picked) {
             if !part.morphs.is_empty() {
                 assert_eq!(part.indices, indices)

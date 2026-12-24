@@ -60,14 +60,14 @@ const Y1980: Look = Look {
 };
 
 const ANCIENT: Look = Look {
-    road: [matte(134, 104, 74), matte(142, 111, 79)],
+    road: [matte(146, 140, 133), matte(152, 145, 137)],
     line: matte(176, 146, 106),
     dash: matte(120, 92, 66),
     kerb: [matte(92, 58, 42), matte(224, 208, 176)],
-    verge: [matte(92, 84, 58), matte(99, 90, 62)],
-    wall: [matte(110, 84, 66), matte(116, 90, 70)],
-    wall_top: matte(150, 122, 92),
-    deck: matte(92, 72, 60),
+    verge: [matte(84, 74, 61), matte(101, 85, 61)],
+    wall: [matte(61, 58, 56), matte(72, 64, 56)],
+    wall_top: matte(121, 99, 73),
+    deck: matte(64, 59, 55),
     pillar: matte(104, 82, 68),
     arch: matte(124, 98, 80),
     board: Paint::light([232, 206, 150], 0.25),

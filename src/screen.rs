@@ -73,6 +73,17 @@ impl Screen {
     pub fn wants_hi(&self) -> bool {
         self.gpu.wants_hi()
     }
+    pub fn load_expedition(
+        &mut self,
+        play: &mut Play,
+        ancient: &[u8],
+        buddy: &[u8],
+    ) -> Result<(), String> {
+        self.gpu.load_expedition(&self.ctx, play, ancient, buddy)
+    }
+    pub fn upgrade_expedition(&mut self, ancient: &[u8], buddy: &[u8]) -> Result<(), String> {
+        self.gpu.upgrade_expedition(&self.ctx, ancient, buddy)
+    }
     pub fn load_night(&mut self, play: &mut Play, car: &[u8], era: &[u8]) -> Result<(), String> {
         self.gpu.load_night(&self.ctx, play, car, era)
     }

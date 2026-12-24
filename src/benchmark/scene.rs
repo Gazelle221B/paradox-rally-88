@@ -133,3 +133,97 @@ fn drawing_budget_and_live_with_local_assets() {
             .unwrap();
     }
 }
+
+/// 相棒と古代を足した状態で2周する。小窓が開いている回も数える。
+#[test]
+#[ignore = "BC対応GPUと手元の8本の pak が必要。PR88_ART_DIR に置き場を指定"]
+fn two_eras_with_the_companion_stay_in_budget() {
+    let folder = PathBuf::from(std::env::var_os("PR88_ART_DIR").unwrap());
+    let night = |suffix| {
+        crate::native::night::pair(&folder, suffix)
+            .unwrap()
+            .unwrap()
+    };
+    let extra = |suffix| {
+        crate::native::night::expedition(&folder, suffix)
+            .unwrap()
+            .unwrap()
+    };
+    let ctx = block(Context::request(&gpu::instance(), None)).unwrap();
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    for light in [false, true] {
+        let size = if light { (1280, 720) } else { (1920, 1080) };
+        let mut start = Start::load().unwrap();
+        start.mute = true;
+        for (key, value) in [
+            ("first88", "off"),
+            ("laps", "2"),
+            ("quality", if light { "light" } else { "standard" }),
+        ] {
+            start.set(key, value).unwrap();
+        }
+        start.pilot = Some(rally::pilot::Skill::Ideal);
+        start.seed = 88;
+        let mut models = Models::default();
+        let mut play = Play::new(&mut models, start).unwrap();
+        let mut renderer = Renderer::new(&ctx, format, size.0, size.1, models);
+        let [car, city] = night("");
+        renderer.load_night(&ctx, &mut play, &car, &city).unwrap();
+        let [land, model] = extra("");
+        renderer
+            .load_expedition(&ctx, &mut play, &land, &model)
+            .unwrap();
+        if !light {
+            let [car, city] = night("-hi");
+            renderer.upgrade_night(&ctx, &car, &city).unwrap();
+            let [land, model] = extra("-hi");
+            renderer.upgrade_expedition(&ctx, &land, &model).unwrap();
+        }
+        let view = gpu::target(
+            &ctx.device,
+            "M4 budget",
+            size,
+            format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        )
+        .create_view(&Default::default());
+        let limits = if light {
+            [200, 350, 500_000]
+        } else {
+            [250, 600, 1_500_000]
+        };
+        // 80年代、古代、トンネルの順。
+        let (mut peak, mut seen, mut live) = ([[0; 3]; 3], [0; 3], 0);
+        play.begin();
+        for tick in 0..20_000 {
+            play.advance(1. / 60.);
+            let picture = play.picture(16. / 9.);
+            let inset = picture.live.is_some();
+            if tick % 3 != 0 && !inset {
+                continue;
+            }
+            let s = renderer.render(&ctx, &view, &picture);
+            ctx.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            let world = if s.warp { 2 } else { usize::from(s.ancient) };
+            seen[world] += 1;
+            live += u32::from(inset);
+            assert!(s.avatar && s.avatar_triangles > 40_000);
+            for (top, n) in peak[world]
+                .iter_mut()
+                .zip([s.main_draws, s.draws, s.triangles])
+            {
+                *top = n.max(*top);
+            }
+            if play.observe()["phase"] == "finished" {
+                break;
+            }
+        }
+        println!("light={light} seen={seen:?} live={live} peak={peak:?} limits={limits:?}");
+        assert!(seen.iter().all(|&n| n > 30) && live > 30);
+        for row in peak {
+            assert!(row.iter().zip(limits).all(|(n, limit)| *n <= limit));
+        }
+    }
+}

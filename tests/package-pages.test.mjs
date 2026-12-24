@@ -15,8 +15,8 @@ async function fixture(t) {
   const dist = join(root,'dist'), assets = join(root,'pak'), release = join(root,'release.json'), output = join(root,'site');
   const put = async (name,b='fixture') => { const p=join(dist,name);await mkdir(dirname(p),{recursive:true});await writeFile(p,b); };
   await mkdir(assets);
-  for (const name of ['style.css','icon.svg','audio-worklet.js','pr88-sw.js']) await put(name);
-  await put('index.html','<head><link href="./style.css"><script src="./pages-start.js"></script></head>');
+  for (const name of ['style.css','menu.css','icon.svg','audio-worklet.js','pr88-sw.js']) await put(name);
+  await put('index.html','<head><link href="./style.css"><link href="./menu.css"><script src="./pages-start.js"></script></head>');
   await put('pages-start.js',"import('./bridge.js'); new URL('pr88-sw.js', location.href)");
   await put('bridge.js',"import './pkg/pr88.js'; new URL('./audio-worklet.js', location.href)");
   await put('pkg/pr88.js',`import { startWorkers } from './${worker}'; new URL('pr88_bg.wasm', import.meta.url);`);
@@ -33,9 +33,10 @@ test('only runtime files are included with hashes and rewritten references',asyn
   const html=await readFile(join(f.output,'index.html'),'utf8');
   assert.ok(html.includes(result.manifestFile));
   const m=JSON.parse(await readFile(join(f.output,result.manifestFile),'utf8'));
-  assert.equal(m.runtime.length,9);
+  assert.equal(m.runtime.length,10);
   for(const row of m.runtime){const bytes=await readFile(join(f.output,row.file));assert.equal(digest(bytes),row.sha256);assert.equal(bytes.length,row.bytes);if(!['index.html','pr88-sw.js'].includes(row.name))assert.ok(row.file.includes(row.sha256));}
   const find=n=>m.runtime.find(r=>r.name===n).file;
+  assert.ok((await readFile(join(f.output,'index.html'),'utf8')).includes(find('menu.css')));
   const glue=await readFile(join(f.output,find('pkg/pr88.js')),'utf8');
   assert.ok(glue.includes(find('pkg/pr88_bg.wasm').slice(4)));
   assert.ok(glue.includes(find('pkg/'+worker).slice(4)));

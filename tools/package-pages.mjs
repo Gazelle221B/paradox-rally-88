@@ -113,7 +113,7 @@ export async function packagePages({ dist = join(root, 'dist'), assets = join(ro
   await emit('pkg/pr88_bg.wasm');
   await emit('pkg/' + matches[0][1]);
   await emit('pkg/pr88.js', true);
-  for (const name of ['audio-worklet.js', 'icon.svg', 'style.css']) await emit(name);
+  for (const name of ['audio-worklet.js', 'icon.svg', 'style.css', 'menu.css']) await emit(name);
   await emit('bridge.js', true);
   await emit('pages-start.js', true);
   await emit('pr88-sw.js', true, true);

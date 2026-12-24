@@ -6,12 +6,19 @@ use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
 };
 type Pair = [Vec<u8>; 2];
+type Details = (Option<Pair>, Option<Pair>);
 pub struct Pending {
     folder: Option<PathBuf>,
-    reader: Option<Receiver<Result<Option<Pair>, String>>>,
+    reader: Option<Receiver<Result<Details, String>>>,
 }
 pub(crate) fn pair(folder: &Path, suffix: &str) -> Result<Option<Pair>, String> {
-    let paths = ["car-2", "era-1980"].map(|id| folder.join(format!("{id}{suffix}.pak")));
+    fetch(folder, suffix, ["car-2", "era-1980"])
+}
+pub(crate) fn expedition(folder: &Path, suffix: &str) -> Result<Option<Pair>, String> {
+    fetch(folder, suffix, ["era-ancient", "buddy-default"])
+}
+fn fetch(folder: &Path, suffix: &str, ids: [&str; 2]) -> Result<Option<Pair>, String> {
+    let paths = ids.map(|id| folder.join(format!("{id}{suffix}.pak")));
     if paths.iter().all(|p| !p.exists()) {
         return Ok(None);
     }
@@ -51,9 +58,14 @@ impl Pending {
             }
             let start = std::time::Instant::now();
             screen.load_night(play, &car, &era)?;
+            let mut extra = 0;
+            if let Some([terrain, buddy]) = expedition(&folder, "")? {
+                screen.load_expedition(play, &terrain, &buddy)?;
+                extra = terrain.len() + buddy.len();
+            }
             println!(
                 "visual base bytes={} install_ms={:.2}",
-                car.len() + era.len(),
+                car.len() + era.len() + extra,
                 start.elapsed().as_secs_f64() * 1000.
             );
             if screen.wants_hi() {
@@ -67,14 +79,21 @@ impl Pending {
             let (sender, receiver) = mpsc::channel();
             self.reader = Some(receiver);
             std::thread::spawn(move || {
-                let _ = sender.send(pair(&folder, "-hi"));
+                let result = pair(&folder, "-hi")
+                    .and_then(|night| expedition(&folder, "-hi").map(|extra| (night, extra)));
+                let _ = sender.send(result);
             });
         }
         if let Some(reader) = &self.reader {
             match reader.try_recv() {
                 Ok(result) => {
                     self.reader = None;
-                    if let Some([car, era]) = result? {
+                    let (city, extra) = result?;
+                    if let Some([terrain, buddy]) = extra {
+                        screen.upgrade_expedition(&terrain, &buddy)?;
+                        println!("expedition hi bytes={}", terrain.len() + buddy.len());
+                    }
+                    if let Some([car, era]) = city {
                         screen.upgrade_night(&car, &era)?;
                         println!("visual hi bytes={}", car.len() + era.len());
                     }
@@ -110,6 +129,14 @@ mod tests {
         std::fs::write(dir.join("era-1980.pak"), [4, 5]).unwrap();
         assert_eq!(pair(&dir, "").unwrap(), Some([vec![1, 2, 3], vec![4, 5]]));
         assert!(pair(&dir, "-hi").unwrap().is_none());
+        assert!(expedition(&dir, "").unwrap().is_none());
+        std::fs::write(dir.join("era-ancient.pak"), [6]).unwrap();
+        assert!(expedition(&dir, "").is_err());
+        std::fs::write(dir.join("buddy-default.pak"), [7]).unwrap();
+        assert_eq!(expedition(&dir, "").unwrap(), Some([vec![6], vec![7]]));
+        for file in ["era-ancient.pak", "buddy-default.pak"] {
+            std::fs::remove_file(dir.join(file)).unwrap();
+        }
         std::fs::write(dir.join("era-1980.pak"), []).unwrap();
         assert!(pair(&dir, "").is_err());
         for name in ["car-2.pak", "era-1980.pak"] {

@@ -1,0 +1,33 @@
+/* The live car stays visible beside the pit card. */
+#race-menu{--menu-paper:#f3ebdd;--menu-ink:#161a1c;--menu-fire:#ff5226;--menu-mint:#9ce2cf;position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:flex-start;padding:clamp(18px,4.5vw,72px);box-sizing:border-box;pointer-events:none;background:linear-gradient(90deg,#101519c9,transparent 69%);font-family:"BIZ UDPGothic","Yu Gothic UI","Hiragino Sans",sans-serif;color:var(--menu-paper)}
+#race-menu[hidden]{display:none}
+#race-menu .menu-panel{box-sizing:border-box;pointer-events:auto;display:flex;flex-direction:column;gap:11px;width:min(350px,38vw);max-height:calc(100dvh - 70px);overflow:auto;padding:26px 24px;background:#171d21ec;border-top:5px solid var(--menu-fire);box-shadow:0 12px 45px #0004}
+#race-menu .menu-mark{display:grid;grid-template-columns:1fr 104px;align-items:stretch;margin:-26px -24px 14px;font-family:Bahnschrift,"DIN Alternate","Arial Narrow",sans-serif;line-height:.94}
+#race-menu .menu-name{display:flex;align-items:center;background:var(--menu-fire);color:var(--menu-ink);padding:19px 18px;font-size:33px;font-weight:900;letter-spacing:-1.2px}
+#race-menu .menu-number{display:flex;align-items:center;justify-content:center;background:var(--menu-paper);color:var(--menu-ink);font-size:87px;letter-spacing:-7px;padding-right:7px}
+#race-menu h2{font-size:clamp(27px,4vh,42px);line-height:1.15;margin:0 0 5px;letter-spacing:.025em;font-weight:900}
+#race-menu p{margin:0}
+#race-menu .menu-eyebrow{font:700 12px/1.1 Bahnschrift,sans-serif;letter-spacing:.26em;color:var(--menu-mint);margin-bottom:2px}
+#race-menu .menu-detail{font-size:13px;line-height:1.85;color:#d4d7d3;margin-bottom:8px}
+#race-menu button{appearance:none;display:block;box-sizing:border-box;width:100%;border:1px solid #e7ecdf52;border-radius:0;background:#1d2529;color:var(--menu-paper);font-family:inherit;font-size:14px;line-height:1.5;font-weight:700;letter-spacing:.03em;text-align:left;cursor:pointer;padding:11px 13px;transition:background .12s,border-color .12s}
+#race-menu button:hover{border-color:var(--menu-paper);background:#354047}
+#race-menu button:focus-visible,#race-menu select:focus-visible,#race-menu input:focus-visible{outline:3px solid var(--menu-mint);outline-offset:3px}
+#race-menu button.menu-primary{background:var(--menu-fire);border-color:var(--menu-fire);color:var(--menu-ink);font-weight:900;font-size:16px;padding:13px;margin-top:6px}
+#race-menu button.menu-primary:hover{background:#ff754f;border-color:#ff754f}
+#race-menu .menu-links{display:flex;gap:8px}
+#race-menu .menu-links button{font-size:12px;text-align:center}
+#race-menu .menu-first-light{display:flex;gap:10px;align-items:center;font-size:13px;cursor:pointer;padding:5px 0}
+#race-menu input[type=checkbox]{accent-color:var(--menu-fire);width:18px;height:18px;margin:0}
+#race-menu .menu-shortcuts{color:#adb8bb;font-size:10px;line-height:1.8;padding-top:11px;margin-top:2px;border-top:1px solid #d6dfdf36}
+#race-menu .menu-sheet{width:min(395px,44vw)}
+#race-menu .menu-setting{display:grid;gap:6px;padding:7px 0;font-size:13px}
+#race-menu select{appearance:auto;box-sizing:border-box;width:100%;border:1px solid #7f9298;border-radius:0;padding:9px 10px;background:#202a2f;color:var(--menu-paper);font:inherit;cursor:pointer}
+#race-menu .menu-note{font-size:11px;color:var(--menu-mint);line-height:1.8}
+#race-menu .menu-time{font:600 clamp(40px,6vh,62px)/1.2 Bahnschrift,"DIN Alternate",monospace;letter-spacing:-1px;font-variant-numeric:tabular-nums;color:var(--menu-paper)}
+#race-menu .menu-stats{display:grid;grid-template-columns:1fr auto;gap:10px;margin:10px 0 6px;padding:15px 0;border-top:1px solid #d6dfdf36;border-bottom:1px solid #d6dfdf36;font-size:13px}
+#race-menu .menu-stats dt,#race-menu .menu-stats dd{margin:0}
+#race-menu .menu-stats dd{font-variant-numeric:tabular-nums;font-weight:800;color:var(--menu-mint)}
+#race-menu .menu-credit{line-height:1.9;font-size:16px;margin:20px 0;color:var(--menu-paper)}
+@media(max-height:760px){#race-menu{padding:22px 4vw}#race-menu .menu-panel{max-height:calc(100dvh - 44px);gap:8px;padding:21px}#race-menu .menu-mark{margin:-21px -21px 10px;grid-template-columns:1fr 90px}#race-menu .menu-name{font-size:29px}#race-menu .menu-number{font-size:75px}#race-menu .menu-detail{margin-bottom:3px}#race-menu button{padding:9px 12px}#race-menu button.menu-primary{padding:11px}#race-menu .menu-setting{gap:3px;padding:4px 0}}
+@media(max-width:740px){#race-menu{align-items:flex-end;background:linear-gradient(0deg,#101519dc,transparent 90%);padding:18px}#race-menu .menu-panel,#race-menu .menu-sheet{width:min(100%,360px);max-height:76dvh}#race-menu .menu-detail{font-size:12px}#race-menu .menu-name{font-size:28px}#race-menu .menu-panel{padding:19px}#race-menu .menu-mark{margin:-19px -19px 9px}}
+@media(prefers-reduced-motion:reduce){#race-menu button{transition:none}}
