@@ -3,15 +3,18 @@
 //! 前後の式は `docs/features/driving/design.md` の「走行モデルの式」、
 //! 位置の進め方は `docs/tech/simulation.md` の「進め方」が正。
 //!
-//! 1回は、次の順に呼ぶ。壁との当たりは、2 と 3 のあいだで [`Move`] をなぞって調べる。
+//! ゲームは [`Car::advance`] を1回に1度呼ぶ。中では、舵とドリフトを動かしてから、次の順に進める。
+//! 壁との当たりは、2 と 3 のあいだで [`Move`] をなぞって調べる。
 //!
 //! 1. [`Car::next_speed`] — ペダルから、次の速さ
 //! 2. [`Car::plan`] — その速さと、車が描く線の曲率から、1回ぶんの移動
 //! 3. [`Car::apply`] — 移動を車に入れる
 
-use crate::track::{Road, Track};
-use crate::tuning::Tuning;
+use crate::Controls;
+use crate::track::{Drift, Edge, Era, Road, Track};
+use crate::tuning::{MPH, Tuning};
 use libm::{cos, sin, tan};
+use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Car {
@@ -19,10 +22,14 @@ pub struct Car {
     pub s: f64,
     /// 中心線からの左右のずれ。左が正。
     pub n: f64,
-    /// 進む向きと、コースの接線の角度。左が正。
+    /// 進む向きと、コースの接線の角度。左が正。1回転しても巻き直さない。
     pub psi: f64,
     /// 0 以上。
     pub v: f64,
+    /// 車体の向きと、進む向きの差。左が正。車体の向きは `psi + slip`。
+    pub slip: f64,
+    /// 舵。−1〜1 で、左が正。
+    pub steer: f64,
     /// この周に進んだ距離。巻き直さない。逆走すると減り、負にもなる。
     pub dist: f64,
     /// `dist` の最大。減らない。
@@ -49,8 +56,7 @@ impl Pedals {
 
     /// 範囲の外は端に、数でない値は 0 にする。
     pub fn new(throttle: f64, brake: f64) -> Self {
-        let bounded = |x: f64| if x.is_nan() { 0.0 } else { x.clamp(0.0, 1.0) };
-        Self::of(bounded(throttle), bounded(brake))
+        Self::of(bounded(throttle, 0.0, 1.0), bounded(brake, 0.0, 1.0))
     }
 
     pub fn throttle(self) -> f64 {
@@ -99,7 +105,9 @@ pub struct Move {
 
 /// 進む向きの加速度の内訳(m/s²)。
 struct Forces {
-    /// アクセル全開。最高速を超えていれば負。
+    /// アクセル全開で、車体の向きに推す力。最高速を超えていれば 0。
+    thrust: f64,
+    /// アクセル全開で、進む向きに効く分。最高速を超えていれば負。
     engine: f64,
     /// ペダルを離したときの減速。
     resist: f64,
@@ -117,6 +125,8 @@ impl Car {
             n: 0.0,
             psi: 0.0,
             v,
+            slip: 0.0,
+            steer: 0.0,
             dist,
             progress: dist,
             progress_v: v,
@@ -128,6 +138,26 @@ impl Car {
     /// レースの始まり。1周目も、トンネルから出てくる。
     pub fn start(track: &Track, tuning: &Tuning) -> Self {
         Self::at(track, 0.0, tuning.exit_speed, tuning.gauge_start)
+    }
+
+    /// 入力のとおりに1回進める。`controls` は、範囲に収めた物。
+    pub fn advance(
+        &mut self,
+        tuning: &Tuning,
+        track: &Track,
+        era: Era,
+        controls: &Controls,
+        boost: Boost,
+    ) {
+        self.turn_wheel(tuning, controls);
+        self.slide(tuning, controls.drift);
+        let road = track.road(era, self.s);
+        let pedals = Pedals::new(controls.throttle, controls.brake);
+        let v = self.next_speed(tuning, &road, pedals, boost);
+        let curvature = self.curvature(tuning, &road, pedals, boost, v);
+        let step = self.plan(tuning, &road, v, curvature);
+        self.apply(track, &step);
+        self.stay_inside(tuning, track, era);
     }
 
     /// 1回あとの速さ。`road` は、いまの `s` の道。
@@ -181,17 +211,93 @@ impl Car {
         }
     }
 
+    /// 舵を動かす。キーは時間をかけて、スティックは倒した所へすぐに動く。
+    fn turn_wheel(&mut self, tuning: &Tuning, controls: &Controls) {
+        self.steer = if controls.analog {
+            controls.steer
+        } else {
+            let step = 1.0 / (tuning.steer_time * tuning.hz);
+            approach(self.steer, controls.steer, step)
+        };
+    }
+
+    /// ドリフトの角度を動かす。舵を切った側へ車体が向き、後ろが外へ流れる。
+    fn slide(&mut self, tuning: &Tuning, drift: bool) {
+        let (target, time) = if drift && self.steer != 0.0 {
+            (tuning.drift_angle.copysign(self.steer), tuning.drift_in)
+        } else {
+            (0.0, tuning.drift_out)
+        };
+        let step = tuning.drift_angle / (time * tuning.hz);
+        self.slip = approach(self.slip, target, step);
+    }
+
+    /// 速さが `v` になる回に、車が描く線の曲率(1/m。左が正)。
+    ///
+    /// 曲がりたい強さは、舵の分と、斜めを向いた車体を推す力の分の和。
+    /// 和を【コーナーの限界】で抑えるので、ドリフトしても、限界速度は GDD の式のままになる。
+    /// 遅いときは、舵を切り切ったときの半径より小さくは回れない。
+    fn curvature(&self, tuning: &Tuning, road: &Road, pedals: Pedals, boost: Boost, v: f64) -> f64 {
+        let bend = |angle: f64| tan(angle) / tuning.wheelbase;
+        let square = ((self.v + v) / 2.0).powi(2);
+        let mut wanted = bend(self.steer * steer_range(tuning, self.v) * tuning.steer_angle);
+        if self.slip != 0.0 {
+            let push = pedals.throttle * (1.0 - pedals.brake);
+            let side = self.forces(tuning, road, boost).thrust * push * sin(self.slip);
+            if side != 0.0 {
+                wanted += side / square;
+            }
+        }
+        // 逆走では、車の左が、コースの右になる。
+        let mut force = corner_force(tuning, road, wanted * cos(self.psi));
+        if self.slip != 0.0 {
+            force *= drift_force(tuning, road);
+        }
+        let limit = bend(tuning.steer_angle).min(force / square);
+        wanted.clamp(-limit, limit)
+    }
+
+    /// 【暫定】走れる範囲の外へ出たら、縁の上へ戻し、外を向いていれば縁と平行に直す。
+    /// 中心線から離れすぎると、位置の式が成り立たないため。速さは変えない。
+    /// こすり、クラッシュ、路外の減速、落下を足す PR(M0 の 7)で、`sweep` に置き換える。
+    fn stay_inside(&mut self, tuning: &Tuning, track: &Track, era: Era) {
+        let road = track.road(era, self.s);
+        let side = 1.0_f64.copysign(self.n);
+        let edge = if side > 0.0 { road.left } else { road.right };
+        let verge = if edge == Edge::Verge {
+            tuning.verge_width
+        } else {
+            0.0
+        };
+        let limit = road.half_width + verge - tuning.car_width / 2.0;
+        if self.n.abs() <= limit {
+            return;
+        }
+        self.n = side * limit;
+        // 左の縁は左へ、右の縁は右へ測った角度にそろえて、左右を同じ式で見る。
+        let tilt = road.wall_tilt(self.n);
+        let outward = side * self.psi - tilt;
+        if sin(outward) > 0.0 {
+            self.psi = side * (tilt + (outward / PI - 0.5).ceil() * PI);
+        }
+    }
+
     fn forces(&self, tuning: &Tuning, road: &Road, boost: Boost) -> Forces {
         let ratio = self.v / (tuning.top_speed * boost.speed);
         let over = (tuning.overspeed_drag * (ratio - 1.0)).max(0.0);
-        let engine = if ratio < 1.0 {
+        let thrust = if ratio < 1.0 {
             let grip = road.grip.longitudinal * tuning.gravity * tuning.traction;
             (tuning.acceleration * (1.0 - ratio * ratio)).min(grip) * boost.acceleration
         } else {
-            -over
+            0.0
         };
         Forces {
-            engine,
+            thrust,
+            engine: if ratio < 1.0 {
+                thrust * cos(self.slip)
+            } else {
+                -over
+            },
             // 最高速を超えているときに、離したほうが速い、とならないように。
             resist: tuning.coast.max(over),
             brake: brake_force(tuning, road),
@@ -199,6 +305,36 @@ impl Car {
             slope: tuning.gravity * road.grade * cos(self.psi),
         }
     }
+}
+
+/// 範囲の外は端に、数でない値は 0 にする。
+pub(crate) fn bounded(x: f64, min: f64, max: f64) -> f64 {
+    if x.is_nan() { 0.0 } else { x.clamp(min, max) }
+}
+
+/// `from` から `to` へ、`step` までだけ近づける。
+fn approach(from: f64, to: f64, step: f64) -> f64 {
+    if (to - from).abs() <= step {
+        to
+    } else {
+        from + step.copysign(to - from)
+    }
+}
+
+/// 速さ `v` で切れる範囲。【最大の舵角】に対する割合。
+/// 止まっているときの 1 から、88 mph での値まで、速さに比例して狭まる。その先は狭まらない。
+pub fn steer_range(tuning: &Tuning, v: f64) -> f64 {
+    1.0 - (1.0 - tuning.steer_at_88) * (v / (88.0 * MPH)).min(1.0)
+}
+
+/// ドリフト中に、曲がる力の上限に掛ける倍率。限界速度は力の平方根に比例するので、2乗する。
+pub fn drift_force(tuning: &Tuning, road: &Road) -> f64 {
+    let speed = match road.zone.drift {
+        Some(Drift::Tight) => 1.0 + tuning.drift_tight,
+        Some(Drift::Gentle) => 1.0 + tuning.drift_gentle,
+        Some(Drift::Normal) | None => 1.0,
+    };
+    speed * speed
 }
 
 /// ブレーキ全力の減速(m/s²)。勾配の分は入っていない。

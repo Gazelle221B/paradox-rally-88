@@ -1,0 +1,274 @@
+//! 描く速さと走る速さを切り離す。機器や画面の時刻は rally に渡さない。
+use super::input::Input;
+use crate::{scene::car::Ride, start::Start};
+use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
+use serde_json::{Value, json};
+
+const CATCH_UP: u32 = 4;
+// 音のないとき、135 BPM の3拍を画面の時計で数える。
+const COUNT_SECONDS: f64 = 3. * 60. / 135.;
+
+pub(super) struct Drive {
+    pub race: Race,
+    pub input: Input,
+    pub ready: bool,
+    pub paused: bool,
+    pub count: u16,
+    pub practice: bool,
+    pub elapsed: f32,
+    start: Start,
+    previous: Car,
+    sub_tick: f64,
+    tunnel: u16,
+    nitro: f32,
+}
+
+impl Drive {
+    pub fn new(start: Start) -> Result<Self, String> {
+        let race = Race::new(start.table.tuning()?, start.era)?;
+        Ok(Self {
+            previous: *race.car(),
+            input: Input::default(),
+            count: 0,
+            sub_tick: 0.,
+            elapsed: 0.,
+            tunnel: 0,
+            nitro: 0.,
+            ready: true,
+            paused: false,
+            practice: false,
+            race,
+            start,
+        })
+    }
+
+    /// キー、クリック、またはパッドの Start。リトライでも調整値を引き継ぐ。
+    pub fn begin(&mut self) {
+        if self.race.phase() == Phase::Finished {
+            *self = Self::new(self.start.clone()).expect("受け付けた開始条件");
+        }
+        if self.ready || self.paused {
+            self.ready = false;
+            self.paused = false;
+            self.count = (COUNT_SECONDS * self.race.tuning().hz).ceil() as u16;
+            self.sub_tick = 0.;
+        }
+    }
+
+    pub fn key(&mut self, code: &str, down: bool) -> bool {
+        if code == "Enter" || code == "NumpadEnter" {
+            if down {
+                self.begin();
+            }
+            return true;
+        }
+        let used = self.input.key(code, down);
+        if down && used && code != "Escape" && (self.ready || self.paused) {
+            self.begin();
+        }
+        used
+    }
+
+    pub fn blur(&mut self) {
+        self.input.blur();
+        if !self.ready && self.race.phase() != Phase::Finished {
+            self.paused = true;
+        }
+    }
+
+    pub fn state(&self) -> &'static str {
+        if self.ready {
+            return "ready";
+        }
+        if self.paused {
+            return "paused";
+        }
+        if self.count > 0 {
+            return "countdown";
+        }
+        match self.race.phase() {
+            Phase::Countdown => "countdown",
+            Phase::Running => "running",
+            Phase::Blackout => "blackout",
+            Phase::Tunnel => "tunnel",
+            Phase::Finished => "finished",
+        }
+    }
+
+    pub fn advance(&mut self, dt: f32) {
+        if self.input.take_pause() {
+            if self.ready || self.paused || self.race.phase() == Phase::Finished {
+                self.begin();
+            } else {
+                self.paused = true;
+            }
+        }
+        if self.paused || self.ready || self.race.phase() == Phase::Finished {
+            return;
+        }
+        let dt = if dt.is_finite() {
+            dt.clamp(0., 0.25)
+        } else {
+            0.
+        };
+        self.elapsed += dt;
+        self.sub_tick += dt as f64 * self.race.tuning().hz;
+        let steps = self.sub_tick.floor() as u32;
+        self.sub_tick -= f64::from(steps);
+        if steps > CATCH_UP {
+            self.practice = true;
+        }
+        for _ in 0..steps.min(CATCH_UP) {
+            self.tick();
+            if self.race.phase() == Phase::Finished {
+                break;
+            }
+        }
+    }
+
+    fn tick(&mut self) {
+        let controls = self.input.take(self.race.tuning().pad_deadzone);
+        if self.count > 0 {
+            self.count -= 1;
+            if self.count == 0 && self.race.phase() == Phase::Countdown {
+                self.race.release();
+            }
+            return;
+        }
+
+        self.previous = *self.race.car();
+        let before = self.race.phase();
+        self.race.step(controls);
+        if before == Phase::Tunnel {
+            self.tunnel += 1;
+            let t = self.race.tuning();
+            let minimum = if self.race.last_passage().is_some_and(|p| p.success) {
+                t.tunnel_ticks
+            } else {
+                t.miss_tunnel_ticks
+            };
+            if self.tunnel >= minimum {
+                self.race.release();
+                self.tunnel = 0;
+            }
+        }
+        // ワープや復帰の前後で、道を巻き戻すような補間をしない。
+        if before != self.race.phase() {
+            self.previous = *self.race.car();
+        }
+        let target = if self.race.car().nitro_left > 0 {
+            1.
+        } else {
+            0.
+        };
+        self.nitro += (target - self.nitro) * 0.15;
+    }
+
+    pub fn ride(&self) -> Ride {
+        let (a, b) = (&self.previous, self.race.car());
+        // カウント中だけ、ゲートの手前から進んでくる。計測はゲートの上から始まる。
+        if self.race.phase() == Phase::Countdown && b.dist == 0. {
+            let remaining = if self.ready {
+                COUNT_SECONDS
+            } else {
+                (f64::from(self.count) - self.sub_tick).max(0.) / self.race.tuning().hz
+            };
+            return Ride {
+                s: -b.v * remaining,
+                speed: b.v,
+                ..Ride::default()
+            };
+        }
+        let mix = |x: f64, y: f64| x + self.sub_tick * (y - x);
+        Ride {
+            s: self.race.track().wrap(mix(a.dist, b.dist)),
+            n: mix(a.n, b.n),
+            psi: mix(a.psi + a.slip, b.psi + b.slip),
+            speed: mix(a.v, b.v),
+            nitro: self.nitro,
+        }
+    }
+
+    pub fn observe(&self) -> Value {
+        let c = self.race.car();
+        let laps = self.race.laps();
+        let road = self.race.track().road(self.race.era(), c.s);
+        json!({
+            "phase": self.state(), "lap": laps.number(),
+            "laps": self.race.tuning().laps, "era": self.race.era().id(),
+            "ticks": laps.ticks(), "millis": laps.total_millis(),
+            "dist": c.dist, "progress": c.progress, "n": c.n, "psi": c.psi,
+            "steer": c.steer, "slip": c.slip, "curvature": road.curvature,
+            "speed": c.v, "mph": c.v / MPH, "shownMph": shown_mph(c.v),
+            "gauge": c.gauge, "nitro": c.nitro_left, "practice": self.practice,
+            "gate": self.race.last_passage().map(|p| json!({
+                "lap": p.lap, "success": p.success, "mph": p.speed / MPH,
+                "seconds": p.seconds, "totalMillis": p.total_millis,
+            })),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const DT: f32 = 1. / 60.;
+
+    fn running() -> Drive {
+        let mut drive = Drive::new(Start::load().unwrap()).unwrap();
+        drive.advance(DT);
+        assert_eq!(drive.state(), "ready");
+        drive.key("KeyW", true);
+        while drive.count > 0 {
+            drive.advance(DT);
+        }
+        assert_eq!(drive.state(), "running");
+        assert_eq!(drive.race.laps().ticks(), 0);
+        drive
+    }
+
+    #[test]
+    fn 描く回数が異なっても走りは同じ() {
+        let (mut a, mut b) = (running(), running());
+        for _ in 0..60 {
+            a.advance(DT);
+            b.advance(DT * 0.5);
+            b.advance(DT * 0.5);
+        }
+        assert_eq!(a.race.car(), b.race.car());
+        assert_eq!(a.race.laps().ticks(), 60);
+        assert!(!a.practice);
+    }
+
+    #[test]
+    fn 遅れは四回分まで取り戻し記録に印を付ける() {
+        let mut d = running();
+        for dt in [f32::INFINITY, -0.5, 0., f32::NAN] {
+            d.advance(dt);
+        }
+        d.advance(0.25);
+        assert_eq!(d.race.laps().ticks(), 4);
+        assert!(d.practice);
+        d.advance(DT);
+        assert_eq!(d.race.laps().ticks(), 5);
+    }
+
+    #[test]
+    fn フォーカスを失えば再開操作と三拍まで時計が止まる() {
+        let mut d = running();
+        d.advance(DT);
+        let before = *d.race.car();
+        d.blur();
+        d.advance(0.25);
+        assert_eq!(d.state(), "paused");
+        d.begin();
+        while d.count > 0 {
+            d.advance(DT);
+        }
+        assert_eq!(d.race.car(), &before);
+        assert_eq!(d.race.laps().ticks(), 1);
+        d.advance(DT);
+        assert!(d.race.car().dist > before.dist);
+        assert!(d.race.car().v < before.v);
+    }
+}

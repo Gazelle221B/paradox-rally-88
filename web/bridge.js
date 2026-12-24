@@ -1,5 +1,6 @@
 // 本体を起動し、フレームを回す。遊びの状態は、全部、本体が持つ。
 import init, { Boot, initThreadPool } from './pkg/pr88.js';
+import { readPad } from './pad.js';
 
 const canvas = document.getElementById('game');
 
@@ -24,6 +25,37 @@ export async function play(fail) {
   let resized = true;
   addEventListener('resize', () => { resized = true; });
 
+  const key = (event, down) => {
+    // ほかの操作中に押したキーを奪わない。修飾キーが後から押された場合も、離した通知は通す。
+    if (down && (event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
+      event.target.closest?.('input, textarea, select, button, [contenteditable]'))) return;
+    if (down && event.repeat) {
+      if (held.has(event.code)) event.preventDefault();
+      return;
+    }
+    if (!down && !held.delete(event.code)) return;
+    if (game.key(event.code, down)) {
+      if (down) held.add(event.code);
+      event.preventDefault();
+    }
+  };
+  const held = new Set();
+  addEventListener('keydown', event => key(event, true));
+  addEventListener('keyup', event => key(event, false));
+  canvas.addEventListener('click', () => game.begin());
+  let last;
+  let connected = false;
+  const leave = () => {
+    held.clear();
+    connected = false;
+    last = undefined;
+    game.blur();
+  };
+  addEventListener('blur', leave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) leave();
+  });
+
   if (params.get('instrument') === 'on') {
     Object.defineProperty(window, 'observePr88', { value: () => ({
       ...JSON.parse(game.observe()),
@@ -32,7 +64,7 @@ export async function play(fail) {
     }) });
   }
 
-  let last;
+  let shown = false;
   requestAnimationFrame(function step(now) {
     try {
       if (resized) {
@@ -40,8 +72,16 @@ export async function play(fail) {
         size();
         game.resize(canvas.width, canvas.height);
       }
-      game.frame(Math.min((now - (last ?? now)) / 1000, 0.25));
-      if (last === undefined) document.getElementById('loading').hidden = true;
+      const pad = document.hidden ? null : readPad(navigator);
+      if (pad) game.pad(pad.axes, pad.buttons);
+      else if (connected) game.pad(new Float32Array(), new Float32Array());
+      connected = pad !== null;
+      const flags = game.frame(Math.min(Math.max(0, now - (last ?? now)) / 1000, 0.25));
+      canvas.classList.toggle('running', Boolean(flags & 8));
+      if (!shown) {
+        document.getElementById('loading').hidden = true;
+        shown = true;
+      }
       last = now;
       requestAnimationFrame(step);
     } catch (error) {

@@ -43,6 +43,7 @@
   { "name": "未達の罰・時間", "value": 3.0, "unit": "秒", "min": 0, "max": 10, "doc": "docs/features/warp/design.md#数値" },
   { "name": "トンネルの長さ", "value": 3.5, "unit": "秒", "min": 0.5, "max": 10, "doc": "docs/features/warp/design.md#数値" },
   { "name": "未達のトンネル", "value": 2.0, "unit": "秒", "min": 0.5, "max": 10, "doc": "docs/features/warp/design.md#数値" },
+  { "name": "トンネルの回る速さ", "value": 120, "unit": "度/秒", "min": 30, "max": 360, "doc": "docs/tech/simulation.md#1回の計算" },
   { "name": "周回", "value": 5, "unit": "回", "min": 1, "max": 20, "doc": "docs/features/warp/design.md#規則" },
 
   { "name": "車の当たりの幅", "value": 2.0, "unit": "m", "min": 1, "max": 3, "doc": "docs/features/smash-nitro/design.md#数値" },

@@ -3,6 +3,7 @@ pub mod gpu;
 pub mod play;
 pub mod scene;
 pub mod screen;
+pub mod start;
 pub mod view;
 #[cfg(target_arch = "wasm32")]
 mod web;

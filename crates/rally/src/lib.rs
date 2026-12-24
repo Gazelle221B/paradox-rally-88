@@ -1,4 +1,6 @@
 //! 走りの計算。描画、音、ブラウザ、時刻、ファイルを知らない。
+//!
+//! 入口は [`Race`]。1/60 秒ごとに [`Race::step`] を呼び、カウントとトンネルは [`Race::release`] で出る。
 #![forbid(unsafe_code)]
 
 pub mod track;
@@ -9,3 +11,363 @@ pub mod envelope;
 pub mod lap;
 pub mod nitro;
 pub mod rail;
+
+use car::{Car, bounded};
+use lap::{Laps, Passage};
+use track::{Era, Track};
+use tuning::Tuning;
+
+/// 1回の計算で返す出来事の上限。
+const MAX_EVENTS: usize = 32;
+
+/// 1回ぶんの入力。
+///
+/// アクセル、ブレーキ、舵、ドリフトは、押している間じゅう `true` か、その値。
+/// ニトロ、復帰、クラクションは、押した瞬間の1回だけ `true`。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Controls {
+    /// 0〜1。
+    pub throttle: f64,
+    /// 0〜1。
+    pub brake: f64,
+    /// −1〜1。左が正。
+    pub steer: f64,
+    /// 舵がスティックから来たとき `true`。キーと違い、時間をかけずに動く。
+    pub analog: bool,
+    pub drift: bool,
+    pub nitro: bool,
+    /// M0 の 7(復帰)で読む。いまは何も起きない。
+    pub reset: bool,
+    /// 走りには効かない。
+    pub horn: bool,
+}
+
+impl Controls {
+    /// 範囲の外は端に、数でない値は 0 にする。
+    fn bounded(self) -> Self {
+        Self {
+            throttle: bounded(self.throttle, 0.0, 1.0),
+            brake: bounded(self.brake, 0.0, 1.0),
+            steer: bounded(self.steer, -1.0, 1.0),
+            ..self
+        }
+    }
+}
+
+/// レースの段階。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// 1周目の前。[`Race::release`] を待つ。
+    Countdown,
+    Running,
+    /// 事故のあとの暗転。時計は進む。入る所と出る所は、M0 の 7 で足す。
+    Blackout,
+    /// 周のあいだ。時計は止まり、[`Race::release`] を待つ。周の番号と時代は、もう次の周の物。
+    Tunnel,
+    /// 最後の周のゲートを通った回から。
+    Finished,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EventKind {
+    /// 周の最初の回。
+    LapStarted {
+        lap: u16,
+        era: Era,
+    },
+    NitroFired,
+    /// 効き終わった。ゲートで捨てたときも出る。
+    NitroEnded,
+    /// すり鉢に入った。周に1度だけ。
+    BowlEntered,
+    /// 最終直線に入った。周に1度だけ。
+    FinalStraightEntered,
+    Gate(Passage),
+    /// ゴール。最後の周の `Gate` のすぐあとに出る。
+    Finished,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Event {
+    /// 通し番号。0 から。上限であふれた分は、番号が抜ける。
+    pub number: u32,
+    /// 何回目の [`Race::step`] か。1 から。
+    pub step: u32,
+    pub kind: EventKind,
+}
+
+/// 1レースの状態。外からは読むだけ。
+///
+/// `clone` した物に同じ入力を入れれば、同じ結果になる。
+#[derive(Clone, Debug)]
+pub struct Race {
+    tuning: Tuning,
+    track: Track,
+    first: Era,
+    car: Car,
+    laps: Laps,
+    phase: Phase,
+    /// トンネルの筒の壁に沿った角度(ラジアン)。左が正で、床が 0。
+    tunnel_angle: f64,
+    last_passage: Option<Passage>,
+    steps: u32,
+    events: Vec<Event>,
+    next_event: u32,
+    dropped_events: u32,
+}
+
+impl Race {
+    /// カウントの前に置く。1周目が `first` で、もう1つの時代と交互に走る。周の数は調整値の【周回】。
+    pub fn new(tuning: Tuning, first: Era) -> Result<Self, String> {
+        let track = Track::new(&tuning)?;
+        Ok(Self {
+            car: Car::start(&track, &tuning),
+            tuning,
+            track,
+            first,
+            laps: Laps::default(),
+            phase: Phase::Countdown,
+            tunnel_angle: 0.0,
+            last_passage: None,
+            steps: 0,
+            events: Vec::with_capacity(MAX_EVENTS),
+            next_event: 0,
+            dropped_events: 0,
+        })
+    }
+
+    /// 開発と試験の場面。1周目を、`dist` m 進んだ所の道の中央から、速さ `speed` m/s で始める。
+    pub fn at(tuning: Tuning, first: Era, dist: f64, speed: f64) -> Result<Self, String> {
+        let mut race = Self::new(tuning, first)?;
+        if !(0.0..race.track.length()).contains(&dist) {
+            return Err(format!("始める位置 {dist} m が、1周の外"));
+        }
+        if !(speed.is_finite() && speed >= 0.0) {
+            return Err(format!("始める速さ {speed} m/s が、0 以上の数でない"));
+        }
+        race.car = Car::at(&race.track, dist, speed, tuning.gauge_start);
+        Ok(race)
+    }
+
+    pub fn car(&self) -> &Car {
+        &self.car
+    }
+
+    pub fn laps(&self) -> &Laps {
+        &self.laps
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// いまの周の時代。トンネルの間は、これから出る時代。
+    pub fn era(&self) -> Era {
+        if self.laps.number() % 2 == 1 {
+            self.first
+        } else if self.first == Era::Y1980 {
+            Era::Ancient
+        } else {
+            Era::Y1980
+        }
+    }
+
+    pub fn track(&self) -> &Track {
+        &self.track
+    }
+
+    pub fn tuning(&self) -> &Tuning {
+        &self.tuning
+    }
+
+    /// 最後にゲートを通った結果。
+    pub fn last_passage(&self) -> Option<Passage> {
+        self.last_passage
+    }
+
+    /// トンネルの筒の壁に沿った角度(ラジアン)。左が正で、床が 0。1回転しても巻き直さない。
+    pub fn tunnel_angle(&self) -> f64 {
+        self.tunnel_angle
+    }
+
+    /// 最後の [`Race::step`] で起きたこと。
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
+    /// 1回の上限であふれて、捨てた出来事の数。
+    pub fn dropped_events(&self) -> u32 {
+        self.dropped_events
+    }
+
+    /// カウントかトンネルを終えて、走り始める。ほかの段階では、何もしない。
+    /// いつ呼ぶかは音の時計が決める。音が無いときは、【トンネルの長さ】か【未達のトンネル】の回数で呼ぶ。
+    pub fn release(&mut self) {
+        match self.phase {
+            Phase::Countdown => {}
+            Phase::Tunnel => {
+                let half = self.track.road(self.era(), self.car.s).half_width;
+                let reach = half - self.tuning.car_width / 2.0;
+                self.car.n = libm::sin(self.tunnel_angle) * reach;
+            }
+            Phase::Running | Phase::Blackout | Phase::Finished => return,
+        }
+        self.phase = Phase::Running;
+    }
+
+    /// 1/60 秒進めて、この回に起きたことを返す。同じ中身は [`Race::events`] でも読める。
+    pub fn step(&mut self, controls: Controls) -> &[Event] {
+        self.events.clear();
+        self.steps += 1;
+        let controls = controls.bounded();
+        match self.phase {
+            Phase::Countdown | Phase::Finished => {}
+            Phase::Running => self.run(&controls),
+            Phase::Blackout => {
+                // 車は動かないので、ゲートも通らない。
+                let car = &self.car;
+                self.laps.tick(&self.tuning, &self.track, car, car);
+            }
+            Phase::Tunnel => {
+                self.tunnel_angle += controls.steer * self.tuning.tunnel_turn / self.tuning.hz;
+            }
+        }
+        &self.events
+    }
+
+    /// 走っている1回。並びは `docs/features/driving/design.md` の「1回の計算の順序」のとおり。
+    fn run(&mut self, controls: &Controls) {
+        if self.laps.ticks() == 0 {
+            let (lap, era) = (self.laps.number(), self.era());
+            self.emit(EventKind::LapStarted { lap, era });
+        }
+        // 1. 入力
+        if controls.nitro && nitro::press(&mut self.car, &self.tuning) {
+            self.emit(EventKind::NitroFired);
+        }
+        // 2. 自車を動かす
+        let before = self.car;
+        let era = self.era();
+        let boost = nitro::burn(&mut self.car, &self.tuning);
+        self.car
+            .advance(&self.tuning, &self.track, era, controls, boost);
+        // 3. ゲート。通った回は、4 から 10 をしない。
+        let passage = self
+            .laps
+            .tick(&self.tuning, &self.track, &before, &self.car);
+        if let Some(passage) = passage {
+            self.pass_gate(passage);
+        } else {
+            self.enter_section(&before);
+        }
+        if before.nitro_left > 0 && self.car.nitro_left == 0 {
+            self.emit(EventKind::NitroEnded);
+        }
+    }
+
+    fn pass_gate(&mut self, passage: Passage) {
+        self.car = passage.carry(&self.tuning, &self.track, &self.car);
+        self.last_passage = Some(passage);
+        self.emit(EventKind::Gate(passage));
+        if passage.last {
+            self.phase = Phase::Finished;
+            self.emit(EventKind::Finished);
+        } else {
+            self.phase = Phase::Tunnel;
+            self.tunnel_angle = 0.0;
+        }
+    }
+
+    /// 進んだ距離の最大で見るので、逆走して入り直しても、もう1度は出ない。
+    fn enter_section(&mut self, before: &Car) {
+        let zone = |car: &Car| self.track.section(car.progress).zone;
+        let (from, to) = (zone(before), zone(&self.car));
+        if to.bowl && !from.bowl {
+            self.emit(EventKind::BowlEntered);
+        }
+        if to.final_straight && !from.final_straight {
+            self.emit(EventKind::FinalStraightEntered);
+        }
+    }
+
+    fn emit(&mut self, kind: EventKind) {
+        let number = self.next_event;
+        self.next_event += 1;
+        if self.events.len() < MAX_EVENTS {
+            self.events.push(Event {
+                number,
+                step: self.steps,
+                kind,
+            });
+        } else {
+            self.dropped_events += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn race() -> Race {
+        Race::new(Tuning::load().unwrap(), Era::Y1980).unwrap()
+    }
+
+    /// 入る所がまだ無いので、段階を直接入れて見る。
+    #[test]
+    fn the_clock_runs_during_a_blackout_but_the_car_does_not() {
+        let mut race = race();
+        race.phase = Phase::Blackout;
+        let car = race.car;
+        let all = Controls {
+            throttle: 1.0,
+            steer: 1.0,
+            nitro: true,
+            ..Controls::default()
+        };
+        for _ in 0..90 {
+            assert!(race.step(all).is_empty());
+        }
+        race.release();
+        assert_eq!((race.car, race.laps.ticks()), (car, 90));
+        assert_eq!(race.phase, Phase::Blackout);
+    }
+
+    /// 進んだ距離の最大で見るので、逆走して入り直しても、もう1度は出ない。
+    #[test]
+    fn a_section_is_reported_once_a_lap() {
+        let track = race().track;
+        for (id, kind) in [
+            ("I1", EventKind::BowlEntered),
+            ("J", EventKind::FinalStraightEntered),
+        ] {
+            let start = track.sections().iter().find(|s| s.id == id).unwrap().start;
+            let mut race = Race::at(race().tuning, Era::Y1980, start - 2.0, 10.0).unwrap();
+            race.release();
+            race.step(Controls::default());
+            let mut seen = Vec::new();
+            for psi in [0.0, std::f64::consts::PI, 0.0] {
+                (race.car.psi, race.car.n) = (psi, 0.0);
+                for _ in 0..40 {
+                    race.car.v = 10.0;
+                    seen.extend(race.step(Controls::default()).iter().map(|e| e.kind));
+                }
+            }
+            assert!(race.car.dist > start, "{:?}", race.car);
+            assert_eq!(seen, [kind]);
+        }
+    }
+    #[test]
+    fn too_many_events_keep_the_oldest_and_count_the_rest() {
+        let mut race = race();
+        for _ in 0..40 {
+            race.emit(EventKind::NitroFired);
+        }
+        assert_eq!((race.events.len(), race.dropped_events), (32, 8));
+        assert_eq!((race.events[0].number, race.events[31].number), (0, 31));
+        race.step(Controls::default());
+        assert!(race.events.is_empty());
+        race.emit(EventKind::NitroEnded);
+        assert_eq!((race.events[0].number, race.events[0].step), (40, 1));
+    }
+}
