@@ -13,6 +13,7 @@ pub(crate) struct Heard {
     pub serial: u64,
     pub phase: f32,
     pub mouth: f32,
+    pub viseme: u8,
     pub links: u8,
     pub live: bool,
 }
@@ -127,6 +128,7 @@ impl Show {
             music.links
         };
         p.beat = music.phase;
+        p.viseme = music.viseme;
         p.blink = (self.clock + 0.4) % 3.7 < 0.10;
         p.startled = self.startled > 0.;
         // 歌の弱い母音も 256px の枠で読めるよう、静かな部分を持ち上げる。
@@ -160,8 +162,47 @@ mod tests {
             links: 3,
             live: true,
             mouth: 0.7,
+            viseme: 0,
         }
     }
+    #[test]
+    fn c12_pose_uses_the_heard_shape_and_silent_level_does_not_open() {
+        let mut show = Show::default();
+        for shape in 0..20 {
+            show.frame(
+                DT,
+                Heard {
+                    viseme: shape,
+                    mouth: 0.,
+                    ..live(1)
+                },
+                true,
+                false,
+                false,
+            );
+            assert_eq!(show.pose.viseme, shape);
+            assert_eq!(show.pose.mouth, 0.);
+        }
+        for _ in 0..60 {
+            show.frame(DT, live(1), true, false, false);
+        }
+        assert!(show.pose.mouth > 0.9);
+        for _ in 0..60 {
+            show.frame(
+                DT,
+                Heard {
+                    viseme: 5,
+                    mouth: 0.,
+                    ..live(1)
+                },
+                true,
+                false,
+                false,
+            );
+        }
+        assert!(show.pose.mouth < 0.0001);
+    }
+
     #[test]
     fn leans_for_36_frames_retreats_for_18_and_waits_for_a_new_beat_after_danger() {
         let mut s = Show::default();

@@ -376,6 +376,12 @@ impl Player {
         std::array::from_fn(|c| self.accents[c].high(sum[c]) * 0.354_813_4)
     }
 
+    pub fn viseme(&self, frame: u64) -> u8 {
+        let position =
+            self.source + frame.saturating_sub(self.at) as f64 * self.slope.unwrap_or(self.step);
+        self.tracks[self.side()].viseme(position)
+    }
+
     pub fn mouth(&self, frame: u64, weights: [f32; 4]) -> u8 {
         if self.quiet || !weights.iter().any(|w| *w > 0.0001) {
             return 0;

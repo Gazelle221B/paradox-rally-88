@@ -24,6 +24,7 @@ pub(super) struct Music {
     pub sent: Option<(u8, bool, u8, u8)>,
     stage: u8,
     mouth: u8,
+    viseme: u8,
     phase: f32,
     silent_seconds: f64,
     live: bool,
@@ -47,6 +48,7 @@ impl Music {
     pub fn invalidate(&mut self) {
         self.pending.clear();
         self.mouth = 0;
+        self.viseme = 0;
         self.last_break = None;
         self.band = 0.;
         self.sent = None;
@@ -64,6 +66,7 @@ impl Music {
     }
     fn silent_step(&mut self, links: u8, live: bool, dt: f32, active: bool) {
         self.mouth = 0;
+        self.viseme = 0;
         self.band = 0.;
         if !active {
             return;
@@ -88,6 +91,7 @@ impl Music {
             }
             MarkKind::Stage { .. }
             | MarkKind::BandStep { .. }
+            | MarkKind::Viseme { .. }
             | MarkKind::Mouth { .. }
             | MarkKind::Call { .. } => self.pending.push(m),
             MarkKind::Done { id } if id & LIVE_ID != 0 && id & LINK_ID == 0 => self.pending.push(m),
@@ -155,6 +159,7 @@ impl Music {
                     );
                 }
                 MarkKind::Mouth { level } => self.mouth = level,
+                MarkKind::Viseme { shape } => self.viseme = shape.min(19),
                 MarkKind::BandStep { position } => {
                     self.band = f32::from(position) / f32::from(u16::MAX)
                 }
@@ -182,6 +187,7 @@ impl Music {
         };
     }
     pub fn observe(&self, v: &mut Value) {
+        v["viseme"] = json!(self.viseme);
         v["mouth"] = json!(f32::from(self.mouth) / 255.);
         v["beatPhase"] = json!(self.phase);
         v["vocalStage"] = json!(self.stage);
@@ -223,6 +229,7 @@ impl Conductor {
     }
     pub(crate) fn passenger(&self) -> crate::buddy::Heard {
         crate::buddy::Heard {
+            viseme: self.music.viseme,
             serial: self.music.serial,
             phase: self.music.phase,
             mouth: if self.paused || !self.playing {
@@ -423,6 +430,23 @@ mod tests {
         music.silent_step(3, true, 0.25, true);
         assert_eq!(music.serial, state.0 + 1);
         assert!(music.live);
+    }
+
+    #[test]
+    fn c12_viseme_changes_on_heard_frame_and_clears_with_generation() {
+        let mut music = Music::default();
+        for shape in 0..20 {
+            let at = 100 + u64::from(shape) * 100;
+            music.receive(mark(at, MarkKind::Viseme { shape }), 48000);
+            music.hear(at - 1, 0);
+            assert_eq!(music.viseme, shape.saturating_sub(1));
+            music.hear(at, 0);
+            assert_eq!(music.viseme, shape);
+        }
+        music.receive(mark(3000, MarkKind::Viseme { shape: 3 }), 48000);
+        music.invalidate();
+        music.hear(4000, 0);
+        assert_eq!(music.viseme, 0);
     }
 
     #[test]

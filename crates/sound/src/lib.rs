@@ -682,12 +682,14 @@ impl Mixer {
             let weights = self.voice.weights(self.frame);
             let singing = self.player.is_some() && weights.iter().any(|w| *w > 0.0001);
             let mut mouth = 0;
+            let mut viseme = 0;
             let mouth_tick = self.frame.is_multiple_of(u64::from(self.rate / 50).max(1));
             if let Some(player) = &mut self.player
                 && (matches!(self.play, PlayState::Playing { .. }) || self.pause_step < 0.)
             {
                 if mouth_tick {
                     mouth = player.mouth(self.frame, weights);
+                    viseme = player.viseme(self.frame);
                 }
                 let music = player.sample(self.frame, weights);
                 song_l += music[0];
@@ -700,9 +702,16 @@ impl Mixer {
             let (call, spoken_mouth) = self.calls.sample(self.rate);
             if !singing {
                 mouth = spoken_mouth;
+                viseme = 0;
             }
             if mouth_tick && (self.player.is_some() || self.calls.available()) {
-                self.emit(self.frame, MarkKind::Mouth { level: mouth });
+                self.emit(self.frame, MarkKind::Viseme { shape: viseme });
+                self.emit(
+                    self.frame,
+                    MarkKind::Mouth {
+                        level: if viseme == 5 { 0 } else { mouth },
+                    },
+                );
             }
             let (eng_l, eng_r) = self.engine.sample();
             let (road_l, road_r) = self.road.sample();

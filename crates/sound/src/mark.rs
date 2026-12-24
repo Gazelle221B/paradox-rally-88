@@ -44,6 +44,8 @@ pub enum MarkKind {
     Stage { links: u8 },
     /// Recorded vocal amplitude at this device frame, normalized to 0..255.
     Mouth { level: u8 },
+    /// Mouth shape at the same audible source position as Mouth.
+    Viseme { shape: u8 },
     /// Half-beat position of the Lab crossover, scaled to 0..=65535.
     /// Zero also clears the indicator when leaving the transition.
     BandStep { position: u16 },

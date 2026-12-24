@@ -1,6 +1,7 @@
 //! Validated song metadata and aligned playback of existing recorded stems.
 use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
+mod viseme;
 use lewton::inside_ogg::OggStreamReader;
 use serde_json::Value;
 
@@ -363,6 +364,7 @@ pub struct Track {
     grid: BeatGrid,
     clips: [Option<Clip>; 5],
     levels: Vec<u8>,
+    visemes: Option<Vec<viseme::Cue>>,
     frames: u64,
 }
 impl Track {
@@ -388,11 +390,13 @@ impl Track {
         if levels.len() != frames.div_ceil(960) as usize {
             return Err("vocal-level length differs from stem".into());
         }
+        let visemes = viseme::parse(&meta.raw, frames)?;
         Ok(Self {
             meta,
             grid,
             clips,
             levels,
+            visemes,
             frames,
         })
     }
@@ -419,6 +423,9 @@ impl Track {
             other: sample(3),
             backing: sample(4),
         }
+    }
+    pub fn viseme(&self, pos48: f64) -> u8 {
+        viseme::shape(self.visemes.as_deref(), self.grid.wrap(pos48))
     }
     pub fn vocal_level(&self, pos48: f64) -> u8 {
         self.levels
@@ -464,6 +471,7 @@ impl Track {
             grid,
             clips,
             levels: vec![0; frames.div_ceil(960)],
+            visemes: None,
             frames: frames as u64,
         }
     }
@@ -650,6 +658,37 @@ mod tests {
         assert!(Track::read(|_| Err("missing source".into())).is_err());
         for input in [b"".as_slice(), b"OggS", &[0; 64]] {
             assert!(Clip::decode(input).is_err());
+        }
+    }
+
+    #[test]
+    fn c12_timed_shapes_follow_the_same_source_position_at_both_rates() {
+        let mut track = Track::fixture(metadata(false), 720_000);
+        track.visemes = viseme::parse(
+            &serde_json::json!({"visemes":[
+                {"start":4800,"end":9600,"shape":"ih"},
+                {"start":9600,"end":14400,"shape":"PP"}
+            ]}),
+            720_000,
+        )
+        .unwrap();
+        let track = Arc::new(track);
+        for rate in [44100, 48000] {
+            let mut deck = Deck::new(track.clone(), rate);
+            for frame in 0..rate / 2 {
+                let pos = frame as f64 * 48000. / rate as f64;
+                let expected = if pos < 4800. {
+                    5
+                } else if pos < 9600. {
+                    1
+                } else if pos < 14400. {
+                    6
+                } else {
+                    5
+                };
+                assert_eq!(track.viseme(deck.position()), expected);
+                deck.advance();
+            }
         }
     }
 

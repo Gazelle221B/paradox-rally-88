@@ -372,6 +372,7 @@ mod tests {
                         beat: step as f32 / 20.,
                         turn: step as f32 / 20.,
                         mouth: step as f32 / 20.,
+                        viseme: 0,
                         startled: step % 2 == 0,
                         blink: step % 3 == 0,
                         ancient: step % 2 == 1,
