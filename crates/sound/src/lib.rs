@@ -8,6 +8,7 @@
 //! - Bit-for-bit identical output and timing marks regardless of render buffer chunking.
 #![forbid(unsafe_code)]
 
+pub mod blend;
 pub mod deck;
 mod dsp;
 mod engine;
@@ -16,7 +17,9 @@ mod mark;
 mod road;
 mod song;
 mod space;
+pub mod stretch;
 
+pub use blend::BlendKind;
 pub use engine::{EngineState, Surface};
 pub use hits::HitKind;
 pub use mark::{ExitKind, MARK_CAPACITY, Mark, MarkKind};
