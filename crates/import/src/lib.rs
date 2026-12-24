@@ -417,6 +417,6 @@ mod tests;
 pub mod avatar;
 mod vrm;
 pub use avatar::Avatar;
-pub use vrm::{read_vrm,read_default_vrm};
+pub use vrm::{read_default_vrm, read_vrm};
 
 mod vrm_spring;
