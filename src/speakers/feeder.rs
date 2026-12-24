@@ -19,15 +19,20 @@ const CALM: usize = 20;
 const STUCK: u32 = 64;
 
 /// Web で次に音を取るまでの時間と出力の遅れを引く。音切れからの回復中は削らない。
-fn web_target(ahead: usize, lead: usize, rate: u32, delay: u32, gulp: usize) -> usize {
-    let limit = (rate / 10) as usize;
-    if ahead > lead || delay == 0 || delay as usize >= limit || gulp >= lead {
+fn web_target(ahead: usize, lead: usize, mixer: &Mixer, delay: u32, gulp: usize) -> usize {
+    // 3拍の途中で短くすると、ポーズ明けの最後の拍で途切れることがある。
+    if mixer.is_counting_in() {
+        return ahead.max(lead);
+    }
+    let limit = (mixer.sample_rate() / 10) as usize;
+    if ahead > lead || delay == 0 || delay as usize >= limit || gulp == 0 || gulp >= lead {
         return ahead;
     }
-    // 実際の読み出しは 128 フレームの倍数。連続2回と次の補充分を残す。
+    // 機器の申告値だけでは、次の取り出しと出力の時刻の揺れを賄えない(D-062)。
+    // 1回取り出しても、次のまとめ読みの最後の1かたまり以外は残す。
     let pull = gulp.next_multiple_of(CHUNK);
-    let minimum = (2 * pull + CHUNK).max(HEAD as usize + CHUNK);
-    let budget = (limit - delay as usize).saturating_sub(pull);
+    let minimum = (2 * pull - CHUNK).max(HEAD as usize + CHUNK);
+    let budget = (limit - delay as usize).saturating_sub(pull + 2 * CHUNK);
     ahead.min(budget.max(minimum))
 }
 
@@ -126,7 +131,7 @@ impl Source {
             // ブラウザが再開直後にまとめて取る分だけ増やす。通常の先読みには残さない。
             let filled = ring.filled();
             let target = if cfg!(target_arch = "wasm32") {
-                web_target(ahead, lead, self.rate, ring.delay(), ring.gulp())
+                web_target(ahead, lead, &self.mixer, ring.delay(), ring.gulp())
             } else {
                 ahead
             };
@@ -375,17 +380,49 @@ mod tests {
     }
 
     #[test]
-    fn web_budget_keeps_two_pulls_and_does_not_cancel_recovery() {
+    fn web_budget_covers_output_jitter_but_preserves_start_and_recovery() {
         for (rate, gulp, delay) in [(48_000, 481, 3072), (44_100, 441, 2823)] {
             let lead = (rate as f32 * LEAD) as usize;
-            let target = |ahead, delay| web_target(ahead, lead, rate, delay, gulp);
+            let mixer = Mixer::new(rate);
+            let target = |ahead, delay| web_target(ahead, lead, &mixer, delay, gulp);
             let actual = target(lead, delay) / CHUNK * CHUNK;
-            assert_eq!(actual, 2 * 512 + CHUNK);
+            assert_eq!(actual, 2 * 512 - CHUNK);
+            assert_eq!(target(lead - CHUNK, delay) / CHUNK * CHUNK, actual);
+            assert!(actual >= HEAD as usize + CHUNK);
+            assert_eq!(web_target(lead, lead, &mixer, delay, 0), lead);
             assert_eq!(target(lead, 0), lead);
             assert_eq!(target(lead, rate / 10), lead);
             assert_eq!(target(lead - CHUNK, 500), lead - CHUNK);
             assert_eq!(target(lead * 3 / 2, delay), lead * 3 / 2);
-            assert_eq!(web_target(lead, lead, rate, delay, 1024), lead);
+            assert_eq!(web_target(lead, lead, &mixer, delay, 1024), lead);
+        }
+        // 申告 64 ms でも、出力時刻からは最大約 80 ms の遅れを観測した。
+        let mixer = Mixer::new(48_000);
+        let actual = web_target(1440, 1440, &mixer, 3072, 481) / CHUNK * CHUNK;
+        assert!(actual + 3840 <= 4800);
+        assert_eq!(
+            web_target(1440, 1440, &mixer, 4799, 128),
+            HEAD as usize + CHUNK
+        );
+    }
+
+    #[test]
+    fn web_keeps_the_start_reserve_until_all_three_count_beats_have_played() {
+        for (rate, gulp, delay) in [(48_000, 481, 3072), (44_100, 441, 2823)] {
+            let mut mixer = Mixer::new(rate);
+            let lead = (rate as f32 * LEAD) as usize;
+            let frames = (3 * 60 * rate).div_ceil(mixer.song().bpm) as usize;
+            let target = |m: &Mixer| web_target(lead - CHUNK, lead, m, delay, gulp);
+            for command in [START, Command::Resume] {
+                mixer.submit(order(None, command));
+                mixer.render(&mut vec![0.; 2 * frames]);
+                assert_eq!(target(&mixer), lead);
+                assert_eq!(web_target(2 * lead, lead, &mixer, delay, gulp), 2 * lead);
+                mixer.render(&mut [0.; 2]);
+                assert!(target(&mixer) < lead - CHUNK);
+                mixer.submit(order(None, Command::Pause { generation: None }));
+                mixer.render(&mut [0.; 2 * CHUNK]);
+            }
         }
     }
 
