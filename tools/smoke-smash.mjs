@@ -6,11 +6,14 @@ import { direction, interval } from './key-steering.mjs';
 import { analyze } from './measure-m1.mjs';
 import { serve } from './serve.mjs';
 
-const app = await serve({ folder: process.argv[2] });
+// 手元の音声パックを指定した回は、実際に出力した掛け声も確かめる。
+const songs = process.argv[3];
+const app = await serve({ folder: process.argv[2], songs });
 try {
   await smoke(app.url, async ({ open, ready, query, shot }) => {
-    const { page } = await open(query + '&mute&measure=m1');
+    const { page } = await open(query + (songs ? '' : '&mute') + '&measure=m1');
     const start = await ready(page);
+    if (songs) assert.ok(start.songs.calls.loaded);
     assert.equal(start.pilot, false);
     assert.equal(start.gauge, 1);
     const wanted = 0;
@@ -53,6 +56,10 @@ try {
     }
     if (on) await page.keyboard.up(on);
     await page.keyboard.up('w');
+    if (songs) {
+      await page.waitForFunction(() => window.observePr88().heardCalls.some(c => c.cue === 'smash'),
+        undefined, { timeout: 4000 });
+    }
     await shot(page, 'smash');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.observePr88().phase === 'paused');
@@ -72,6 +79,23 @@ try {
     assert.equal(result.first_attempts.measured, 0);
     await page.waitForFunction(() => window.observePr88().phase === 'ready');
     console.log('SMASH', JSON.stringify(intent));
+    if (songs) {
+      await page.close();
+      const crash = (await open(query + '&assist=off&first88=off')).page;
+      await ready(crash);
+      await crash.keyboard.down('w');
+      await crash.waitForFunction(() => window.observePr88().mishap?.cause === 'Crash', undefined, { timeout: 30000 });
+      const impact = await crash.evaluate(() => window.observePr88());
+      assert.equal(impact.phase, 'blackout');
+      assert.equal(impact.companion.lean, 0);
+      assert.equal(impact.companion.live, false);
+      assert.ok(impact.companion.scatter > 0 && impact.companion.startled);
+      await crash.keyboard.up('w');
+      await crash.waitForFunction(() => window.observePr88().heardCalls.some(c => c.cue === 'scatter'),
+        undefined, { timeout: 4000 });
+      await shot(crash, 'm3-scatter');
+      console.log('CRASH', JSON.stringify(impact.companion));
+    }
   });
 } finally {
   await app.close();
