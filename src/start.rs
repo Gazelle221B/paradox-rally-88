@@ -237,6 +237,7 @@ impl Start {
                     return Err("撮影位置は0〜179 mです".into());
                 }
                 self.visual.photo = Some(offset);
+                self.mute = true;
             }
             "view" => {
                 self.visual.view = match value {

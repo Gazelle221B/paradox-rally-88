@@ -3,6 +3,7 @@ mod drive;
 mod input;
 #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
 mod measure;
+mod photo;
 
 use crate::{
     buddy::{doll::Doll, paper},
@@ -21,6 +22,7 @@ pub struct Play {
     course: Course,
     street: crate::scene::night::Street,
     detailed: bool,
+    photo: photo::Photo,
     cars: [ModelId; 2],
     doll: Doll,
     paper: ModelId,
@@ -46,6 +48,7 @@ impl Play {
             course: Course::new(drive.race.track(), models),
             street: crate::scene::night::Street::new(drive.race.track(), models),
             detailed: false,
+            photo: photo::Photo::default(),
             cars: [false, true].map(|open| models.add(&car::passenger(open), true)),
             doll: Doll::new(models),
             paper: paper::sheet(models),
@@ -57,6 +60,11 @@ impl Play {
     }
 
     pub fn key(&mut self, code: &str, down: bool) -> bool {
+        if self.visual().photo.is_some() {
+            return self
+                .photo
+                .key(&mut self.drive.start.visual.view, code, down);
+        }
         self.drive.key(code, down)
     }
 
@@ -65,16 +73,26 @@ impl Play {
     }
 
     pub fn begin(&mut self) {
-        self.drive.begin();
+        if self.visual().photo.is_none() {
+            self.drive.begin();
+        }
+    }
+    pub fn orbit(&mut self, yaw: f32, elevation: f32, zoom: f32) {
+        if self.visual().photo.is_some() {
+            self.photo.orbit(yaw, elevation, zoom);
+        }
     }
 
     pub fn blur(&mut self) {
+        self.photo.release();
         self.drive.blur();
     }
 
     pub fn advance(&mut self, dt: f32) {
         if self.drive.start.visual.photo.is_none() {
             self.drive.advance(dt);
+        } else {
+            self.photo.advance(dt);
         }
     }
     pub fn enable_night(&mut self) {
@@ -115,7 +133,11 @@ impl Play {
     }
 
     pub fn observe(&self) -> serde_json::Value {
-        self.drive.observe()
+        let mut state = self.drive.observe();
+        if self.visual().photo.is_some() {
+            state["photoCamera"] = self.photo.state(self.visual().view);
+        }
+        state
     }
 
     #[cfg(any(feature = "dev", test))]
@@ -163,6 +185,7 @@ impl Play {
         );
         let camera =
             crate::view::portrait(car, aspect, self.drive.start.visual.view).unwrap_or(camera);
+        let camera = self.photo.camera(car, aspect, camera);
         // 自車は同じ一台。街路と照明だけを時代に合わせる。
         let night = self.detailed.then(|| {
             self.street.frame(

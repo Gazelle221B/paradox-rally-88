@@ -51,7 +51,8 @@ export async function play(fail) {
   }
   catch (error) { save.close(); throw error; }
   let writes = Promise.resolve();
-  const sound = audioSwitch(wasm, memory, params.has('mute'), __DEV__ && params.get('measure') === 'm2');
+  const photo = __DEV__ && params.has('photo');
+  const sound = audioSwitch(wasm, memory, photo || params.has('mute'), __DEV__ && params.get('measure') === 'm2');
   const audioStart = document.getElementById('audio-start');
   const wake = () => {
     audioStart.hidden = true;
@@ -82,7 +83,32 @@ export async function play(fail) {
   const held = new Set();
   addEventListener('keydown', event => key(event, true));
   addEventListener('keyup', event => key(event, false));
-  canvas.addEventListener('click', () => { wake(); game.begin(); });
+  if (__DEV__ && photo) {
+    canvas.style.cursor = 'grab';
+    canvas.style.touchAction = 'none';
+    let lastPoint;
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      canvas.setPointerCapture(e.pointerId);
+      canvas.style.cursor = 'grabbing';
+      lastPoint = e;
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (lastPoint?.pointerId !== e.pointerId || !canvas.hasPointerCapture(e.pointerId)) return;
+      const scale = 4 / Math.max(1, canvas.clientHeight);
+      game.orbit((lastPoint.clientX - e.clientX) * scale, (e.clientY - lastPoint.clientY) * scale, 0);
+      lastPoint = e;
+    });
+    canvas.addEventListener('lostpointercapture', () => { lastPoint = null; canvas.style.cursor = 'grab'; });
+    canvas.addEventListener('wheel', e => {
+      if (e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      const scale = e.deltaMode === 0 ? 0.006 : e.deltaMode === 1 ? 0.2 : 1;
+      game.orbit(0, 0, -e.deltaY * scale);
+    }, { passive: false });
+  } else {
+    canvas.addEventListener('click', () => { wake(); game.begin(); });
+  }
   let last;
   let connected = false, startHeld = false, waitForRelease = false;
   const leave = () => {

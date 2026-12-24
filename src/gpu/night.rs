@@ -242,7 +242,7 @@ impl Night {
             &self.look,
             frame,
             self.settings,
-            self.previous.map(|(vp, _)| vp),
+            self.previous.filter(|_| !picture.photo).map(|(vp, _)| vp),
         );
         self.previous = Some((globals.vp, city));
         self.look.place(frame, &mut self.items);
