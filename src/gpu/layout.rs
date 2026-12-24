@@ -111,6 +111,7 @@ struct Job<'a> {
 }
 impl Job<'_> {
     fn pipeline(&self, d: &Device, shader: &wgpu::ShaderModule) -> wgpu::RenderPipeline {
+        let buffers: Vec<_> = self.buffers.iter().cloned().map(Some).collect();
         let label = Some(self.fragment.unwrap_or(self.vertex));
         let groups: Vec<_> = self.groups.iter().map(|l| Some(*l)).collect();
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -133,7 +134,7 @@ impl Job<'_> {
             vertex: wgpu::VertexState {
                 module: shader,
                 entry_point: Some(self.vertex),
-                buffers: self.buffers,
+                buffers: &buffers,
                 compilation_options: Default::default(),
             },
             fragment: self.fragment.map(|entry| wgpu::FragmentState {

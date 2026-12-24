@@ -226,16 +226,16 @@ impl Overlay {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("hud_vs"),
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: size_of::<Point>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![0=>Float32x2,1=>Unorm8x4],
-                }],
+                })],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some(if format.is_srgb() {
+                entry_point: Some(if format.has_srgb_suffix() {
                     "hud_srgb_fs"
                 } else {
                     "hud_fs"

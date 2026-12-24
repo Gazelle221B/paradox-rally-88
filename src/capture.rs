@@ -64,7 +64,7 @@ fn save(ctx: &Context, texture: &wgpu::Texture, path: &Path) -> Result<(), Strin
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| text(&e))?;
     rx.recv().map_err(|e| text(&e))?.map_err(|e| text(&e))?;
-    let pixels = buffer.slice(..).get_mapped_range();
+    let pixels = buffer.slice(..).get_mapped_range().map_err(|e| text(&e))?;
     let rgb: Vec<u8> = pixels
         .chunks_exact(row as usize)
         .flat_map(|line| line[..w as usize * 4].as_chunks::<4>().0)

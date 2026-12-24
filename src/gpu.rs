@@ -32,6 +32,7 @@ impl Context {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: surface,
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -81,7 +82,7 @@ impl Context {
         let mut config = surface
             .get_default_config(&self.adapter, w, h)
             .ok_or("この GPU では、画面に描けない")?;
-        if let Some(format) = formats.iter().find(|f| !f.is_srgb()) {
+        if let Some(format) = formats.iter().find(|f| !f.has_srgb_suffix()) {
             config.format = *format;
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
@@ -112,6 +113,7 @@ pub fn target(
         format,
         usage,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 fn canvas(d: &Device, label: &str, size: (u32, u32), format: Format) -> View {
@@ -275,7 +277,7 @@ impl Renderer {
             instances: instance_buffer(d, 256),
             items: Vec::new(),
             batches: Vec::new(),
-            srgb: output.is_srgb(),
+            srgb: output.has_srgb_suffix(),
         }
     }
     pub fn resize(&mut self, d: &Device, w: u32, h: u32) {
