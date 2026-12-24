@@ -31,6 +31,9 @@ pub enum Viewpoint {
     Front,
     Side,
 }
+/// 景色と曲と先客がそろっている時代。
+pub const ERAS: [Era; 4] = [Era::Y1980, Era::Ancient, Era::NearFuture, Era::FarFuture];
+
 #[derive(Clone)]
 pub struct Start {
     pub visual: Visual,
@@ -38,6 +41,8 @@ pub struct Start {
     /// 手元で調整した起動。既定へ戻した後やリトライでも記録には数えない。
     pub adjusted: bool,
     pub era: Era,
+    /// 決まった並びで4時代を回る。時代を指定した試走では、指定した時代ともう1つを交互に走る。
+    tour: bool,
     pub mute: bool,
     pub assist: Assist,
     pub first88: bool,
@@ -72,6 +77,7 @@ impl Start {
             table: Table::load()?,
             adjusted: false,
             era: Era::Y1980,
+            tour: true,
             mute: false,
             assist: Assist::Easy,
             first88: true,
@@ -162,14 +168,21 @@ impl Start {
                 entry.mph * rally::tuning::MPH,
             );
         }
-        let mut race = rally::Race::new(tuning, self.era)?;
+        let mut race = if self.tour && self.era == Era::Y1980 {
+            rally::Race::tour(tuning, rally::setlist::setlist(self.seed, &ERAS)?)?
+        } else {
+            rally::Race::new(tuning, self.era)?
+        };
         race.set_assist(self.assist, self.first88);
-        let mut guests =
-            rally::wire::decode(race.track(), include_bytes!("../data/guests/y1980.pr88run"))?;
-        guests.extend(rally::wire::decode(
-            race.track(),
+        let mut guests = Vec::new();
+        for bytes in [
+            include_bytes!("../data/guests/y1980.pr88run").as_slice(),
             include_bytes!("../data/guests/ancient.pr88run"),
-        )?);
+            include_bytes!("../data/guests/nearfut.pr88run"),
+            include_bytes!("../data/guests/farfut.pr88run"),
+        ] {
+            guests.extend(rally::wire::decode(race.track(), bytes)?);
+        }
         race.enable_arcade(guests, self.trial())?;
         Ok(race)
     }
@@ -251,12 +264,15 @@ impl Start {
                 self.era = match value {
                     "1980" | "y1980" => Era::Y1980,
                     "ancient" => Era::Ancient,
+                    "near" | "nearfut" => Era::NearFuture,
+                    "far" | "farfut" => Era::FarFuture,
                     _ => {
                         return Err(format!(
-                            "時代は 1980 または ancient を指定してください ({value})"
+                            "時代は 1980、ancient、near、far から指定してください ({value})"
                         ));
                     }
-                }
+                };
+                self.tour = false;
             }
             "laps" => {
                 let n = value
@@ -321,6 +337,7 @@ impl Start {
             _ => return Err(format!("知らない設定です ({name})")),
         }
         if self.cost {
+            self.tour = false;
             self.era = Era::Y1980;
             self.assist = Assist::Off;
             self.first88 = false;
@@ -422,6 +439,27 @@ mod tests {
         let web = Start::web(r#"{"quality":"light","photo":"60","view":"side"}"#).unwrap();
         assert_eq!(web.visual.light, cfg!(feature = "dev"));
         assert_eq!(web.visual.photo, cfg!(feature = "dev").then_some(60.));
+    }
+    #[test]
+    fn 何も指定しなければ4時代を回り_最後は超未来になる() {
+        let race = Start::load().unwrap().race().unwrap();
+        assert_eq!(
+            [1, 2, 3, 4, 5].map(|lap| race.era_at(lap)),
+            [
+                Era::Y1980,
+                Era::Ancient,
+                Era::NearFuture,
+                Era::Ancient,
+                Era::FarFuture,
+            ]
+        );
+        for (name, era) in [("1980", ERAS[0]), ("near", ERAS[2]), ("far", ERAS[3])] {
+            let mut start = Start::load().unwrap();
+            start.set("era", name).unwrap();
+            let race = start.race().unwrap();
+            assert_eq!((race.era_at(1), race.era_at(3)), (era, era));
+            assert_ne!(race.era_at(2), era);
+        }
     }
     #[test]
     fn 動かせない条件なら理由を返す() {

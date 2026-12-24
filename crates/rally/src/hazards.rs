@@ -14,6 +14,8 @@ pub enum Kind {
     Log,
     Taxi,
     Barrier,
+    /// 近未来の、低く浮かぶ無人機。
+    Drone,
     Wreck(u16),
     Sign(u16),
 }
@@ -65,16 +67,16 @@ impl Field {
     pub fn next_lap(&mut self, t: &Tuning, track: &Track, era: Era, lap: u16) {
         self.lap = lap;
         self.objects.clear();
-        if matches!(era, Era::Y1980 | Era::Ancient) {
+        if matches!(era, Era::Y1980 | Era::Ancient | Era::NearFuture) {
             // 代表ラインにかかる3個と、路肩の5個。暗転明けの車が中央から動き出せる道を残す。
             for (i, (id, part, side, center)) in [
                 ("E1", 0.55, 1., false),
                 ("E3", 0.75, 1., era == Era::Ancient),
-                ("E5", 0.5, 1., era == Era::Y1980),
-                ("G1", 0.4, -1., era == Era::Y1980),
+                ("E5", 0.5, 1., era != Era::Ancient),
+                ("G1", 0.4, -1., era != Era::Ancient),
                 ("G2", 0.5, 1., era == Era::Ancient),
                 ("G3", 0.6, -1., false),
-                ("G4", 0.65, 1., era == Era::Y1980),
+                ("G4", 0.65, 1., era != Era::Ancient),
                 ("G5", 0.65, -1., era == Era::Ancient),
             ]
             .into_iter()
@@ -97,6 +99,7 @@ impl Field {
                     (Era::Ancient, 0) => Kind::Rock,
                     (Era::Ancient, _) => Kind::Log,
                     (_, 0) => Kind::Barrier,
+                    (Era::NearFuture, _) => Kind::Drone,
                     _ => Kind::Taxi,
                 };
                 self.objects.push(Object {

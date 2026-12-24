@@ -7,6 +7,7 @@ use crate::{
     blend::{Blend, HOP},
     deck::Track,
     dsp::{Svf, sanitize_unit},
+    library::{ERAS, LAPS, Library},
     song::BeatClock,
     vocal::VoiceBus,
 };
@@ -30,8 +31,8 @@ struct Transition {
 pub(crate) struct Player {
     rate: u32,
     step: f64,
-    tracks: [Arc<Track>; 2],
-    order: [usize; 2],
+    songs: Arc<Library>,
+    order: [usize; LAPS],
     lap: u8,
     peak: usize,
     beat: u64,
@@ -48,7 +49,7 @@ pub(crate) struct Player {
     open_goal: f32,
     bass: [Svf; 2],
     filtered: Frame,
-    pub motifs: [u8; 2],
+    pub motifs: [u8; ERAS],
     accents: [Svf; 2],
     transition: Option<Transition>,
     blend: Blend,
@@ -63,13 +64,21 @@ pub(crate) struct Player {
     band_mark: Option<u16>,
 }
 
+/// Borrows only the songs, so the rest of the player stays free to change.
+fn find(songs: &Library, index: usize) -> &Arc<Track> {
+    songs
+        .get(index)
+        .or_else(|| songs.first())
+        .expect("a player starts with a loaded song")
+}
+
 impl Player {
-    pub fn new(rate: u32, tracks: [Arc<Track>; 2]) -> Self {
+    pub fn new(rate: u32, songs: Arc<Library>) -> Self {
         Self {
             rate,
             step: 48_000. / f64::from(rate),
-            tracks,
-            order: [0, 1],
+            songs,
+            order: [0, 1, 0, 1, 0],
             lap: 0,
             peak: 0,
             beat: 0,
@@ -86,7 +95,7 @@ impl Player {
             open_goal: 1.,
             bass: [Svf::at(200., 0.7, rate as f32); 2],
             filtered: [0.; 2],
-            motifs: [0; 2],
+            motifs: [0; ERAS],
             accents: [Svf::at(2_400., 0.65, rate as f32); 2],
             transition: None,
             blend: Blend::new(rate),
@@ -103,29 +112,40 @@ impl Player {
     }
 
     fn side(&self) -> usize {
-        self.order[usize::from(self.lap % 2)]
+        self.order[usize::from(self.lap).min(LAPS - 1)]
     }
 
     fn next_side(&self) -> usize {
-        self.order[1 - usize::from(self.lap % 2)]
+        self.order[usize::from(self.lap + 1).min(LAPS - 1)]
     }
 
+    /// A song that has not loaded yet falls back to one that has.
+    fn track(&self, index: usize) -> &Arc<Track> {
+        find(&self.songs, index)
+    }
+
+    /// Each return to the same song starts from its next peak.
     fn peak_for(&self, lap: u8) -> usize {
-        usize::from(if self.order[0] == self.order[1] {
-            lap
-        } else {
-            lap / 2
-        })
+        let lap = usize::from(lap).min(LAPS - 1);
+        let song = self.order[lap];
+        self.order[..lap].iter().filter(|&&s| s == song).count()
     }
 
-    pub fn set_order(&mut self, order: [u8; 2]) {
-        self.order = order.map(|side| usize::from(side.min(1)));
+    pub fn set_order(&mut self, order: [u8; LAPS]) {
+        self.order = order.map(usize::from);
     }
 
+    /// Never touches the lap being played, or the next one after its blend has begun.
+    pub fn replan(&mut self, order: [u8; LAPS]) {
+        let kept = usize::from(self.lap) + 1 + usize::from(self.transition.is_some());
+        for (slot, song) in self.order.iter_mut().zip(order).skip(kept) {
+            *slot = usize::from(song);
+        }
+    }
     pub fn select(&mut self, clock: &mut BeatClock, lap: u8, beat: u64) {
         self.lap = lap;
         self.peak = self.peak_for(lap);
-        clock.select(self.tracks[self.side()].clone(), self.peak, beat);
+        clock.select(self.track(self.side()).clone(), self.peak, beat);
         self.voice.reset();
         self.transition = None;
         self.last_gate = None;
@@ -134,7 +154,7 @@ impl Player {
         self.blend.reset();
         self.ahead.invalidate();
         self.progress = 0.;
-        self.motifs = [0; 2];
+        self.motifs = [0; ERAS];
         self.band = 0;
         self.band_mark = None;
         self.shape(0., 1.);
@@ -167,7 +187,7 @@ impl Player {
         self.transition
             .as_ref()
             .filter(|t| matches!(t.kind, BlendKind::Lab | BlendKind::Light))
-            .map(|_| self.tracks[self.next_side()].meta().bpm)
+            .map(|_| self.track(self.next_side()).meta().bpm)
     }
 
     pub fn lighten(&mut self) {
@@ -187,7 +207,7 @@ impl Player {
         if kind == BlendKind::Lab && self.light {
             kind = BlendKind::Light;
         }
-        let next = &self.tracks[self.next_side()];
+        let next = self.track(self.next_side());
         let meta = next.meta();
         let peak = self.peak_for(self.lap + 1) % meta.peaks.len();
         self.transition = Some(Transition {
@@ -252,7 +272,7 @@ impl Player {
     pub fn exit(&mut self, clock: &mut BeatClock, frame: u64, beat: u64, success: bool) {
         self.lap = (self.lap + 1).min(4);
         self.peak = self.peak_for(self.lap);
-        clock.select(self.tracks[self.side()].clone(), self.peak, beat);
+        clock.select(self.track(self.side()).clone(), self.peak, beat);
         clock.continue_at(frame, beat);
         self.transition = None;
         self.progress = 0.;
@@ -271,7 +291,7 @@ impl Player {
         match self.last_gate.take() {
             Some(true) => {
                 self.peak += 1;
-                clock.select(self.tracks[self.side()].clone(), self.peak, beat);
+                clock.select(self.track(self.side()).clone(), self.peak, beat);
                 clock.continue_at(frame, beat);
                 self.voice.reset();
                 true
@@ -302,7 +322,7 @@ impl Player {
         let Some(t) = &mut self.transition else {
             return;
         };
-        let incoming = &self.tracks[next_side];
+        let incoming = find(&self.songs, next_side);
         let grid = incoming.grid();
         let n = grid.beats.len();
         match tunnel {
@@ -353,13 +373,16 @@ impl Player {
     // A one-bar percussion accent per linked car. For two stems, extract the
     // transient band from an existing bar instead of introducing another recording.
     fn accents(&mut self, phase: f64) -> Frame {
-        if self.motifs == [0; 2] {
+        if self.motifs == [0; ERAS] {
             return [0.; 2];
         }
         let mut sum = [0.; 2];
-        for (i, track) in self.tracks.iter().enumerate() {
+        for (i, &cars) in self.motifs.iter().enumerate() {
+            let Some(track) = self.songs.get(i).filter(|_| cars > 0) else {
+                continue;
+            };
             let g = track.grid();
-            for car in 0..self.motifs[i] as usize {
+            for car in 0..cars as usize {
                 let index =
                     g.down as usize + car * g.meter as usize + self.in_bar % g.meter as usize;
                 if index + 1 >= g.beats.len() {
@@ -379,7 +402,7 @@ impl Player {
     pub fn viseme(&self, frame: u64) -> u8 {
         let position =
             self.source + frame.saturating_sub(self.at) as f64 * self.slope.unwrap_or(self.step);
-        self.tracks[self.side()].viseme(position)
+        self.track(self.side()).viseme(position)
     }
 
     pub fn mouth(&self, frame: u64, weights: [f32; 4]) -> u8 {
@@ -388,7 +411,7 @@ impl Player {
         }
         let position =
             self.source + frame.saturating_sub(self.at) as f64 * self.slope.unwrap_or(self.step);
-        self.tracks[self.side()].vocal_level(position)
+        self.track(self.side()).vocal_level(position)
     }
 
     pub fn sample(&mut self, frame: u64, weights: [f32; 4]) -> Frame {
@@ -397,7 +420,8 @@ impl Player {
         let beat = self.beat as f64 + phase;
         let pos = self.source + offset as f64 * self.slope.unwrap_or(self.step);
         let side = self.side();
-        let stems = self.tracks[side].playback(pos);
+        let current = find(&self.songs, side);
+        let stems = current.playback(pos);
         let vocals = if let Some(speed) = self.slope
             && let Some(t) = &self.transition
         {
@@ -406,7 +430,7 @@ impl Player {
                     frame as i64,
                     pos,
                     speed,
-                    &self.tracks[side],
+                    current,
                     t.kind == BlendKind::Light,
                 );
             }
@@ -434,7 +458,7 @@ impl Player {
         if let Some(t) = &mut self.transition
             && t.active
         {
-            let incoming = &self.tracks[next_side];
+            let incoming = find(&self.songs, next_side);
             let grid = incoming.grid();
             let n = grid.beats.len();
             let elapsed = self.beat.saturating_sub(t.start_beat) as usize;
@@ -481,7 +505,7 @@ impl Player {
             if frame >= t.next_window {
                 self.ahead
                     .prepare(frame as i64, next_pos, slope, incoming, light);
-                let outgoing = &self.tracks[side];
+                let outgoing = find(&self.songs, side);
                 self.blend.prepare_lab(t.half_step, |rel| {
                     let a = if self.slope.is_some() {
                         self.outgoing.read(frame as i64 + i64::from(rel))
@@ -513,7 +537,7 @@ impl Player {
             if self.beat >= end {
                 self.muffled_until = None;
             } else {
-                let length = f64::from(self.tracks[side].grid().meter) * 4.;
+                let length = f64::from(find(&self.songs, side).grid().meter) * 4.;
                 open = open.min((1. - (end as f64 - beat) / length).clamp(0., 1.) as f32);
             }
         }
@@ -528,5 +552,21 @@ impl Player {
             self.filtered = result;
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_late_song_never_replaces_the_lap_being_played() {
+        let mut p = Player::new(48_000, Arc::new(Library::new(0)));
+        p.set_order([0, 1, 0, 1, 0]);
+        p.lap = 1;
+        p.replan([4, 5, 2, 5, 3]);
+        assert_eq!(p.order, [0, 1, 2, 5, 3]);
+        assert_eq!([0, 1, 2, 3, 4].map(|lap| p.peak_for(lap)), [0; 5]);
+        p.set_order([0, 1, 0, 1, 0]);
+        assert_eq!([0, 1, 2, 3, 4].map(|lap| p.peak_for(lap)), [0, 0, 1, 1, 2]);
     }
 }

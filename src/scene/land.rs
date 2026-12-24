@@ -38,8 +38,11 @@ pub(super) fn verge(track: &Track, era: Era, s: f64) -> f64 {
 }
 
 pub(super) fn mesh(track: &Track, era: Era) -> Mesh {
-    if era == Era::Ancient {
-        return super::basalt::mesh(track);
+    match era {
+        Era::Ancient => return super::basalt::mesh(track),
+        Era::NearFuture => return super::skyway::land(track),
+        Era::FarFuture => return super::orbit::land(track),
+        _ => {}
     }
     let look = look(era);
     let spots = spots(track, era);

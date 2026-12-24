@@ -25,6 +25,7 @@ fn scenes() -> Vec<Hud> {
             lap_millis: 599_999,
             mph: 128,
             penalty_millis: 3000,
+            from: Look::Y1980,
             next,
         },
         dark: 1.,
@@ -52,7 +53,7 @@ fn scenes() -> Vec<Hud> {
         gate(false, None),
         Scene::Finish { warped: 0b10101 },
     ];
-    [Look::Y1980, Look::Ancient]
+    [Look::Y1980, Look::Ancient, Look::Near, Look::Far]
         .into_iter()
         .flat_map(|look| {
             list.map(|scene| Hud {

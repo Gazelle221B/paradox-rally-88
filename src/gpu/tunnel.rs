@@ -8,7 +8,8 @@ pub(crate) struct Warp {
     pub remaining: f32,
     pub angle: f32,
     pub beat: f32,
-    pub ancient: bool,
+    /// 色の組。1980年代、古代、近未来、超未来の順に 0〜3。
+    pub tone: u8,
     pub success: bool,
     pub launch: bool,
     pub gentle: bool,
@@ -31,7 +32,7 @@ impl Uniform {
                 clean(w.beat, 0.).rem_euclid(1.),
             ],
             flags: [
-                f32::from(w.ancient),
+                f32::from(w.tone),
                 f32::from(w.success),
                 f32::from(w.launch),
                 f32::from(w.gentle),

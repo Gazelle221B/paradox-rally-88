@@ -17,6 +17,14 @@ fn recorded_guests_reproduce_without_repairing_their_points() {
             Era::Ancient,
             include_bytes!("../../../data/guests/ancient.pr88run").as_slice(),
         ),
+        (
+            Era::NearFuture,
+            include_bytes!("../../../data/guests/nearfut.pr88run").as_slice(),
+        ),
+        (
+            Era::FarFuture,
+            include_bytes!("../../../data/guests/farfut.pr88run").as_slice(),
+        ),
     ] {
         let generated = guests::record(era).unwrap();
         assert_eq!(generated.len(), 5);

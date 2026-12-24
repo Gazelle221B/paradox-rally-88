@@ -262,7 +262,9 @@ fn a6_fractional_read_position_is_continuous_at_normal_beats_and_loops() {
 fn a6_a9_pause_rewinds_on_the_recorded_grid_and_reissues_the_tunnel_exit() {
     for rate in [44_100, 48_000] {
         let track = recorded();
-        let mut m = Mixer::with_tracks(rate, [track.clone(), track.clone()]);
+        let songs = library::Library::new(2);
+        assert!((0..2).all(|i| songs.put(i, track.clone())));
+        let mut m = Mixer::with_songs(rate, Arc::new(songs));
         m.start_with_generation(7);
         advance(&mut m, 2 * u64::from(rate), 128);
         m.take_marks();

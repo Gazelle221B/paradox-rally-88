@@ -45,8 +45,12 @@ fn circle_delta(a:f32,b:f32)->f32 {return atan2(sin(a-b),cos(a-b));}
     let ribs=line((cell-0.5)*5.,0.035,aa);
     let seam=line(fract(sector+0.5)-0.5,0.012,az*2.);
     let detail=line(fract(z*2.)-0.5,0.025,aa*2.)*0.12;
-    let incoming=mix(vec3f(0.31,0.055,0.73),vec3f(0.8,0.30,0.035),w.flags.x);
-    let tracer=mix(vec3f(0.025,0.8,1.1),vec3f(0.055,0.77,0.48),w.flags.x);
+    // 1980年代、古代、近未来、超未来。
+    var from_tint=array<vec3f,4>(vec3f(0.31,0.055,0.73),vec3f(0.8,0.30,0.035),vec3f(0.95,0.30,0.05),vec3f(0.52,0.16,1.05));
+    var to_tint=array<vec3f,4>(vec3f(0.025,0.8,1.1),vec3f(0.055,0.77,0.48),vec3f(0.03,0.86,0.76),vec3f(0.30,0.80,1.25));
+    let tone=min(u32(w.flags.x),3u);
+    let incoming=from_tint[tone];
+    let tracer=to_tint[tone];
     let band=200.*pow(100.,fract(sector*0.137+0.5));
     let swap=spectral(band,progress);
     let tint=mix(incoming,tracer,swap);

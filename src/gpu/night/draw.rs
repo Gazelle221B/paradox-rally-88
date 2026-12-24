@@ -1,6 +1,7 @@
 //! 影と鏡には、それぞれに必要な形だけを送る。通常の走行以外では測定の印を付けない。
 use super::*;
 use crate::view::Camera;
+use rally::track::Era;
 
 pub(super) struct Draw<'a> {
     pub gpu: &'a Renderer,
@@ -22,10 +23,10 @@ fn submit(
 
 impl Draw<'_> {
     fn terrain(&self) -> Option<&Expedition> {
-        if self.frame.street.is_some() || self.frame.warp {
-            None
-        } else {
+        if self.frame.era == Era::Ancient && !self.frame.warp {
             self.night.expedition.as_ref()
+        } else {
+            None
         }
     }
 
@@ -113,7 +114,15 @@ impl Draw<'_> {
             Pass::Shadow(index) => d < [19., 74., 260.][index as usize],
             Pass::Mirror => d < 116. && self.camera.sees(center, radius + 9.),
             Pass::Live => false,
-            Pass::Main => d < 260. && self.camera.sees(center, radius),
+            // 霧の無い宇宙と、霧の薄い近未来では、道が途中で消えないようにする。
+            Pass::Main => d < self.reach() && self.camera.sees(center, radius),
+        }
+    }
+    fn reach(&self) -> f32 {
+        match self.frame.era {
+            Era::NearFuture => 480.,
+            Era::FarFuture => 1600.,
+            _ => 260.,
         }
     }
     fn street(&self, r: &mut wgpu::RenderPass<'_>, stats: &mut Stats) {

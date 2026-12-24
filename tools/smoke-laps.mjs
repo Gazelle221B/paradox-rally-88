@@ -1,4 +1,4 @@
-// W-1 (a) 自動運転。--five は両時代を交互に5周。--assets で手元の車と街を検査。
+// W-1 (a) 自動運転。--five は4時代を回る5周。--assets で手元の車と街を検査。
 // キーで開始したあとは、読み取りと画面の記録だけ。計算や時計を早送りしない。
 import assert from 'node:assert/strict';
 import { smoke } from './browser-fixture.mjs';
@@ -25,6 +25,13 @@ try {
       assert.equal(car, 107872, '発進前の自車が #2 と一致しません');
     }
     await page.keyboard.press('Enter');
+    if (assets && sound && start.songs.ids.length) {
+      // 残りの曲は、走っている間に届く。通信を切る前に待つ。
+      await page.waitForFunction(() => window.observePr88().songs.more?.done, undefined, { timeout: 60000 });
+      const { more } = await page.evaluate(() => window.observePr88().songs);
+      assert.deepEqual(more.errors, []);
+      console.log('SONGS', more.ids.join(','), more.bytes);
+    }
     const begin = performance.now();
     let heard = 0;
     for (let lap = 1; lap <= laps; lap++) {
@@ -36,7 +43,7 @@ try {
       };
       await onLap(5);
       const entry = await page.evaluate(() => window.observePr88());
-      assert.equal(entry.era, lap % 2 === 1 ? 'y1980' : 'ancient');
+      assert.equal(entry.era, ['y1980', 'ancient', 'nearfut', 'ancient', 'farfut'][lap - 1]);
       if (assets) {
         assert.equal(entry.hi, true);
         assert.equal(entry.carTriangles, 107872, 'ワープ後の自車が #2 と一致しません');

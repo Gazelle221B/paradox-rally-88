@@ -344,7 +344,10 @@ impl Drive {
             launch,
             angle: self.race.tunnel_angle() as f32,
             beat: self.show.pose.beat,
-            ancient: self.race.era() == rally::track::Era::Ancient,
+            tone: crate::start::ERAS
+                .iter()
+                .position(|&e| e == self.race.era())
+                .unwrap_or(0) as u8,
             success: launch || self.race.last_passage().is_some_and(|p| p.success),
             gentle: self.start.gentle,
         })

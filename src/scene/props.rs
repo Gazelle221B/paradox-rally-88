@@ -64,20 +64,79 @@ pub(super) fn build(track: &Track, era: Era, look: &Look, meshes: &mut [Mesh]) {
         spots,
         meshes,
     };
-    let crossing = site.crossing();
+    if era == Era::FarFuture {
+        // 宇宙に浮かぶ道。支える物は無く、縁の光と輪だけを添える。
+        site.signs();
+        let Site { spots, meshes, .. } = &mut site;
+        let count = meshes.len();
+        super::orbit::trim(
+            track,
+            |s, draw| draw(&mut meshes[chunk_at(track, s, count)]),
+            |s, at, low, high| clear(track, spots, s, at, low, high),
+        );
+        site.gate();
+        return;
+    }
+    let crossing = crossing(&site.spots);
     site.pillars();
     site.signs();
     if era == Era::Ancient {
         site.stones();
     } else {
-        site.lamps(crossing);
-    }
-    if era != Era::Ancient
-        && let Some(s) = crossing
-    {
-        site.arch(s);
+        site.lamps();
+        if let Some(s) = crossing {
+            site.arch(s);
+        }
     }
     site.gate();
+}
+
+/// 道に沿って測った、2つの点の近いほうの距離。
+fn apart(track: &Track, a: f64, b: f64) -> f64 {
+    let d = track.wrap(a - b);
+    d.min(track.length() - d)
+}
+/// `s` の道に立てる、高さ `low`〜`high` の物が、ほかの所の道に触れないか。
+pub(super) fn clear(track: &Track, spots: &[Spot], s: f64, at: Vec3, low: f32, high: f32) -> bool {
+    spots.iter().all(|spot| {
+        let gap = (spot.at - at).with_y(0.).length();
+        apart(track, spot.s, s) < 40.
+            || gap > spot.reach + 2.5
+            || spot.at.y + 4.5 < low
+            || spot.at.y - DECK - 0.5 > high
+    })
+}
+/// 立体交差の、上の道の `s`。
+fn crossing(spots: &[Spot]) -> Option<f64> {
+    let mut nearest = (3., None);
+    for over in spots {
+        for under in spots {
+            let gap = (over.at - under.at).with_y(0.).length();
+            if gap < nearest.0 && over.at.y > under.at.y + 4. {
+                nearest = (gap, Some(over.s));
+            }
+        }
+    }
+    nearest.1
+}
+/// 高架の灯りを立てる場所。道のり、左なら 1・右なら -1、足元。
+pub(super) fn posts(track: &Track, era: Era, spots: &[Spot]) -> Vec<(f64, f64, Mat4)> {
+    let crossing = crossing(spots);
+    let post = |i: usize| {
+        let s = (i as f64 + 0.5) * LAMPS;
+        // 左右交互。傾いた道では、立てた柱が道の上へ倒れこまない、高い側。
+        let bank = track.section(s).bank;
+        let left = if bank == 0. { i % 2 == 0 } else { bank < 0. };
+        let side = if left { 1. } else { -1. };
+        let stand = pose(&track.place(s, side * (edge(track, era, s) - WALL as f64 / 2.)));
+        let foot = stand.w_axis.truncate();
+        let under_arch = crossing.is_some_and(|c| apart(track, s, c) < ARCH.0 + 4.);
+        (!under_arch && clear(track, spots, s, foot, foot.y, foot.y + 7.))
+            .then_some((s, side, stand))
+    };
+    (0..(track.length() / LAMPS) as usize)
+        .filter_map(post)
+        .collect()
 }
 
 impl Site<'_> {
@@ -91,53 +150,33 @@ impl Site<'_> {
     fn edge(&self, s: f64) -> f64 {
         edge(self.track, self.era, s)
     }
-    /// 道に沿って測った、2つの点の近いほうの距離。
-    fn apart(&self, a: f64, b: f64) -> f64 {
-        let d = self.track.wrap(a - b);
-        d.min(self.track.length() - d)
-    }
-    /// `s` の道に立てる、高さ `low`〜`high` の物が、ほかの所の道に触れないか。
     fn clear(&self, s: f64, at: Vec3, low: f32, high: f32) -> bool {
-        self.spots.iter().all(|spot| {
-            let gap = (spot.at - at).with_y(0.).length();
-            self.apart(spot.s, s) < 40.
-                || gap > spot.reach + 2.5
-                || spot.at.y + 4.5 < low
-                || spot.at.y - DECK - 0.5 > high
-        })
-    }
-    /// 立体交差の、上の道の `s`。
-    fn crossing(&self) -> Option<f64> {
-        let mut nearest = (3., None);
-        for over in &self.spots {
-            for under in &self.spots {
-                let gap = (over.at - under.at).with_y(0.).length();
-                if gap < nearest.0 && over.at.y > under.at.y + 4. {
-                    nearest = (gap, Some(over.s));
-                }
-            }
-        }
-        nearest.1
+        clear(self.track, &self.spots, s, at, low, high)
     }
 
     fn pillars(&mut self) {
         let paint = self.look.pillar;
+        let ground = if self.era == Era::NearFuture {
+            super::skyway::DEEP
+        } else {
+            GROUND
+        };
         for i in 0..(self.track.length() / PILLARS) as usize {
             let s = i as f64 * PILLARS;
             let place = self.track.place(s, 0.);
             let at = vec3(place.position);
             let head = at.y - DECK;
-            if head - GROUND < 3.5 || !self.clear(s, at, GROUND, head) {
+            if head - ground < 3.5 || !self.clear(s, at, ground, head) {
                 continue;
             }
             let ahead = vec3(place.forward).with_y(0.).normalize();
-            let foot = Mat4::look_to_rh(at.with_y(GROUND - 0.2), ahead, Vec3::Y).inverse();
+            let foot = Mat4::look_to_rh(at.with_y(ground - 0.2), ahead, Vec3::Y).inverse();
             // 台を受ける所は、道の傾きに合わせる。
             let cap = self.frame(s, 0.) * Mat4::from_translation(Vec3::NEG_Y * (DECK + 1.2));
             let wide = self.edge(s) as f32 * 0.7;
             let ancient = self.era == Era::Ancient;
             let mesh = self.mesh(s);
-            let tall = head - 1.1 - GROUND;
+            let tall = head - 1.1 - ground;
             if ancient {
                 // Massive weathered abutments replace engineered highway pillars.
                 mesh.taper(
@@ -178,7 +217,9 @@ impl Site<'_> {
             for i in 0..count as usize {
                 let s = section.start + section.length * (i as f64 + 0.5) / count;
                 // 壁の上。路外のある時代は、路外の端。
-                let out = self.edge(s) - WALL as f64 / 2.;
+                // 壁の無い超未来では、縁の外に浮かべる。
+                let afloat = self.era == Era::FarFuture;
+                let out = self.edge(s) + if afloat { 0.9 } else { -WALL as f64 / 2. };
                 let foot = self.frame(s, if left { -out } else { out });
                 let at = foot.w_axis.truncate();
                 if !self.clear(s, at, at.y, at.y + 3.4) {
@@ -202,7 +243,7 @@ impl Site<'_> {
                         0.,
                         post,
                     );
-                } else {
+                } else if !afloat {
                     mesh.cuboid(&up(0., 1.5), Vec3::new(0.07, 1.5, 0.07), post);
                 }
                 let half = Vec3::new(1.25, 0.8, 0.05);
@@ -213,9 +254,15 @@ impl Site<'_> {
     }
 
     /// 高架の灯りと、壁の上の反射板。
-    fn lamps(&mut self, crossing: Option<f64>) {
+    fn lamps(&mut self) {
         let (post, lamp) = (self.look.gate, self.look.lamp);
-        for i in 0..(self.track.length() / STUDS) as usize {
+        // 近未来の壁は、端から端まで光るので、反射板は要らない。
+        let studs = if self.look.rail.is_some() {
+            0
+        } else {
+            (self.track.length() / STUDS) as usize
+        };
+        for i in 0..studs {
             let s = (i as f64 + 0.5) * STUDS;
             for side in [-1., 1.] {
                 let at = self.frame(s, side * (self.edge(s) - WALL as f64 / 2.));
@@ -225,18 +272,8 @@ impl Site<'_> {
                     .cuboid(&pose, Vec3::new(0.06, 0.12, 0.16), paint);
             }
         }
-        for i in 0..(self.track.length() / LAMPS) as usize {
-            let s = (i as f64 + 0.5) * LAMPS;
-            // 左右交互。傾いた道では、立てた柱が道の上へ倒れこまない、高い側。
-            let bank = self.track.section(s).bank;
-            let left = if bank == 0. { i % 2 == 0 } else { bank < 0. };
-            let side = if left { 1. } else { -1. };
-            let stand = self.frame(s, side * (self.edge(s) - WALL as f64 / 2.));
+        for (s, side, stand) in posts(self.track, self.era, &self.spots) {
             let foot = stand.w_axis.truncate();
-            let under_arch = crossing.is_some_and(|c| self.apart(s, c) < ARCH.0 + 4.);
-            if under_arch || !self.clear(s, foot, foot.y, foot.y + 7.) {
-                continue;
-            }
             // 左に立つ灯り(`side` が正)は、右へ腕を出す。
             let top = foot + Vec3::Y * 6.6;
             let inward = stand.x_axis.truncate().with_y(0.).normalize() * side as f32;
@@ -298,6 +335,7 @@ impl Site<'_> {
         let frame = self.frame(0., 0.);
         let wide = self.edge(0.) as f32 + 1.;
         let look = self.look;
+        let aloft = matches!(self.era, Era::NearFuture | Era::FarFuture);
         let mesh = self.mesh(0.);
         let at = |x: f32, y: f32| frame * Mat4::from_translation(Vec3::new(x, y, 0.));
         for side in [-1., 1.] {
@@ -309,6 +347,10 @@ impl Site<'_> {
                 let paint = look.kerb[k % 2];
                 mesh.cuboid(&band, Vec3::new(0.72, 0.28, 0.86), paint);
             }
+        }
+        if aloft {
+            // 地面が無いので、道の下で左右の柱をつなぐ。
+            mesh.cuboid(&at(0., -1.5), Vec3::new(wide + 0.6, 0.35, 0.7), look.gate);
         }
         mesh.cuboid(&at(0., 7.), Vec3::new(wide + 0.5, 0.35, 0.5), look.gate);
         let bulbs = 14;

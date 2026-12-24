@@ -1,7 +1,7 @@
 //! 道と車は描画の時刻に補間する。計器と判定は最後に計算を終えた回の値でそろえる。
 use super::Drive;
 use crate::hud::{Fall, Gate, Hud, Look, Scene};
-use rally::{Phase, lap::shown_mph, mishap::Cause, track::Era};
+use rally::{Phase, lap::shown_mph, mishap::Cause};
 
 impl Drive {
     pub(super) fn tunnel_left(&self) -> u16 {
@@ -23,10 +23,7 @@ impl Drive {
     pub(crate) fn hud(&self) -> Hud {
         let race = &self.race;
         let (t, c, laps) = (race.tuning(), race.car(), race.laps());
-        let look = match race.era() {
-            Era::Ancient => Look::Ancient,
-            _ => Look::Y1980,
-        };
+        let look = Look::from(race.era());
         let scene = if self.ready {
             Scene::Ready
         } else if self.count > 0 {
@@ -61,6 +58,7 @@ impl Drive {
                             lap_millis: p.millis(),
                             mph: shown_mph(p.speed),
                             penalty_millis: (t.miss_penalty * 1000.).round() as u32,
+                            from: Look::from(race.era_at(p.lap)),
                             next: (!p.last).then_some(look),
                         },
                         dark: if p.last {
@@ -123,9 +121,15 @@ mod tests {
     const DT: f32 = 1. / 60.;
 
     #[test]
-    fn 六つの試走でゲートの成否と時計と再挑戦を照合する() {
-        for era in ["1980", "ancient"] {
-            for (name, mph) in [("gate-40", 88), ("gate-30", 87), ("nitro-110", 97)] {
+    fn 時代ごとの試走でゲートの成否と時計と再挑戦を照合する() {
+        for era in ["1980", "ancient", "near", "far"] {
+            // 近未来と超未来の道は、前へ進むグリップが少し強い。
+            let nitro = if matches!(era, "near" | "far") {
+                98
+            } else {
+                97
+            };
+            for (name, mph) in [("gate-40", 88), ("gate-30", 87), ("nitro-110", nitro)] {
                 let mut start = Start::load().unwrap();
                 start.set("era", era).unwrap();
                 start.set("scene", name).unwrap();

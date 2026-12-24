@@ -11,12 +11,18 @@ mod wake;
 
 use crate::{
     buddy::{doll::Doll, paper},
-    scene::{Live, ModelId, Models, Picture, Stage, car, road::Course, traffic::Traffic},
+    scene::{
+        Live, ModelId, Models, Picture, Stage, car,
+        road::Course,
+        skyway::{Rain, Skyway},
+        traffic::Traffic,
+    },
     start::Start,
     view::Camera,
 };
 use drive::Drive;
 use glam::{Mat4, Vec3};
+use rally::track::Era;
 
 /// 影を集める中心を、車から前へずらす長さ(m)。
 const SHADE_AHEAD: f32 = 22.;
@@ -25,6 +31,8 @@ pub struct Play {
     drive: Drive,
     course: Course,
     street: crate::scene::night::Street,
+    skyway: Skyway,
+    rain: Rain,
     detailed: bool,
     dom_menu: bool,
     rider: Option<passenger::Rider>,
@@ -57,6 +65,8 @@ impl Play {
         Ok(Self {
             course: Course::new(drive.race.track(), models),
             street: crate::scene::night::Street::new(drive.race.track(), models),
+            skyway: Skyway::new(drive.race.track(), models),
+            rain: Rain::new(models),
             detailed: false,
             dom_menu: false,
             rider: None,
@@ -177,6 +187,8 @@ impl Play {
         let mut models = Models::default();
         self.course = Course::new(self.drive.race.track(), &mut models);
         self.street = crate::scene::night::Street::new(self.drive.race.track(), &mut models);
+        self.skyway = Skyway::new(self.drive.race.track(), &mut models);
+        self.rain = Rain::new(&mut models);
         if self.basalt.is_some() {
             self.basalt = Some(crate::scene::basalt::Field::new(self.drive.race.track()));
         }
@@ -224,7 +236,7 @@ impl Play {
         };
         self.props.clear();
         if warp.is_none()
-            && self.drive.race.era() == rally::track::Era::Ancient
+            && self.drive.race.era() == Era::Ancient
             && let Some(field) = &self.basalt
         {
             field.visible(
@@ -248,10 +260,16 @@ impl Play {
                 self.drive.race.era(),
             );
             frame.props = &self.props;
-            frame.volcanic = self.basalt.is_some() && frame.street.is_none() && warp.is_none();
+            frame.volcanic = self.basalt.is_some() && frame.era == Era::Ancient && warp.is_none();
+            if frame.era == Era::NearFuture {
+                frame.lights = &self.skyway.lights;
+            }
+            let fleet = self.drive.race.fleet();
+            frame.rainbow = f32::from(fleet.is_some_and(|f| f.train.overdrive));
             if warp.is_some() {
                 frame.warp = true;
                 frame.street = None;
+                frame.lights = &[];
                 frame.straight = false;
                 frame.mirror_weight = 0.;
             }
@@ -262,6 +280,18 @@ impl Play {
         if warp.is_none() {
             self.course
                 .place(self.drive.race.era(), &camera, focus, &mut self.stage);
+            if self.drive.race.era() == Era::NearFuture {
+                self.skyway.place(&mut self.stage);
+                let ahead = -car.z_axis.truncate();
+                let start = &self.drive.start;
+                let drops = match (start.visual.light, start.gentle) {
+                    (true, _) => 160,
+                    (_, true) => 220,
+                    _ => 520,
+                };
+                let (eye, time) = (camera.eye, self.drive.elapsed);
+                self.rain.place(eye, ahead, time, drops, &mut self.stage);
+            }
         }
         let model = self.cars[usize::from(show.window())];
         if let Some(frame) = &night {
@@ -309,10 +339,7 @@ impl Play {
                 &mut self.stage,
             )
         };
-        if warp.is_none()
-            && self.drive.race.era() == rally::track::Era::Ancient
-            && !self.drive.start.gentle
-        {
+        if warp.is_none() && self.drive.race.era() == Era::Ancient && !self.drive.start.gentle {
             self.embers
                 .place(&camera, self.drive.elapsed, &mut self.stage);
         }
@@ -347,7 +374,6 @@ impl Play {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rally::track::Era;
 
     #[test]
     fn 走行中の調整は時計を巻き戻さず次の計算で効く() {
@@ -448,8 +474,8 @@ mod tests {
     }
 
     #[test]
-    fn 両時代でカウント後の車を描ける() {
-        for era in [Era::Y1980, Era::Ancient] {
+    fn 全部の時代でカウント後の車を描ける() {
+        for era in crate::start::ERAS {
             let mut start = Start::load().unwrap();
             start.era = era;
             let mut p = Play::new(&mut Models::default(), start).unwrap();

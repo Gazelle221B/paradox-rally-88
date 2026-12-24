@@ -114,7 +114,7 @@ try {
       const times = {};
       for (let lap = 1; lap <= start.laps; lap++) {
         const { era: lapEra, end } = await driveLap(page, lap, start);
-        assert.equal(lapEra, lap % 2 ? era : 'ancient');
+        assert.equal(lapEra, five ? ['y1980', 'ancient', 'nearfut', 'ancient', 'farfut'][lap - 1] : era);
         const ms = Math.round(end.gate.seconds * 1000);
         times[lapEra] = Math.min(times[lapEra] ?? Infinity, ms);
         if (lap === start.laps) {

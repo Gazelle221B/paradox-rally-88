@@ -8,12 +8,7 @@ use crate::{
     view::Camera,
 };
 use glam::{Vec2, Vec3, vec2};
-use rally::{
-    Race,
-    ghosts::State,
-    notes::Subject,
-    track::{Drift, Era},
-};
+use rally::{Race, ghosts::State, notes::Subject, track::Drift};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,7 +19,7 @@ struct Mark {
     zone_len: u8,
     wait: f32,
     hint: Option<bool>,
-    ancient: bool,
+    look: super::Look,
     screen: Option<Vec2>,
     depth: f32,
 }
@@ -67,7 +62,7 @@ impl Traffic {
                 zone_len: len as u8,
                 wait: (f32::from(g.wait) / f32::from(t.link_ticks)).clamp(0., 1.),
                 hint: hint.filter(|&(i, _)| i == id).map(|(_, queued)| queued),
-                ancient: race.ghost_era(id) == Era::Ancient,
+                look: race.ghost_era(id).into(),
                 screen: None,
                 depth: 0.,
             })
@@ -181,10 +176,12 @@ pub(super) fn draw(ink: &mut Ink, p: &Palette, t: &Traffic) {
         };
         // 印の下端にも屋根との間を空ける。車が遠いときも車体が文字で隠れない。
         let c = screen * size - vec2(0., if mark.hint.is_some() { 55. } else { 35. });
-        let color = if mark.ancient {
-            [255, 191, 85, 255]
-        } else {
-            [104, 239, 255, 255]
+        // 記録した時代の色。近未来は、連結の印の橙と紛れない青緑にする。
+        let color = match mark.look {
+            super::Look::Y1980 => [104, 239, 255, 255],
+            super::Look::Ancient => [255, 191, 85, 255],
+            super::Look::Near => [88, 255, 178, 255],
+            super::Look::Far => [190, 160, 255, 255],
         };
         let linked = mark.state == State::Link;
         let target = mark.state == State::Target;
@@ -377,7 +374,7 @@ mod tests {
             zone_len: 0,
             wait: 0.5,
             hint,
-            ancient: false,
+            look: super::super::Look::Y1980,
             screen: None,
             depth: 0.,
         })

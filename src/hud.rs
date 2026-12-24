@@ -22,6 +22,21 @@ pub enum Look {
     Y1980,
     /// 古代。青緑、金の砂、墨。
     Ancient,
+    /// 近未来。橙、青緑の光、夜の藍。
+    Near,
+    /// 超未来。紫、氷の白、宇宙の黒。
+    Far,
+}
+impl From<rally::track::Era> for Look {
+    fn from(era: rally::track::Era) -> Self {
+        use rally::track::Era::*;
+        match era {
+            Ancient | Medieval | EarlyModern => Self::Ancient,
+            Y1980 | Modern => Self::Y1980,
+            NearFuture => Self::Near,
+            FarFuture => Self::Far,
+        }
+    }
 }
 
 /// 画面を暗くした訳。
@@ -45,7 +60,8 @@ pub struct Gate {
     pub mph: u32,
     /// 未達で足した時間(千分の1秒)。成功なら使わない。
     pub penalty_millis: u32,
-    /// 次の時代。最後の周なら `None`。
+    /// 終わった周の時代と、次の時代。最後の周なら、次は `None`。
+    pub from: Look,
     pub next: Option<Look>,
 }
 
@@ -162,6 +178,18 @@ impl Look {
                 paper: [250, 236, 200, 255],
                 accent: [226, 172, 84, 255],
                 hot: [58, 214, 186, 255],
+            },
+            Look::Near => &Palette {
+                ink: [10, 18, 30, 255],
+                paper: [230, 244, 244, 255],
+                accent: [255, 138, 44, 255],
+                hot: [50, 226, 214, 255],
+            },
+            Look::Far => &Palette {
+                ink: [12, 10, 30, 255],
+                paper: [238, 240, 255, 255],
+                accent: [132, 96, 255, 255],
+                hot: [116, 214, 255, 255],
             },
         }
     }

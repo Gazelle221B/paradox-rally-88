@@ -2,7 +2,7 @@
 import init, { Boot, initThreadPool } from './pkg/pr88.js';
 import * as wasm from './pkg/pr88.js';
 import { audioSwitch } from './audio.js';
-import { loadSongs } from './songs.js';
+import { loadMoreSongs, loadSongs } from './songs.js';
 import { loadNight, renderSize } from './night.js';
 import { readPad } from './pad.js';
 import { openSave } from './save.js';
@@ -216,7 +216,10 @@ export async function play(fail) {
       const flags = game.frame(Math.max(0, now - (last ?? now)) / 1000);
       if (shown && !requestedDetail) {
         requestedDetail = true;
-        void night.upgrade().catch(error => notify(String(error.message ?? error)));
+        // 残りの曲は、詳細な絵のあとで1曲ずつ。最初の2曲が無ければ、拍の音のまま。
+        void night.upgrade().catch(error => notify(String(error.message ?? error))).then(() => {
+          if (songs.ids.length) return loadMoreSongs(wasm, { progress: more => { songs.more = more; } });
+        });
       }
       if (flags & 1) {
         const entries = game.saves();

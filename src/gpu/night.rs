@@ -8,6 +8,7 @@ use super::*;
 use crate::{scene::night::Frame, start::Visual};
 use glam::{Mat4, Vec3};
 use pak::art::{self, Art};
+use rally::track::Era;
 use targets::pass;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +56,8 @@ impl Settings {
 enum World {
     City,
     Ancient,
+    Skyway,
+    Orbit,
     Tunnel,
 }
 
@@ -308,7 +311,7 @@ impl Night {
         let (tex, geo) = self.extra_bytes();
         let mut stats = Stats {
             avatar: self.expedition.is_some() && picture.rider.is_some(),
-            ancient: self.expedition.is_some() && frame.street.is_none() && !frame.warp,
+            ancient: self.expedition.is_some() && frame.era == Era::Ancient && !frame.warp,
             warp: frame.warp,
             extras_hi: self.expedition.as_ref().is_some_and(|e| e.hi),
             night: frame.straight,
@@ -333,11 +336,16 @@ impl Night {
         } else if frame.street.is_some() {
             World::City
         } else {
-            World::Ancient
+            match frame.era {
+                Era::NearFuture => World::Skyway,
+                Era::FarFuture => World::Orbit,
+                _ => World::Ancient,
+            }
         };
-        if world == World::City {
-            globals.sun = self.look.sun.extend(self.look.bloom);
-            globals.film.x = self.look.exposure;
+        if matches!(world, World::City | World::Skyway | World::Orbit) {
+            let mood = self.look.mood(frame.era);
+            globals.sun = mood.sun.extend(mood.bloom);
+            globals.film.x = mood.exposure;
         }
         // ワープ前の絵や小窓を、次の時代の最初の1枚に重ねない。
         if self.previous.is_some_and(|(_, prev)| prev != world) {

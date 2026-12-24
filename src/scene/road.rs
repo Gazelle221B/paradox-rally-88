@@ -5,14 +5,14 @@
 use super::{
     Face, Mesh, ModelId, Models, Paint, Stage, land,
     look::{Look, look},
-    props, vec3,
+    orbit, props, vec3,
 };
 use crate::view::{Camera, SHADE_REACH};
 use glam::{Mat4, Vec3};
 use rally::track::{CrossSection, Era, OutlinePoint, Strip, Surface, Track};
 
 /// 形を作ってある時代。
-pub const ERAS: [Era; 2] = [Era::Y1980, Era::Ancient];
+pub use crate::start::ERAS;
 
 /// かたまりの長さの目安(m)。
 const CHUNK: f64 = 50.;
@@ -98,7 +98,12 @@ fn chunks(track: &Track, era: Era) -> Vec<Mesh> {
     let cuts = track.outline(era);
     let count = (track.length() / CHUNK).ceil() as usize;
     let mut meshes = vec![Mesh::default(); count];
-    let filled: Vec<bool> = cuts.windows(2).map(|w| is_filled(&w[0], &w[1])).collect();
+    // 近未来と超未来には地面が無い。道は、どこも橋にする。
+    let aloft = matches!(era, Era::NearFuture | Era::FarFuture);
+    let filled: Vec<bool> = cuts
+        .windows(2)
+        .map(|w| !aloft && is_filled(&w[0], &w[1]))
+        .collect();
     for (i, pair) in cuts.windows(2).enumerate() {
         let mesh = &mut meshes[chunk_at(track, pair[0].s, count)];
         surface(mesh, &pair[0], &pair[1], i, era, look);
@@ -153,6 +158,10 @@ fn upward(left: [Vec3; 2], right: [Vec3; 2]) -> Face {
 
 /// 走れる面(路面と路外)。`i` は、ゲートから数えた断面の番号。
 fn surface(mesh: &mut Mesh, a: &CrossSection, b: &CrossSection, i: usize, era: Era, look: &Look) {
+    if era == Era::FarFuture {
+        let (from, to) = (&road_of(a).points, &road_of(b).points);
+        return orbit::surface(mesh, (a, b), |n| [across(from, n[0]), across(to, n[1])]);
+    }
     for (from, to) in a.strips.iter().zip(&b.strips) {
         match from.surface {
             Surface::Wall => {}
@@ -273,9 +282,15 @@ fn borders(
         let inner = |k: usize| [from, to].map(|s| vec3(s.points[k].position));
         let (tops, bases) = (inner(top), inner(base));
         let caps = [0, 1].map(|k| outer[k] + tops[k] - bases[k]);
+        // 近未来の壁の上端は、左が青緑、右がだいだいに光る。霧の中でも道の先が読める。
+        let mut brow = bases;
+        if let Some(rail) = look.rail {
+            brow = [0, 1].map(|k| bases[k].lerp(tops[k], 0.84));
+            upright(brow, tops, true, rail[side]);
+        }
         upright(
             bases,
-            tops,
+            if look.rail.is_some() { brow } else { tops },
             true,
             Paint {
                 material: 9,

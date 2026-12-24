@@ -82,7 +82,7 @@ pub fn line(rate: u32) -> (Line, Source) {
         rate,
     };
     let mut mixer = match super::songs::tracks() {
-        Some(pair) => Mixer::with_tracks(rate, pair),
+        Some(songs) => Mixer::with_songs(rate, songs),
         None => Mixer::new(rate),
     };
     if let Some(bank) = super::calls::bank() {
