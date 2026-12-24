@@ -192,7 +192,7 @@ impl Car {
         let drive = forces.engine * throttle - forces.resist * (1.0 - throttle);
         let force = drive * (1.0 - brake) - forces.brake * brake;
         let v = (self.v + (force - forces.slope) / tuning.hz).max(0.0);
-        if self.off_road(road) && self.v <= tuning.verge_speed {
+        if self.off_road(road) {
             // 下り坂でも、【路外の最高速】を超えない。
             v.min(tuning.verge_speed)
         } else {
@@ -230,11 +230,20 @@ impl Car {
     }
 
     pub fn apply(&mut self, track: &Track, step: &Move) {
+        self.move_along(track, step);
+        self.remember_progress();
+    }
+
+    /// 壁と路外で落ちる速さも決まってから、復帰用の記録を更新する。
+    pub(crate) fn move_along(&mut self, track: &Track, step: &Move) {
         self.v = step.v;
         self.n += step.dn;
         self.psi += step.dpsi;
         self.dist += step.ds;
         self.s = track.wrap(self.dist);
+    }
+
+    pub(crate) fn remember_progress(&mut self) {
         if self.dist > self.progress {
             self.progress = self.dist;
             self.progress_v = self.v;
@@ -244,14 +253,6 @@ impl Car {
     /// 1回の移動のあいだの、平均の速さ。
     pub(crate) fn pace(&self, step: &Move) -> f64 {
         (self.v + step.v) / 2.0
-    }
-
-    /// 動いたあとで、速さだけを落とす。この回に進んだ距離の最大を伸ばしていれば、その速さも直す。
-    pub(crate) fn slow_to(&mut self, v: f64) {
-        self.v = v;
-        if self.dist == self.progress {
-            self.progress_v = v;
-        }
     }
 
     /// 舵を動かす。キーは時間をかけて、スティックは倒した所へすぐに動く。
@@ -324,14 +325,8 @@ impl Car {
             },
             // 最高速を超えているときに、離したほうが速い、とならないように。
             resist: tuning.coast.max(over),
-            // 路外で、踏まないほうが早く止まる、とならないように。
-            brake: brake_force(tuning, road).max(if off_road { over } else { 0.0 }),
-            // 逆走では、登りが下りになる。路外で上限を超えている間は、下りでも加速しない。
-            slope: if off_road && over > 0.0 {
-                slope.max(0.0)
-            } else {
-                slope
-            },
+            brake: brake_force(tuning, road),
+            slope,
         }
     }
 }
