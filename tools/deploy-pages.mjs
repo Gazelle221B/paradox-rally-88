@@ -1,10 +1,10 @@
-// 組み立てた配布物を、非公開の配布物のリポジトリへ積み、Pages へ配る。ユーザーの承認のあとに、人が動かす。
+// 組み立てた配布物を非公開の配布物のリポジトリへ積み、公開リポジトリの pages.yml で Pages へ配る。ユーザーの承認のあとに、人が動かす。
 //   node tools/deploy-pages.mjs <組み立てたフォルダ> --repo <所有者/名前>            確かめるだけ。何も送らない
 //   node tools/deploy-pages.mjs <組み立てたフォルダ> --repo <所有者/名前> --publish  積んで配る
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -60,18 +60,22 @@ async function main() {
     const clone = join(temp, 'repo');
     run('gh', ['repo', 'clone', repo, clone, '--', '--depth', '1', '--quiet']);
     await rm(join(clone, 'site'), { recursive: true, force: true });
+    await rm(join(clone, '.github'), { recursive: true, force: true });
     await cp(site, join(clone, 'site'), { recursive: true });
-    await mkdir(join(clone, '.github/workflows'), { recursive: true });
-    await cp(join(root, 'tools/pages.yml'), join(clone, '.github/workflows/pages.yml'));
     run('git', ['config', 'core.autocrlf', 'false'], clone);
+    const authorName = (() => { try { return run('git', ['config', 'user.name']); } catch { return ''; } })();
+    const authorEmail = (() => { try { return run('git', ['config', 'user.email']); } catch { return ''; } })();
+    if (authorName) run('git', ['config', 'user.name', authorName], clone);
+    if (authorEmail) run('git', ['config', 'user.email', authorEmail], clone);
     run('git', ['add', '--all', '--force'], clone);
     if (run('git', ['status', '--porcelain'], clone)) {
       run('git', ['commit', '--quiet', '-m', '配布物 ' + run('git', ['rev-parse', '--short', 'HEAD'])], clone);
       run('git', ['push', '--quiet', 'origin', 'HEAD:' + branch], clone);
     }
     const sha = run('git', ['rev-parse', 'HEAD'], clone);
-    run('gh', ['workflow', 'run', 'pages.yml', '--repo', repo, '--ref', branch, '-f', 'sha=' + sha]);
-    console.log(`配る作業を始めました。${sha}\n結果: gh run list --repo ${repo} --workflow pages.yml`);
+    const pagesRepo = `${repo.split('/')[0]}/${CODE}`;
+    run('gh', ['workflow', 'run', 'pages.yml', '--repo', pagesRepo, '--ref', 'main', '-f', 'sha=' + sha]);
+    console.log(`配る作業を始めました。${sha}\n結果: gh run list --repo ${pagesRepo} --workflow pages.yml`);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
