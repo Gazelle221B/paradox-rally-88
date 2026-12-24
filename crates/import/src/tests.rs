@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::json;
-fn fixture() -> Vec<u8> {
+pub(super) fn fixture() -> Vec<u8> {
     let pos = [[0_f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]];
     let mut bin = Vec::new();
     for p in pos {
@@ -20,7 +20,7 @@ fn fixture() -> Vec<u8> {
           "scenes":[{"nodes":[0]}],"scene":0});
     encode(doc, bin)
 }
-fn encode(doc: serde_json::Value, mut bin: Vec<u8>) -> Vec<u8> {
+pub(super) fn encode(doc: serde_json::Value, mut bin: Vec<u8>) -> Vec<u8> {
     let mut js = serde_json::to_vec(&doc).unwrap();
     while !js.len().is_multiple_of(4) {
         js.push(b' ');
