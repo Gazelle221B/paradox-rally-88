@@ -26,7 +26,7 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
   await access(join(folder, 'index.html')).catch(() => {
     throw Error(`${folder} に index.html が無い。先に ./tools/build-web.ps1 を動かす`);
   });
-  // 手元の曲と掛け声だけを読み込む。dist と配布一覧には何も書き足さない。
+  // 手元の曲、掛け声、描画素材を指定した場所から読む。dist と配布一覧はそのまま。
   const local = new Map();
   if (songs) {
     const index = await readFile(join(folder, 'index.html'), 'utf8');
@@ -51,6 +51,20 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
       if (!stat.isFile() || stat.size > 12_000_000 || stat.size === 0) throw Error('相棒のファイルを確認してください');
       local.set('assets/companion.pak', await readFile(companion));
       tags += '<meta name="pr88-local-calls" content="1">';
+    }
+    for (const suffix of ['', '-hi']) {
+      const pair = ['car-2', 'era-1980'].map(id => id + suffix + '.pak');
+      let count = 0;
+      for (const file of pair) {
+        const input = join(songs, file);
+        const stat = await lstat(input).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+        if (!stat) continue;
+        if (!stat.isFile() || stat.size <= 0 || stat.size > 48 * 1024 * 1024) throw Error('景色のファイルを確認してください ' + file);
+        local.set('assets/' + file, await readFile(input));
+        count++;
+      }
+      if (count === 1) throw Error('車と景色は両方指定してください');
+      if (count === 2) tags += `<meta name="pr88-local-night${suffix}" content="1">`;
     }
     local.set('index.html', Buffer.from(index.replace('</head>', tags + '</head>')));
   }
