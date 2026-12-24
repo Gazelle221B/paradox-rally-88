@@ -1,6 +1,6 @@
 //! 1レースの先客、記録と過去車。壁や過去車を要しない検算は従来の Race::new で走れる。
 use crate::{
-    EventKind, Phase, Race,
+    Controls, EventKind, Phase, Race,
     assist::Assist,
     car::{Boost, Car},
     ghosts::{Fleet, Frame},
@@ -134,6 +134,7 @@ impl Arcade {
             self.field.crash(m.lap, m.before.s, m.before.n);
         }
         self.reserved = false;
+        self.danger = false;
     }
     pub(super) fn finish(
         &mut self,
@@ -335,6 +336,21 @@ impl Race {
         gap.clamp(-pull, pull)
     }
 
+    pub(super) fn forecast(&mut self, held: Controls) {
+        let boost = self.first_boost().and(self.draft());
+        if let Some(a) = self.arcade.as_mut() {
+            a.danger = notes::peril(
+                &self.tuning,
+                &self.track,
+                a.era,
+                &self.car,
+                &a.field,
+                held,
+                boost,
+            );
+        }
+    }
+
     pub(super) fn traffic_step(
         &mut self,
         previous: f64,
@@ -414,7 +430,6 @@ impl Race {
                 }
             },
         );
-        a.danger = car.blackout == 0 && notes::peril(t, track, era, car, &a.field);
         if let Some(out) = changes {
             self.emit(EventKind::Traffic(out));
         }
