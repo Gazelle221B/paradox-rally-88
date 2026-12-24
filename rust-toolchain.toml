@@ -1,0 +1,5 @@
+# Windows 版、試験、道具の版。Web 用の nightly は、Web 用のビルドのスクリプトで指定する。
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt"]
