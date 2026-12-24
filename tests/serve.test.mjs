@@ -69,3 +69,23 @@ test('曲の pak は assets 直下の通常名と配布名だけを読める', a
   }
   for (const name of denied) assert.equal((await ask('/' + name)).status, 404);
 });
+
+test('手元の2曲は指定したときだけ応答に入り、元のページと別の曲には触れない', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pr88-local-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const songs = join(root, 'songs'), site = join(root, 'site');
+  await mkdir(songs);
+  await mkdir(site);
+  await writeFile(join(site, 'index.html'), '<head></head>');
+  await writeFile(join(songs,'song-eighties.pak'), 'eighties');
+  await assert.rejects(serve({ folder: site, songs }));
+  await writeFile(join(songs,'song-ancient.pak'), 'ancient');
+  await writeFile(join(songs,'song-demo.pak'), 'unlisted');
+  const { ask, url } = await start(t, () => serve({ folder: site, songs }));
+  assert.match(await (await fetch(url)).text(), /pr88-local-songs/);
+  assert.equal(await (await fetch(url + 'assets/song-ancient.pak')).text(), 'ancient');
+  assert.equal((await ask('/assets/song-demo.pak')).status, 404);
+  const plain = await start(t, () => serve({ folder: site }));
+  assert.equal(await (await fetch(plain.url)).text(), '<head></head>');
+  assert.equal((await plain.ask('/assets/song-eighties.pak')).status, 404);
+});

@@ -1,6 +1,6 @@
 // 手元のサーバー。127.0.0.1 だけで聞く。 npm run serve
 import { realpathSync } from 'node:fs';
-import { access, readFile } from 'node:fs/promises';
+import { access, lstat, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,10 +22,25 @@ const isolation = {
   'Cache-Control': 'no-cache',
 };
 
-export async function serve({ folder = dist, port = 0, path = '/', headers = isolation, beforeSend } = {}) {
+export async function serve({ folder = dist, port = 0, path = '/', headers = isolation, beforeSend, songs } = {}) {
   await access(join(folder, 'index.html')).catch(() => {
     throw Error(`${folder} に index.html が無い。先に ./tools/build-web.ps1 を動かす`);
   });
+  // 手元の2曲だけを読み込む。dist と配布一覧には何も書き足さない。
+  const local = new Map();
+  if (songs) {
+    const index = await readFile(join(folder, 'index.html'), 'utf8');
+    if (!index.includes('</head>') || index.includes('name="pr88-manifest"')) {
+      throw Error('手元でビルドした dist を指定してください');
+    }
+    local.set('index.html', Buffer.from(index.replace('</head>', '<meta name="pr88-local-songs" content="1"></head>')));
+    for (const file of ['song-eighties.pak', 'song-ancient.pak']) {
+      const input = join(songs, file);
+      const stat = await lstat(input);
+      if (!stat.isFile() || stat.size > 12_000_000 || stat.size === 0) throw Error('曲のファイルを確認してください ' + file);
+      local.set('assets/' + file, await readFile(input));
+    }
+  }
   const server = createServer(async (request, response) => {
     const refuse = status => response.writeHead(status).end();
     // ほかの名前で来た要求は断る。外のページが、名前の引き先を替えて読みに来るのを防ぐ。
@@ -36,7 +51,7 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
     const type = /^assets\/[a-z0-9-]+(?:\.[a-f0-9]{64})?\.pak$/.test(name)
       ? 'application/octet-stream' : types[extname(name)];
     if (!pathname.startsWith(path) || !type || !/^[\w./-]+$/.test(name) || name.includes('..')) return refuse(404);
-    const bytes = await readFile(join(folder, name)).catch(() => null);
+    const bytes = local.get(name) ?? await readFile(join(folder, name)).catch(() => null);
     if (!bytes) return refuse(404);
     if (beforeSend) await beforeSend(name);
     response.writeHead(200, { ...headers, 'Content-Type': type, 'Content-Length': bytes.length });
@@ -54,5 +69,9 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
 
 // リンクをたどった先のフォルダで動かしても合うように、実際のパスで比べる。
 if (import.meta.filename === realpathSync(process.argv[1])) {
-  console.log((await serve({ port: 7388 })).url);
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 2 || args[0] !== '--songs' || !args[1])) {
+    throw Error('node tools/serve.mjs [--songs <pak のフォルダ>]');
+  }
+  console.log((await serve({ port: 7388, songs: args[1] })).url);
 }

@@ -85,8 +85,9 @@ impl Source {
         let ring = self.ring.clone();
         let mut chunk = [0.0; CHUNK * 2];
         let [lead, most] = [LEAD, MOST].map(|seconds| (self.rate as f32 * seconds) as usize);
+        // 最初は lead。途切れずに CALM 秒たった後だけ、1回分短くできる。
         // レートの低い機器でも、鳴り始める量までは作る。
-        let floor = lead.max(HEAD as usize + CHUNK);
+        let floor = lead.saturating_sub(CHUNK).max(HEAD as usize + CHUNK);
         let (mut ahead, mut calm, mut gaps, mut naps) = (lead, 0, ring.gaps(), 0);
         loop {
             loop {
@@ -351,6 +352,33 @@ mod tests {
         );
         let (sound, _) = expected(48_000, still as usize);
         assert_eq!(device.heard[2 * 128..sound.len()], sound[2 * 128..]);
+    }
+
+    #[test]
+    fn stable_device_trims_one_chunk_and_a_gap_increases_the_lead() {
+        let (line, mut source) = line(48_000);
+        let mut device = Device::new(&line);
+        let (mut initial, mut stable, mut recovery) = (0, 0, 0);
+        source.run(|idle| {
+            if idle {
+                let available = line.ring.filled();
+                if initial == 0 {
+                    initial = available;
+                } else if stable == 0 && line.ring.taken() as usize > (CALM + 1) * 48_000 {
+                    stable = available;
+                    device.take(available + CHUNK);
+                    return true;
+                } else if stable > 0 {
+                    recovery = available;
+                    return false;
+                }
+                device.take(CHUNK);
+            }
+            true
+        });
+        assert_eq!(stable + CHUNK, initial);
+        assert_eq!(line.ring.gaps(), 1);
+        assert!(recovery > initial);
     }
 
     #[test]
