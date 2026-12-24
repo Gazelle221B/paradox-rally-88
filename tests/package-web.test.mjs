@@ -29,7 +29,7 @@ test('dist/ には、一覧のファイルだけが入り、前の残りは消�
   await put(join(dist, 'old.js'), '古い');
 
   const dev = await packageWeb({ pkg, dist });
-  assert.equal(dev.size, 13);
+  assert.equal(dev.size, 14);
   assert.ok(dev.has('dev.js') && dev.has('dev.css'));
   assert.match(new TextDecoder().decode(dev.get('bridge.js')), /dev\.js/);
   const release = await packageWeb({ pkg, dist, dev: false });
@@ -39,7 +39,7 @@ test('dist/ には、一覧のファイルだけが入り、前の残りは消�
     .filter(entry => entry.isFile())
     .map(entry => relative(dist, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
   assert.deepEqual(files.sort(), [
-    'audio-worklet.js', 'bridge.js', 'icon.svg', 'index.html', 'manifest.json', 'pages-start.js',
+    'audio-worklet.js', 'bridge.js', 'icon.svg', 'index.html', 'manifest.json', 'menu.css', 'pages-start.js',
     'pkg/pr88.js', 'pkg/pr88_bg.wasm', 'pkg/' + threads, 'pr88-sw.js', 'style.css',
   ]);
   await put(join(pkg, 'pr88.js'), 'export class Game { apply_tuning() {} }');

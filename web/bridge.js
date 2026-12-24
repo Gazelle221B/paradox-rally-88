@@ -6,6 +6,8 @@ import { loadSongs } from './songs.js';
 import { loadNight, renderSize } from './night.js';
 import { readPad } from './pad.js';
 import { openSave } from './save.js';
+import { mountMenu } from './menu.js';
+import text from '../data/text/ja.json';
 
 const canvas = document.getElementById('game');
 
@@ -59,6 +61,30 @@ export async function play(fail) {
     sound.wake();
   };
 
+  let menu, menuPhase = -1, menuPadHeld = false;
+  const emptyPad = new Float32Array();
+  const updateMenu = () => {
+    if (!menu) return;
+    const phase = game.menu_state();
+    if (phase !== menuPhase) { menuPhase = phase; menu.update(JSON.parse(game.menu_view())); }
+  };
+  // Photo views and instrumented trials keep their existing input surface.
+  const menusEnabled = !photo && (params.get('menu') === '1' || (!params.has('instrument') && !params.has('dev') && !params.has('scene') && !params.has('pilot') && !params.has('measure')));
+  if (menusEnabled) {
+    game.use_menu();
+    menu = mountMenu({ text, initialSettings: JSON.parse(game.menu_view()), action: (name, value) => {
+      try {
+        if (['begin', 'resume', 'retry'].includes(name)) wake();
+        for (const code of held) game.key(code, false);
+        held.clear();
+        game.menu_action(name, JSON.stringify(value ?? null));
+        // settings are already represented by the DOM; refresh on the next transition.
+        if (name !== 'setting') updateMenu();
+      } catch (error) { notify(String(error.message ?? error)); }
+    }});
+    updateMenu();
+  }
+
   // 起動を待つ間に窓の大きさが変わっていても、最初のフレームで合わせる。
   let resized = true;
   addEventListener('resize', () => { resized = true; });
@@ -66,7 +92,7 @@ export async function play(fail) {
   const key = (event, down) => {
     // ほかの操作中に押したキーを奪わない。修飾キーが後から押された場合も、離した通知は通す。
     if (down && (event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
-      event.target.closest?.('input, textarea, select, button, [contenteditable]'))) return;
+      (event.target.closest?.('input, textarea, select, button, [contenteditable]') && !(event.code === 'KeyW' && menu?.active && !document.getElementById('race-menu')?.dataset.sheet)))) return;
     if (down && event.repeat) {
       if (held.has(event.code)) event.preventDefault();
       return;
@@ -163,17 +189,23 @@ export async function play(fail) {
       const pad = active ? readPad(navigator) : null;
       // 最初の Start がブラウザの操作に数えられないときは、無音で発進しない。
       // キーやクリックを受けた後も、押したままの Start はポーズに使わない。
-      if (!waitForRelease && pad?.buttons[9] > 0.5 && !params.has('mute') &&
+      if (!waitForRelease && (pad?.buttons[9] > 0.5 || (menu?.active && pad?.buttons[0] > 0.5)) && !params.has('mute') &&
           sound.state === 'off' && !navigator.userActivation?.hasBeenActive) {
         audioStart.hidden = false;
         waitForRelease = true;
       }
       if (active && waitForRelease) {
         // タブを離れたまま押した Start で、戻った瞬間に勝手に再開しない。
-        if (pad && pad.buttons[9] > 0.5) pad.buttons[9] = 0;
-        else waitForRelease = false;
+        if (pad && (pad.buttons[9] > 0.5 || (menu?.active && pad.buttons[0] > 0.5))) {
+          pad.buttons[9] = 0;
+          if (menu?.active) pad.buttons[0] = 0;
+        } else waitForRelease = false;
       }
-      if (pad) {
+      const menuConsumed = menu?.poll(pad) ?? false;
+      if (menuConsumed && pad && [0, 1, 9].some(i => pad.buttons[i] > .5)) menuPadHeld = true;
+      if (menuPadHeld && (!pad || [0, 1, 9].every(i => !(pad.buttons[i] > .5)))) menuPadHeld = false;
+      if (menuConsumed || menuPadHeld) game.pad(emptyPad, emptyPad);
+      else if (pad) {
         if (pad.buttons[9] > 0.5 && !startHeld) wake();
         game.pad(pad.axes, pad.buttons);
       }
@@ -206,6 +238,7 @@ export async function play(fail) {
           setTimeout(() => { URL.revokeObjectURL(url); link.remove(); }, 60_000);
         }
       }
+      updateMenu();
       refresh?.(now);
       if (flags & 4) sound.rest();
       canvas.classList.toggle('running', Boolean(flags & 8));

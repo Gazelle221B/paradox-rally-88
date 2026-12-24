@@ -52,8 +52,12 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
       local.set('assets/companion.pak', await readFile(companion));
       tags += '<meta name="pr88-local-calls" content="1">';
     }
-    for (const suffix of ['', '-hi']) {
-      const pair = ['car-2', 'era-1980'].map(id => id + suffix + '.pak');
+    const bundles = [
+      ['night', ['car-2', 'era-1980']],
+      ['expedition', ['era-ancient', 'buddy-default']],
+    ];
+    for (const [tag, ids] of bundles) for (const suffix of ['', '-hi']) {
+      const pair = ids.map(id => id + suffix + '.pak');
       let count = 0;
       for (const file of pair) {
         const input = join(songs, file);
@@ -63,9 +67,11 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
         local.set('assets/' + file, await readFile(input));
         count++;
       }
-      if (count === 1) throw Error('車と景色は両方指定してください');
-      if (count === 2) tags += `<meta name="pr88-local-night${suffix}" content="1">`;
+      if (count === 1) throw Error(tag === 'night' ? '車と景色は両方指定してください' : '古代と相棒は両方指定してください');
+      if (count === 2) tags += `<meta name="pr88-local-${tag}${suffix}" content="1">`;
     }
+    if (local.has('assets/era-ancient.pak') && !local.has('assets/car-2.pak')) throw Error('先に車と街を指定してください');
+    if (local.has('assets/era-ancient-hi.pak') && !local.has('assets/era-ancient.pak')) throw Error('古代と相棒の基本データがありません');
     local.set('index.html', Buffer.from(index.replace('</head>', tags + '</head>')));
   }
   const server = createServer(async (request, response) => {
