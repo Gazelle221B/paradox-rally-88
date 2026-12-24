@@ -4,11 +4,19 @@
 
 作業の決まりは [AGENTS.md](AGENTS.md) にあります。push の前に `python tools/check_repo.py` を実行してください。
 
+## まず1周走る
+
+走行試作の M0 では、1970〜80年代と古代を1台で走れます。**W を押したまま発進し、A と D で曲がります。** 最終コーナーの先のゲートを 88 mph 以上で通るとワープ成功です。
+
+- Windows 版で最初の1周を試すには `cargo run --release --locked --bin pr88 -- --laps 1 --era 1980 --assist easy --first88 off` を実行します。
+- 開発用の Web 版では、下の手順で起動した後、[1970〜80年代を1周](http://127.0.0.1:7388/?laps=1&era=1980&assist=easy&first88=off)、[古代を1周](http://127.0.0.1:7388/?laps=1&era=ancient&assist=easy&first88=off)、[交互に5周](http://127.0.0.1:7388/)を選べます。
+- 1周用の起動例は、補助「やさしい」のまま初回の88アシストを切っています。ブレーキ、復帰、パッドの操作と測定結果は[走行試作の遊び方と試験結果](docs/m0.md)にあります。
+
 ## 手元で動かす
 
 Windows で、リポジトリの先頭から PowerShell 7 を使います。Rust は rustup で管理し、Windows 版のビルドには Visual Studio の C++ ビルドツールと Windows SDK を使います。
 
-- Windows 版は `cargo run --locked --bin pr88` で開きます。
+- Windows 版は `cargo run --release --locked --bin pr88` で開きます。既定では5周です。
 - Web 版は Node.js 22 以降と、WebGPU が使える Chrome または Edge が要ります。最初に `npm ci` を実行します。次に [ビルドのスクリプト](tools/build-web.ps1)の `$toolchain` に書かれた nightly に `rust-src` と `wasm32-unknown-unknown` を入れ、[Cargo.lock](Cargo.lock) の `wasm-bindgen` と同じ版の `wasm-bindgen-cli` を用意します。
 
 ```powershell
