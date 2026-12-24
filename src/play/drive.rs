@@ -65,9 +65,13 @@ impl Drive {
             self.start.first88 = false;
             // 再挑戦のたびに機器を閉じたり、音のワーカーを増やしたりしない。
             let audio = std::mem::replace(&mut self.audio, Conductor::new(true, false));
+            let mut input = std::mem::take(&mut self.input);
+            input.clear_triggers();
             *self = Self::with_audio(self.start.clone(), audio).expect("受け付けた開始条件");
+            self.input = input;
         }
         if self.ready || self.paused {
+            self.input.clear_triggers();
             self.resuming = self.paused;
             self.audio.begin(self.paused);
             self.ready = false;
@@ -93,6 +97,12 @@ impl Drive {
 
     pub fn blur(&mut self) {
         self.input.blur();
+        self.pause();
+    }
+
+    /// 手で止めるときは、保持中のボタンを離した扱いにしない。
+    fn pause(&mut self) {
+        self.input.clear_triggers();
         if !self.ready && self.race.phase() != Phase::Finished {
             self.paused = true;
             self.audio.pause();
@@ -123,7 +133,7 @@ impl Drive {
             if self.ready || self.paused || self.race.phase() == Phase::Finished {
                 self.begin();
             } else {
-                self.blur();
+                self.pause();
             }
         }
         let dt = if dt.is_finite() {
@@ -134,6 +144,7 @@ impl Drive {
         self.audio
             .update(dt, self.count > 0, &self.race, self.tunnel);
         if self.paused || self.ready {
+            self.input.clear_triggers();
             return;
         }
         if self.race.phase() == Phase::Finished {
@@ -145,6 +156,7 @@ impl Drive {
         }
         self.elapsed += dt;
         if self.count > 0
+            && !self.start.mute
             && let Some(left) = self.audio.count_left()
         {
             // 音のカウントが終わるまでは、押し続けている入力だけを残す。
@@ -254,6 +266,7 @@ impl Drive {
         let road = self.race.track().road(self.race.era(), c.s);
         let mut result = json!({
             "phase": self.state(), "lap": laps.number(),
+            "countTicks": self.count,
             "pilot": pilot, "assist": match self.race.assist() {
                 rally::assist::Assist::Easy => "easy",
                 rally::assist::Assist::Normal => "normal",
@@ -290,6 +303,107 @@ impl Drive {
 mod tests {
     use super::*;
     const DT: f32 = 1. / 60.;
+
+    fn finished() -> Drive {
+        let mut start = Start::load().unwrap();
+        start.set("scene", "gate-40").unwrap();
+        start.table.set("周回", 1.).unwrap();
+        let mut d = Drive::new(start).unwrap();
+        d.begin();
+        for _ in 0..1200 {
+            d.advance(DT);
+        }
+        assert_eq!(d.race.phase(), Phase::Finished);
+        d
+    }
+
+    #[test]
+    fn startを保持しても停止を保ち離して押し直した一回だけ再開する() {
+        let mut d = running();
+        let ticks = d.race.laps().ticks();
+        let mut buttons = [0.; 16];
+        for i in [2, 3, 5, 9, 10] {
+            buttons[i] = 1.;
+        }
+        for _ in 0..12 {
+            d.input.pad(&[0.], &buttons);
+            d.advance(DT);
+            assert_eq!(d.state(), "paused");
+            assert_eq!(d.race.laps().ticks(), ticks);
+        }
+        buttons[9] = 0.;
+        d.input.pad(&[0.], &buttons);
+        d.advance(DT);
+        assert!(d.paused);
+        buttons[9] = 1.;
+        d.input.pad(&[0.], &buttons);
+        d.advance(DT);
+        assert_eq!(d.state(), "countdown");
+        d.input.pad(&[0.], &buttons);
+        d.advance(DT);
+        assert_eq!(d.state(), "countdown");
+        let c = d.input.take(0.15);
+        assert!(!c.nitro && !c.reset && !c.horn);
+    }
+
+    #[test]
+    fn キーでポーズしても保持は残し単発操作を再開へ持ち越さない() {
+        let mut d = running();
+        d.key("Escape", true);
+        for _ in 0..4 {
+            d.advance(DT);
+            assert!(d.paused);
+        }
+        assert_eq!(d.input.take(0.15).throttle, 1.);
+        d.key("Escape", false);
+        for code in ["ShiftLeft", "KeyR", "KeyH"] {
+            d.input.key(code, true);
+        }
+        d.advance(DT);
+        d.key("Escape", true);
+        d.advance(DT);
+        assert_eq!(d.state(), "countdown");
+        let c = d.input.take(0.15);
+        assert_eq!(c.throttle, 1.);
+        assert!(!c.nitro && !c.reset && !c.horn);
+        d.blur();
+        let c = d.input.take(0.15);
+        assert_eq!(c.throttle, 0.);
+        assert!(d.paused);
+    }
+
+    #[test]
+    fn リトライで保持したstartを再送しても即ポーズしない() {
+        let mut d = finished();
+        let mut buttons = [0.; 16];
+        buttons[9] = 1.;
+        buttons[7] = 0.8;
+        d.input.pad(&[0.], &buttons);
+        d.advance(DT);
+        d.input.pad(&[0.], &buttons);
+        d.advance(DT);
+        assert_eq!(d.state(), "countdown");
+        assert!(!d.paused);
+        assert!((d.input.take(0.15).throttle - 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn リトライで保持中のキーは残し単発操作だけ捨てる() {
+        let mut d = finished();
+        for code in ["KeyW", "Space", "ShiftLeft", "KeyR", "KeyH"] {
+            d.key(code, true);
+        }
+        d.key("Enter", true);
+        let controls = d.input.take(0.15);
+        assert_eq!(controls.throttle, 1.);
+        assert!(controls.drift);
+        assert!(!controls.nitro && !controls.reset && !controls.horn);
+        for code in ["ShiftLeft", "KeyR", "KeyH"] {
+            d.key(code, true);
+        }
+        let repeated = d.input.take(0.15);
+        assert!(!repeated.nitro && !repeated.reset && !repeated.horn);
+    }
 
     fn running() -> Drive {
         let mut drive = Drive::new(Start::load().unwrap()).unwrap();

@@ -22,7 +22,7 @@ const isolation = {
   'Cache-Control': 'no-cache',
 };
 
-export async function serve({ folder = dist, port = 0, path = '/', headers = isolation } = {}) {
+export async function serve({ folder = dist, port = 0, path = '/', headers = isolation, beforeSend } = {}) {
   await access(join(folder, 'index.html')).catch(() => {
     throw Error(`${folder} に index.html が無い。先に ./tools/build-web.ps1 を動かす`);
   });
@@ -37,6 +37,7 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
     if (!pathname.startsWith(path) || !type || !/^[\w./-]+$/.test(name) || name.includes('..')) return refuse(404);
     const bytes = await readFile(join(folder, name)).catch(() => null);
     if (!bytes) return refuse(404);
+    if (beforeSend) await beforeSend(name);
     response.writeHead(200, { ...headers, 'Content-Type': type, 'Content-Length': bytes.length });
     response.end(request.method === 'HEAD' ? undefined : bytes);
   });

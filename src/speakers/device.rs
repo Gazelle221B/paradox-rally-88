@@ -122,10 +122,11 @@ fn open<T: SizedSample + FromSample<f32>>(
             config,
             move |out: &mut [T], info: &OutputCallbackInfo| {
                 let time = info.timestamp();
-                if let Some(ahead) = time.playback.duration_since(&time.callback) {
-                    tap.set_delay((ahead.as_secs_f64() * f64::from(rate)).round() as u32);
-                }
                 tap.pour(out, channels, T::from_sample);
+                let ahead = time.playback.duration_since(&time.callback);
+                tap.set_delay(
+                    ahead.map_or(0, |d| (d.as_secs_f64() * f64::from(rate)).round() as u32),
+                );
                 feeder.unpark();
             },
             move |_: StreamError| lost.store(true, Relaxed),

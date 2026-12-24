@@ -146,7 +146,7 @@ pub fn shown_mph(speed: f64) -> u32 {
 }
 
 /// `length` を下から上へまたいだとき、1回の移動のうち、またぐまでの割合(0 より大きく 1 以下)。
-fn crossing(length: f64, before: f64, after: f64) -> Option<f64> {
+pub(crate) fn crossing(length: f64, before: f64, after: f64) -> Option<f64> {
     (before < length && after >= length).then(|| (length - before) / (after - before))
 }
 

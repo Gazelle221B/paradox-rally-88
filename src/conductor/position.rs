@@ -10,6 +10,7 @@ pub(super) struct Position {
     pub delay: u32,
     pub gaps: u32,
     smooth: f64,
+    stalled: f64,
     pub heard: u64,
     pub nearest: u64,
 }
@@ -26,17 +27,32 @@ impl Position {
         self.device = c.generation;
         self.delay = c.delay;
         let hz = f64::from(c.rate);
+        self.stalled = if changed || delta != 0 {
+            0.
+        } else {
+            self.stalled + dt
+        };
         let estimate = self.smooth + dt * hz;
         let error = self.taken as f64 - estimate;
-        self.smooth = if changed || c.gaps != self.gaps || error.abs() > hz * 0.05 {
+        let next = if changed || c.gaps != self.gaps || (delta != 0 && error.abs() > hz * 0.05) {
             self.taken as f64
         } else if delta == 0 {
-            self.smooth
+            if self.stalled <= 0.05 {
+                estimate
+            } else {
+                self.smooth
+            }
         } else {
             estimate + 0.1 * error
         };
+        self.smooth = if changed { next } else { next.max(self.smooth) };
         self.gaps = c.gaps;
-        self.heard = (self.smooth.round() as u64).saturating_sub(u64::from(c.delay));
+        let heard = (self.smooth.round() as u64).saturating_sub(u64::from(c.delay));
+        self.heard = if changed {
+            heard
+        } else {
+            heard.max(self.heard)
+        };
         // 描画の最寄りの回。長く止まった分を先読みには使わない。
         self.nearest = self.heard + (dt.min(1. / 30.) * 0.5 * hz).round() as u64;
         changed
@@ -99,6 +115,42 @@ mod tests {
         assert_eq!(p.taken, 64);
     }
     #[test]
+    fn 描画が速くても機器の取得の間を埋めて逆行しない() {
+        for quantum in [480, 1024] {
+            for fps in [60., 144., 165., 240.] {
+                let mut p = Position::default();
+                let mut sum = 0.;
+                let mut count = 0;
+                let mut previous = 0;
+                for i in 0..(fps as u32 * 20) {
+                    let time = f64::from(i) / fps + 0.00137;
+                    let taken = ((time * 48000.) as u32 / quantum + 1) * quantum;
+                    p.update(
+                        Clock {
+                            delay: quantum,
+                            ..clock(taken)
+                        },
+                        1. / fps,
+                    );
+                    assert!(p.heard >= previous);
+                    if i > fps as u32 * 5 {
+                        let lag = (time * 48000. - p.heard as f64) / 48.;
+                        sum += lag;
+                        count += 1;
+                        assert!((p.heard - previous) as f64 <= 48000. / fps * 1.25 + 1.);
+                    }
+                    previous = p.heard;
+                }
+                let lag = sum / f64::from(count);
+                assert!(
+                    lag.abs() < f64::from(quantum) / 96. + 4.,
+                    "{quantum} / {fps} Hz lag {lag}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn 音が止まったら予定の四分の一秒後までに出る() {
         let mut p = Position::default();
         p.update(clock(960), 0.);
@@ -106,7 +158,10 @@ mod tests {
         for _ in 0..120 {
             p.update(clock(960), 1. / 60.);
         }
-        assert_eq!(p.heard, 480);
+        assert!((480..=2880).contains(&p.heard));
+        let stopped = p.heard;
+        p.update(clock(960), 1. / 60.);
+        assert_eq!(p.heard, stopped);
         assert!(cue.remaining(&p, 1.24) > 0.);
         assert_eq!(cue.remaining(&p, 1.25), 0.);
     }

@@ -5,17 +5,20 @@ import { smoke } from './browser-fixture.mjs';
 import { serve } from './serve.mjs';
 
 const laps = process.argv.includes('--five') ? 5 : 1;
+const sound = process.argv.includes('--sound');
+const offline = process.argv.includes('--offline');
 const app = await serve();
 try {
   await smoke(app.url, async ({ open, ready, shot, query }) => {
     const args = '&pilot=ideal&assist=easy&first88=off&laps=' + laps;
-    const { page } = await open(query + args + (process.argv.includes('--sound') ? '' : '&mute'));
+    const { page } = await open(query + args + (sound ? '' : '&mute'));
     const start = await ready(page);
     assert.equal(start.pilot, true, '開発版で実行してください');
     assert.equal(start.assist, 'easy');
     assert.equal(start.first88, false);
     await page.keyboard.press('Enter');
     const begin = performance.now();
+    let heard = 0;
     for (let lap = 1; lap <= laps; lap++) {
       const onLap = async dist => {
         await page.waitForFunction(([lap, dist]) => {
@@ -26,6 +29,16 @@ try {
       await onLap(5);
       const entry = await page.evaluate(() => window.observePr88());
       assert.equal(entry.era, lap % 2 === 1 ? 'y1980' : 'ancient');
+      if (sound) {
+        assert.equal(entry.audioState, 'running');
+        assert.equal(entry.audioFailure, null);
+        assert.ok(entry.heard > heard && entry.rate > 0, '音の位置が進まない');
+        heard = entry.heard;
+      }
+      if (offline && lap === 1) {
+        await page.context().setOffline(true);
+        assert.equal(await page.evaluate(() => navigator.onLine), false);
+      }
       if (process.env.PR88_EVIDENCE) {
         for (const dist of [300, 800, 1350, start.length - 100]) {
           await onLap(dist);
@@ -35,6 +48,12 @@ try {
       await page.waitForFunction(lap => window.observePr88().gate?.lap === lap, lap, { timeout: 95000 });
       const s = await page.evaluate(() => window.observePr88());
       assert.equal(s.mishap, null);
+      assert.equal(s.practice, false);
+      if (sound) {
+        assert.equal(s.audioFailure, null);
+        assert.ok(s.heard > heard && s.audioDropped === 0);
+        assert.equal(s.audioError, null);
+      }
       assert.equal(s.gate.success, true);
       assert.equal(s.warped, (1 << lap) - 1);
       assert.equal(s.phase, lap === laps ? 'finished' : 'tunnel');
@@ -44,6 +63,7 @@ try {
     await page.waitForFunction(() => window.observePr88().result);
     const s = await page.evaluate(() => window.observePr88());
     await shot(page, 'result');
+    if (offline) assert.equal(await page.evaluate(() => navigator.onLine), false);
     const fps = (s.frame - start.frame) * 1000 / (performance.now() - begin);
     console.log('W-1 (a)', JSON.stringify({ fps, ...s }));
   });

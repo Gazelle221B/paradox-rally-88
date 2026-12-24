@@ -1,11 +1,11 @@
 //! 壁と縁との当たり。1回ぶんの移動を、`(s, n)` の平面の線でなぞって調べる。
 //! 決まりの正は `docs/tech/simulation.md` の「壁と障害物」。障害物と残骸は M1 で足す。
 
-use crate::car::{Car, Move};
+use crate::car::{Car, Move, corner_force, drift_force};
 use crate::mishap::Cause;
 use crate::track::{Edge, Era, Road, Track};
 use crate::tuning::Tuning;
-use libm::{cos, pow, sin};
+use libm::{cos, pow, sin, sqrt};
 use std::f64::consts::PI;
 
 /// これより小さい食い込み(m)と向きのずれ(ラジアン)は、丸めの差と見て、当たりに数えない。
@@ -83,9 +83,21 @@ pub(crate) fn travel(
     era: Era,
     step: &Move,
 ) -> Option<Cause> {
+    let cause = move_between_edges(car, tuning, track, era, step);
+    car.remember_progress();
+    cause
+}
+
+fn move_between_edges(
+    car: &mut Car,
+    tuning: &Tuning,
+    track: &Track,
+    era: Era,
+    step: &Move,
+) -> Option<Cause> {
     car.touching = false;
     let Some(hit) = trace(tuning, track, era, car, step) else {
-        car.apply(track, step);
+        car.move_along(track, step);
         press(car, tuning, track, era);
         return None;
     };
@@ -104,7 +116,7 @@ pub(crate) fn travel(
         ds += along * cos(tilt) / (1.0 - wall * hit.road.curvature);
     }
     let curvature = track.road(era, car.s).curvature;
-    car.apply(
+    car.move_along(
         track,
         &Move {
             v: step.v,
@@ -120,12 +132,21 @@ pub(crate) fn travel(
         car.n = car
             .n
             .clamp(-reach(tuning, &road, -1.0), reach(tuning, &road, 1.0));
+        limit_verge(car, tuning, &road);
         return cause;
     }
     car.n = hit.side * reach(tuning, &road, hit.side);
     car.touching = true;
     press(car, tuning, track, era);
     None
+}
+
+/// 道を出た回から、下り坂でも、ニトロ中でも路外の上限を守る。
+fn limit_verge(car: &mut Car, tuning: &Tuning, road: &Road) {
+    if car.off_road(road) {
+        let depth = ((car.n.abs() - road.half_width) / tuning.verge_width).min(1.);
+        car.v = car.v.min(tuning.verge_speed * (1. - depth * depth));
+    }
 }
 
 /// 動いたあとの位置を範囲に収め、壁に着いたまま外を向いていれば、壁と平行に直す。
@@ -144,17 +165,33 @@ fn press(car: &mut Car, tuning: &Tuning, track: &Track, era: Era) {
         // 左の壁は左へ、右の壁は右へ測った角度にそろえて、左右を同じ式で見る。
         let tilt = road.wall_tilt(side * reach);
         let outward = side * car.psi - tilt;
-        if sin(outward) > ROUNDING {
+        let normal = sin(outward);
+        if normal > ROUNDING {
+            if road.curvature != 0. {
+                // カーブで壁に向きを直してもらうほど、前へ進む勢いを失う。
+                let impact = car.v * normal;
+                car.v = (car.v * cos(outward).abs() - road.grip.longitudinal * impact).max(0.);
+            }
             car.psi = side * (tilt + (outward / PI - 0.5).ceil() * PI);
             car.touching = true;
         }
     }
+    limit_verge(car, tuning, &road);
     if car.touching {
+        // 内側でも外側でも、実際に車が描く半径で上限を決める。
+        if road.curvature != 0. {
+            let radius = (1. - car.n * road.curvature) / road.curvature.abs();
+            let mut force = corner_force(tuning, &road, road.curvature);
+            if car.slip != 0. {
+                force *= drift_force(tuning, &road);
+            }
+            car.v = car.v.min(sqrt(force * radius));
+        }
         let kept = pow(
             1.0 - tuning.scrape_loss,
             1.0 / (tuning.scrape_time * tuning.hz),
         );
-        car.slow_to(car.v * kept);
+        car.v *= kept;
     }
 }
 
@@ -517,14 +554,20 @@ mod tests {
             for boost in [Boost::NONE, nitro] {
                 assert!(after(place(0.0, 0.5), GAS, boost, 3000) <= cap);
                 assert!(after(place(0.0, 0.5), GAS, boost, 3000) > 0.9 * cap);
-                let settled = after(place(88.0 * MPH, 0.5), GAS, boost, 600);
-                assert!((settled - cap).abs() < 0.1, "{id} {settled}");
+                for depth in [0.5, 3.0, 5.0] {
+                    let limit = cap * (1. - (depth / tuning.verge_width).powi(2));
+                    let one = after(place(88.0 * MPH, depth), GAS, boost, 1);
+                    let settled = after(place(88.0 * MPH, depth), GAS, boost, 600);
+                    assert!((one - limit).abs() < 1e-9, "{id} {depth} {one}");
+                    assert!((settled - limit).abs() < 0.1, "{id} {settled}");
+                }
             }
-            // 急に 40 mph にはならず、踏んでいるほうが、離したときより遅く落ちることもない。
+            // 路外へ出た回から上限を守り、ブレーキを踏めば、それ以下にも落とせる。
             let one = after(place(88.0 * MPH, 0.5), GAS, Boost::NONE, 1);
-            assert!(one < 88.0 * MPH && one > 80.0 * MPH, "{one}");
+            assert!(one <= cap, "{one}");
             let braked = Controls { brake: 1.0, ..GAS };
             assert!(after(place(88.0 * MPH, 0.5), braked, Boost::NONE, 1) <= one);
+            assert!(after(place(one, 0.5), braked, Boost::NONE, 1) < one);
             // 縁の上までは、道。
             let on_road = after(place(60.0 * MPH, 0.0), GAS, Boost::NONE, 60);
             assert!(on_road > 60.0 * MPH, "{on_road}");
