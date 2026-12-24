@@ -80,7 +80,11 @@ fn save(ctx: &Context, texture: &wgpu::Texture, path: &Path) -> Result<(), Strin
 }
 
 pub fn run(options: &Options, path: &Path) -> Result<(), String> {
-    let ctx = block(Context::request(&gpu::instance(), None))?;
+    let ctx = block(Context::request_power(
+        &gpu::instance(),
+        None,
+        options.integrated,
+    ))?;
     let (w, h) = (options.width, options.height);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
@@ -94,6 +98,19 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
         play.begin();
     }
     let mut renderer = Renderer::new(&ctx, format, w, h, models);
+    let folder = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .parent()
+        .ok_or("起動場所がありません")?
+        .join("assets");
+    if let Some([car, era]) = crate::native::night::pair(&folder, "")? {
+        renderer.load_night(&ctx, &mut play, &car, &era)?;
+        if !play.visual().light
+            && let Some([car, era]) = crate::native::night::pair(&folder, "-hi")?
+        {
+            renderer.upgrade_night(&ctx, &car, &era)?;
+        }
+    }
     let mut stats = gpu::Stats::default();
     let frames = options.frames.unwrap_or(1);
     let mut report_failed = false;

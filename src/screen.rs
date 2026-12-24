@@ -58,6 +58,9 @@ impl Screen {
         state["height"] = self.config.height.into();
         state
     }
+    pub fn stats(&self) -> crate::gpu::Stats {
+        self.stats
+    }
     pub fn supports_bc(&self) -> bool {
         self.ctx
             .device
@@ -78,6 +81,24 @@ impl Screen {
     }
     pub fn size(&self) -> (u32, u32) {
         (self.config.width, self.config.height)
+    }
+    /// 測定用。表示の順番を待たず、垂直帰線で一番新しい絵を出す。
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn measure_mailbox(&mut self) -> Result<(), String> {
+        if !self
+            .surface
+            .get_capabilities(&self.ctx.adapter)
+            .present_modes
+            .contains(&wgpu::PresentMode::Mailbox)
+        {
+            return Err("この画面は Mailbox に対応していません".into());
+        }
+        self.config.present_mode = wgpu::PresentMode::Mailbox;
+        self.surface.configure(&self.ctx.device, &self.config);
+        Ok(())
+    }
+    pub fn present_mode(&self) -> wgpu::PresentMode {
+        self.config.present_mode
     }
     pub fn adapter(&self) -> String {
         self.ctx.describe()
