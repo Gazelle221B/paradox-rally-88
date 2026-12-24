@@ -7,9 +7,9 @@ use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
 use serde_json::{Value, json};
 #[cfg(test)]
 mod endurance;
+mod instruments;
 #[cfg(test)]
 mod passenger;
-mod instruments;
 mod records;
 
 pub(super) struct Drive {

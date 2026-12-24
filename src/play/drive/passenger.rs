@@ -64,6 +64,43 @@ fn pause_hides_live_freezes_the_doll_and_retry_forgets_the_first_closeup() {
 }
 
 #[test]
+fn c10_retracts_on_both_open_edges_even_without_a_forecast() {
+    // 遊べる2時代の路肩は閉じている。開いた区間だけ別に走らせる。
+    let t = rally::tuning::Tuning::load().unwrap();
+    for side in [-1., 1.] {
+        let mut race = Race::at(t, rally::track::Era::FarFuture, 100., 24.).unwrap();
+        race.release();
+        let music = crate::buddy::Heard {
+            serial: 5,
+            links: 3,
+            live: true,
+            ..Default::default()
+        };
+        let mut show = Show::default();
+        for _ in 0..40 {
+            show.advance(DT, music, &race);
+        }
+        assert!(show.pose.lean > 0.99);
+        for _ in 0..270 {
+            race.step(rally::Controls {
+                steer: side,
+                throttle: 1.,
+                ..Default::default()
+            });
+            show.events(&race);
+            show.advance(DT, music, &race);
+            if race.phase() == Phase::Blackout {
+                break;
+            }
+        }
+        assert_eq!(race.last_mishap().map(|e| e.cause), Some(Cause::Fall));
+        assert_eq!(show.pose.lean, 0.);
+        assert!(!show.live);
+        assert_eq!(show.scatter(), 0.);
+    }
+}
+
+#[test]
 fn c10_never_shows_a_passenger_outside_at_a_mishap() {
     let cases = std::env::var("PR88_M3_CASES")
         .ok()
@@ -88,7 +125,7 @@ fn c10_never_shows_a_passenger_outside_at_a_mishap() {
         let horizon = usize::from(d.race.tuning().peril_ticks);
         let mut history = std::collections::VecDeque::with_capacity(horizon);
         // 一定間隔で運転を交代する。ブレーキの踏み忘れ、切りすぎ、
-        // 反対方向への修正、ドリフトと復帰を、実際のキーだけで起こす。
+        // 反対方向への修正、ニトロと復帰を、実際のキーだけで起こす。
         let mut saved = None;
         let mut mistakes = 0;
         let mut next = 900 + (seed * 47) % 950;
