@@ -18,3 +18,18 @@ pak には元の `song.json`、`<役割>.ogg`、歌の大きさを20 msずつ測
 `bake check` は48 MiBの予算、項目ごとの展開とCRC32、曲のメタデータ、Oggの復号と音源間のフレーム数を検査します。他の種類の pak は項目の一覧とCRC32まで検査します。
 
 変換先はGitの外に置いてください。この道具は配布の可否を判断しません。実際の公開版への組み込みには素材ごとの確認が必要です。
+
+## 手元の掛け声をまとめる
+
+使用を許可された録音の Ogg Vorbis を用意し、手元の試遊版用の `companion.pak` を作れます。
+
+```powershell
+cargo run --release -p bake -- voice G:\AssetBankWork\pr88\calls G:\AssetBankWork\pr88\packs\companion.pak
+cargo run --release -p bake -- check G:\AssetBankWork\pr88\packs\companion.pak
+```
+
+入力は48 kHz、モノラル、1本6秒以内、2 MiB以内です。`link.ogg`、`drive.ogg`、`smash.ogg`、`warp.ogg`、`miss.ogg`、`left.ogg`、`right.ogg`、`obstacle.ogg`、`full.ogg`、`finish.ogg`、`paper.ogg`、`scatter.ogg` のうち、用意したものだけを収録します。1本以上必要です。ほかの名前や WAV、JSON は読み込みません。
+
+録音は変換せず、`voice/<名前>/01.ogg` に格納します。書き出す前に全録音を復号して検査し、pak を展開したバイト列が入力と一致することを確認します。追加のメタデータや元フォルダの名前は格納しません。出力先のフォルダを先に用意してください。既存のファイルは上書きしません。
+
+この pak は許可された手元の試遊版専用です。Git の外に置き、公開版の素材一覧や配布物へ追加しないでください。
