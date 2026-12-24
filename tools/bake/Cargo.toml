@@ -1,0 +1,10 @@
+[package]
+name = "bake"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pak = { path = "../../crates/pak" }
+serde_json = "=1.0.157"
+sound = { path = "../../crates/sound" }
