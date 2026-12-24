@@ -3,21 +3,18 @@ import init, { Boot, initThreadPool } from './pkg/pr88.js';
 import * as wasm from './pkg/pr88.js';
 import { audioSwitch } from './audio.js';
 import { loadSongs } from './songs.js';
-import { loadNight } from './night.js';
+import { loadNight, renderSize } from './night.js';
 import { readPad } from './pad.js';
 import { openSave } from './save.js';
 
 const canvas = document.getElementById('game');
 
-// 4K より大きい画面でも、描く点の数は 4K までにする。
-function size() {
-  const ratio = Math.min(devicePixelRatio, Math.sqrt(3840 * 2160 / (innerWidth * innerHeight)));
-  canvas.width = Math.max(1, Math.round(innerWidth * ratio));
-  canvas.height = Math.max(1, Math.round(innerHeight * ratio));
-}
-
 export async function play(fail) {
   const params = new URLSearchParams(location.search);
+  const light = __DEV__ && params.get('quality') === 'light';
+  const size = () => {
+    [canvas.width, canvas.height] = renderSize(innerWidth, innerHeight, devicePixelRatio, light);
+  };
   const asked = Math.floor(Number(params.get('workers'))) || 8;
   const workers = Math.max(2, Math.min(8, navigator.hardwareConcurrency - 2, asked));
   let notified = false;

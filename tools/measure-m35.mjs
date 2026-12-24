@@ -125,7 +125,7 @@ export async function measure(options) {
           const rows = [], began = performance.now();
           let previous = -1, duration = 0, retryAt = -10000, restarts = 0, rejected = 0, retryPending = false;
           const fields = ['frame', 'phase', 'night', 'hi', 'reflection', 'dist', 'intervalMs', 'cpuMs', 'updateMs', 'pictureMs', 'commandsMs',
-            'draws', 'mainDraws', 'triangles', 'wasmBytes', 'gpuPassMs', 'gpuStagesMs', 'gpuBytes', 'textureBytes', 'geometryBytes', 'targetBytes'];
+            'draws', 'mainDraws', 'carTriangles', 'triangles', 'wasmBytes', 'gpuPassMs', 'gpuStagesMs', 'gpuBytes', 'textureBytes', 'geometryBytes', 'targetBytes'];
           function tick() {
             const now = performance.now(), s = window.observePr88();
             if (s.frame !== previous) {
@@ -161,7 +161,8 @@ export async function measure(options) {
           largestAssetBytes: assets.length ? Math.max(...assets.map(r => r.encodedBytes)) : null,
           lastAssetMs: assets.length ? Math.max(...assets.map(r => r.endMs)) : null,
           sizeAvailable: assets.length > 0 && assets.every(r => r.encodedBytes > 0) };
-        const run = { variant, resolution, adapter: first.adapter, firstDrawMs, hiReadyMs, resources, download, ...result, summary: analyze(result.rows, variant.quality) };
+        const run = { variant, resolution, adapter: first.adapter, firstDrawMs, hiReadyMs, resources, download,
+          visualLoad: first.visualLoad, ...result, summary: analyze(result.rows, variant.quality) };
         report.runs.push(run);
         console.log(variant.id, JSON.stringify({ frames: run.summary.frames, seconds: result.seconds, complete: result.complete,
           intervalP95: run.summary.intervalMs.p95, fps: run.summary.fps, gpuP95: run.summary.gpuMs.p95 }));
@@ -171,8 +172,11 @@ export async function measure(options) {
             await page.goto(urlFor(view, true));
             await page.waitForFunction(standard => { const s = window.observePr88?.(); return s?.frame > 5 && s.night === true && (!standard || s.hi === true); }, variant.quality === 'standard', { timeout: 90000 });
             const path = join(resolve(options.shots), variant.id + '-' + view + '.png');
+            const state = await page.evaluate(() => window.observePr88());
+            const expected = variant.quality === 'light' ? 36269 : 107872;
+            if (state.carTriangles !== expected) throw Error('Unexpected car geometry for ' + view + ': ' + state.carTriangles);
             await page.screenshot({ path, animations: 'disabled' });
-            report.images.push({ variant: variant.id, view, path, state: await page.evaluate(() => window.observePr88()) });
+            report.images.push({ variant: variant.id, view, path, state });
           }
         }
       } catch (error) {

@@ -12,6 +12,8 @@ struct Options {
     start: pr88::start::Start,
     /// 窓を出さずに描き、この PNG に書く。
     capture: Option<std::path::PathBuf>,
+    /// 連続して PNG を書く場合の開始フレーム(1始まり)。
+    sequence: Option<u32>,
     bench: Option<std::path::PathBuf>,
     integrated: bool,
     mailbox: bool,
@@ -29,6 +31,7 @@ impl Options {
         let mut options = Self {
             start: pr88::start::Start::load()?,
             capture: None,
+            sequence: None,
             bench: None,
             integrated: false,
             mailbox: false,
@@ -67,6 +70,7 @@ impl Options {
             match name.as_str() {
                 "--monitor-hz" => options.monitor_hz = Some(number(1000)?),
                 "--trace" => options.trace = Some(value?.into()),
+                "--sequence" => options.sequence = Some(number(1_000_000)?),
                 "--bench" => options.bench = Some(value?.into()),
                 "--capture" => options.capture = Some(value?.into()),
                 "--width" => options.width = number(8192)?,
@@ -88,6 +92,14 @@ impl Options {
                 _ => return Err(format!("知らない引数: {name}")),
             }
         }
+        if options.sequence.is_some_and(|first| {
+            options.capture.is_none() || options.frames.is_none_or(|end| first > end)
+        }) {
+            return Err("--sequence は --capture で新しいフォルダーを指定し、--frames 以下の開始位置を渡します".into());
+        }
+        if options.bench.is_some() && options.capture.is_some() {
+            return Err("--bench と --capture は別々に使います".into());
+        }
         if options.trace.is_some()
             && (options.frames.is_none() || options.capture.is_some() || options.bench.is_some())
         {
@@ -107,6 +119,13 @@ impl Options {
         }
         if options.monitor_hz.is_some() && options.trace.is_none() {
             return Err("測定用の画面を指定するには --trace も指定します".into());
+        }
+        if options.start.visual.light && options.capture.is_none() && options.bench.is_none() {
+            let ratio = (1280. / options.width as f64)
+                .min(720. / options.height as f64)
+                .min(1.);
+            let fit = |v: u32| ((v as f64 * ratio).round() as u32).max(1);
+            (options.width, options.height) = (fit(options.width), fit(options.height));
         }
         Ok(options)
     }
@@ -137,6 +156,13 @@ mod tests {
         assert_eq!((o.width, o.height, o.frames), (640, 360, Some(3)));
         assert_eq!(parse("").unwrap().frames, None);
         assert!(parse("--mailbox").is_err());
+        assert!(parse("--capture out --frames 3 --sequence 2").is_ok());
+        assert!(parse("--capture out --frames 3 --sequence 4").is_err());
+        assert!(parse("--sequence 1 --frames 2").is_err());
+        assert!(parse("--capture out --sequence 0").is_err());
+        assert!(parse("--capture out --bench test --scene gate-40").is_err());
+        let light = parse("--quality light --width 1920 --height 1080").unwrap();
+        assert_eq!((light.width, light.height), (1280, 720));
         assert!(
             parse("--trace t.json --frames 3 --mailbox")
                 .unwrap()

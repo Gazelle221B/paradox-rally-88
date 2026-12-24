@@ -113,8 +113,16 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
     }
     let mut stats = gpu::Stats::default();
     let frames = options.frames.unwrap_or(1);
+    if options.sequence.is_some() {
+        std::fs::create_dir(path).map_err(|e| {
+            format!(
+                "新しい連番の保存先を用意できません ({}) {e}",
+                path.display()
+            )
+        })?;
+    }
     let mut report_failed = false;
-    for _ in 0..frames {
+    for frame in 1..=frames {
         let begin = pr88::screen::cpu_time();
         play.advance(1. / 60.);
         if let Some(json) = play.take_report() {
@@ -134,8 +142,13 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
         stats.update_ms = advanced - begin;
         stats.picture_ms = selected - advanced;
         stats.commands_ms = pr88::screen::cpu_time() - selected;
+        if options.sequence.is_some_and(|first| frame >= first) {
+            save(&ctx, &texture, &path.join(format!("{frame:06}.png")))?;
+        }
     }
-    save(&ctx, &texture, path)?;
+    if options.sequence.is_none() {
+        save(&ctx, &texture, path)?;
+    }
     if options.stats {
         let mut state = play.observe();
         stats.append(&mut state);

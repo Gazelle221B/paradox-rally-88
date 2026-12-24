@@ -41,6 +41,11 @@ impl Running {
             .with_title("PARADOX RALLY 88")
             .with_visible(false)
             .with_active(!unattended)
+            .with_max_inner_size(if options.start.visual.light {
+                PhysicalSize::new(1280u32, 720)
+            } else {
+                PhysicalSize::new(2560u32, 1440)
+            })
             .with_inner_size(PhysicalSize::new(options.width, options.height));
         let attributes = if let Some(hz) = options.monitor_hz {
             let monitor = el
