@@ -1,5 +1,5 @@
 // ミキサーのワーカーが満たすリングを鳴らす。数の並びと、音量の上げ下げの決まりは、
-// src/speakers/ring.rs と同じ。鳴らしている間は、割り当ても、待つことも、知らせることもしない。
+// src/speakers/ring.rs と同じ。音を取ったら専用ワーカーを起こす。ここでは待たない。
 const WRITTEN = 0, TAKEN = 1, BEATS = 2, GAPS = 3, CLOSED = 4, PRIME = 13;
 const HEAD = 512;
 const STEP = 1 / 128;
@@ -54,6 +54,7 @@ class Speakers extends AudioWorkletProcessor {
       }
     }
     Atomics.store(words, TAKEN, taken);
+    if (before !== taken) Atomics.notify(words, TAKEN, 1);
     if (this.timing && before !== taken) {
       // A sequence counter keeps the two clocks in the same worklet quantum.
       const t = this.timing;

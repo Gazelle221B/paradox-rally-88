@@ -100,7 +100,7 @@ test('L-2 画面の時刻へ換算し、古い時刻や機器が替わった直�
 test('Worklet と本体で、数の並びと決まりがそろっている', async () => {
   const rust = await readFile(new URL('../src/speakers/ring.rs', import.meta.url), 'utf8');
   const js = await readFile(new URL('../web/audio-worklet.js', import.meta.url), 'utf8');
-  for (const name of ['WRITTEN', 'TAKEN', 'BEATS', 'GAPS', 'CLOSED', 'HEAD']) {
+  for (const name of ['WRITTEN', 'TAKEN', 'BEATS', 'GAPS', 'CLOSED', 'HEAD', 'PRIME']) {
     const [, there] = rust.match(new RegExp(`const ${name}: \\w+ = (\\d+);`));
     const [, here] = js.match(new RegExp(`\\b${name} = (\\d+)`));
     assert.equal(here, there, name);
@@ -141,6 +141,24 @@ test('A-10 空になると、gaps が1回増え、taken が止まり、続きの
   const again = speakers.play(3).left;
   for (let i = 128; i < 384; i++) assert.equal(again[i], 701 + i);
   assert.deepEqual([ring.control[GAPS], ring.control[TAKEN]], [1, 700 + 384]);
+});
+
+test('読み取り位置が進んだあとだけミキサーを起こす', t => {
+  const ring = makeRing(-128);
+  const speakers = makeSpeakers(ring);
+  const wake = [];
+  t.mock.method(Atomics, 'notify', (words, index, count) => {
+    assert.equal(words.buffer, ring.control.buffer);
+    wake.push([index, count, Atomics.load(words, index)]);
+    return 0;
+  });
+  speakers.play(1);
+  assert.deepEqual(wake, []);
+  ring.push(1024, 0.5);
+  speakers.play(1);
+  speakers.port.onmessage({ data: 'rest' });
+  speakers.play(4);
+  assert.deepEqual(wake, [[TAKEN, 1, 0], [TAKEN, 1, 128]]);
 });
 
 test('起動とポーズ明けはまとめ読みを待ち、走行中だけ通常の先読みに戻す', () => {

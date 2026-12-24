@@ -17,6 +17,7 @@ const WRITTEN: usize = 0;
 /// 機器が取った数。
 const TAKEN: usize = 1;
 /// 機器が取りに来た回数。空でも増える。
+#[cfg(not(target_arch = "wasm32"))]
 const BEATS: usize = 2;
 /// 空になった回数。
 const GAPS: usize = 3;
@@ -67,6 +68,11 @@ impl Ring {
     pub fn taken(&self) -> u32 {
         self.words[TAKEN].load(Acquire)
     }
+    #[cfg(target_arch = "wasm32")]
+    pub fn taken_address(&self) -> u32 {
+        self.words[TAKEN].as_ptr() as u32
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn beats(&self) -> u32 {
         self.words[BEATS].load(Relaxed)
     }
