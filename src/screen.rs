@@ -120,7 +120,7 @@ impl Screen {
         self.stats.update_ms = update;
         self.stats.picture_ms = (selected - begin).max(0.);
         self.stats.commands_ms = (cpu_time() - selected).max(0.);
-        target.present();
+        self.ctx.queue.present(target);
         self.presented += 1;
         Ok(Shown::Presented)
     }

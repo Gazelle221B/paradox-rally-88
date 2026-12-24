@@ -68,7 +68,12 @@ impl Timing {
         for slot in &self.slots {
             match slot.state.load(Ordering::Acquire) {
                 2 => {
-                    let mapped = slot.read.slice(..).get_mapped_range();
+                    let Ok(mapped) = slot.read.slice(..).get_mapped_range() else {
+                        self.latest = None;
+                        slot.read.unmap();
+                        slot.state.store(0, Ordering::Release);
+                        continue;
+                    };
                     let words = mapped.as_chunks::<8>().0;
                     let values: Vec<u64> = words.iter().map(|w| u64::from_ne_bytes(*w)).collect();
                     self.latest = durations(&values, self.period);
