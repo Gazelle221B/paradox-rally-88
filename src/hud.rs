@@ -7,6 +7,8 @@ mod icons;
 mod letters;
 mod meters;
 mod notices;
+mod traffic;
+pub use traffic::Traffic;
 
 const SHADER: &str = include_str!("../shaders/hud.wgsl");
 
@@ -74,6 +76,8 @@ pub enum Scene {
 /// 1フレームの画面表示に要る値の全部。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hud {
+    pub traffic: Traffic,
+    pub gentle: bool,
     pub look: Look,
     pub scene: Scene,
     /// 速さ。小数を切り捨てた値。
@@ -138,6 +142,7 @@ fn compose(ink: &mut Ink, hud: &Hud) {
             notices::count(ink, colors, number);
         }
         Scene::Drive => {
+            traffic::draw(ink, colors, &hud.traffic);
             meters::clock(ink, colors, hud);
             meters::dash(ink, colors, hud);
             if hud.return_hint {

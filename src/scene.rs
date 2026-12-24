@@ -6,10 +6,12 @@ use rally::track::Place;
 use std::ops::Range;
 
 pub mod car;
+pub(crate) mod flash;
 mod land;
 mod look;
 mod props;
 pub mod road;
+pub mod traffic;
 
 /// 材質の番号。`shaders/plain.wgsl` と同じ。
 pub const MATTE: u8 = 0;
@@ -241,15 +243,19 @@ impl Models {
 pub(crate) struct Batch {
     pub model: ModelId,
     pub instances: Range<u32>,
+    pub transparent: bool,
+    pub depth: bool,
 }
 /// このフレームに置いた物。
 #[derive(Default)]
 pub struct Stage {
     bins: Vec<Vec<Instance>>,
+    glass: Vec<(ModelId, Instance, bool)>,
 }
 impl Stage {
     pub fn clear(&mut self) {
         self.bins.iter_mut().for_each(Vec::clear);
+        self.glass.clear();
     }
     pub fn place(&mut self, model: ModelId, pose: Mat4) {
         if self.bins.len() <= model.0 {
@@ -259,6 +265,9 @@ impl Stage {
             pose,
             props: Vec4::X,
         });
+    }
+    pub fn glass(&mut self, model: ModelId, pose: Mat4, props: Vec4, depth: bool) {
+        self.glass.push((model, Instance { pose, props }, depth));
     }
     /// 種類ごとに並べる。
     pub(crate) fn gather(&self, items: &mut Vec<Instance>, batches: &mut Vec<Batch>) {
@@ -270,7 +279,28 @@ impl Stage {
             batches.push(Batch {
                 model: ModelId(i),
                 instances: first..items.len() as u32,
+                transparent: false,
+                depth: false,
             });
+        }
+        for &(model, instance, depth) in &self.glass {
+            let first = items.len() as u32;
+            items.push(instance);
+            if !depth
+                && let Some(last) = batches.last_mut()
+                && last.transparent
+                && !last.depth
+                && last.model == model
+            {
+                last.instances.end = first + 1;
+            } else {
+                batches.push(Batch {
+                    model,
+                    instances: first..first + 1,
+                    transparent: true,
+                    depth,
+                });
+            }
         }
     }
 }
@@ -283,6 +313,7 @@ pub struct Picture<'a> {
     pub focus: Vec3,
     /// 秒。
     pub time: f32,
+    pub flash: f32,
     pub stage: &'a Stage,
 }
 
@@ -335,6 +366,44 @@ mod tests {
             .collect();
         assert_eq!(found, [(0, 0..1), (2, 1..3)]);
         assert_eq!(items[2].pose, at(3.));
+        stage.clear();
+        stage.gather(&mut items, &mut batches);
+        assert!(items.is_empty() && batches.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod glass_tests {
+    use super::*;
+    #[test]
+    fn glass_keeps_depth_order_and_only_the_band_is_batched() {
+        let mut stage = Stage::default();
+        let model = ModelId(0);
+        stage.glass(model, Mat4::IDENTITY, Vec4::ONE, false);
+        stage.glass(model, Mat4::IDENTITY, Vec4::ONE, false);
+        stage.glass(
+            model,
+            Mat4::from_translation(Vec3::Z * 30.),
+            Vec4::ONE,
+            true,
+        );
+        stage.glass(
+            model,
+            Mat4::from_translation(Vec3::Z * 10.),
+            Vec4::ONE,
+            true,
+        );
+        stage.place(model, Mat4::IDENTITY);
+        let (mut items, mut batches) = (Vec::new(), Vec::new());
+        stage.gather(&mut items, &mut batches);
+        assert_eq!(items.len(), 5);
+        assert_eq!(batches.len(), 4);
+        assert!(!batches[0].transparent);
+        assert_eq!(batches[1].instances, 1..3);
+        assert!(!batches[1].depth);
+        assert!(batches[2].depth && batches[3].depth);
+        assert_eq!(items[3].pose.w_axis.z, 30.);
+        assert_eq!(items[4].pose.w_axis.z, 10.);
         stage.clear();
         stage.gather(&mut items, &mut batches);
         assert!(items.is_empty() && batches.is_empty());

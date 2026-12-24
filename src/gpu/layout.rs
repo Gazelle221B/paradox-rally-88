@@ -99,6 +99,7 @@ const SKY: Source = &[COMMON, include_str!("../../shaders/sky.wgsl")];
 const FILM: Source = &[COMMON, include_str!("../../shaders/film.wgsl")];
 
 struct Job<'a> {
+    glass: u8,
     vertex: &'a str,
     fragment: Option<&'a str>,
     target: Format,
@@ -116,7 +117,15 @@ impl Job<'_> {
             bind_group_layouts: &groups,
             immediate_size: 0,
         });
-        let targets = [Some(self.target.into())];
+        let targets = [Some(wgpu::ColorTargetState {
+            format: self.target,
+            blend: (self.glass == 2).then_some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: if self.glass == 1 {
+                wgpu::ColorWrites::empty()
+            } else {
+                wgpu::ColorWrites::ALL
+            },
+        })];
         d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label,
             layout: Some(&layout),
@@ -140,7 +149,7 @@ impl Job<'_> {
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 // 色を描かない段(影)だけ、少し奥へずらして、面が自分に影を落とすのを防ぐ。
-                bias: if self.fragment.is_none() {
+                bias: if self.vertex == "shade_vs" {
                     wgpu::DepthBiasState {
                         constant: 2,
                         slope_scale: 2.1,
@@ -159,6 +168,8 @@ impl Job<'_> {
 pub(super) struct Pipelines {
     pub shadow: wgpu::RenderPipeline,
     pub plain: wgpu::RenderPipeline,
+    pub ghost_depth: wgpu::RenderPipeline,
+    pub ghost: wgpu::RenderPipeline,
     pub sky: wgpu::RenderPipeline,
     pub bright: wgpu::RenderPipeline,
     pub blur_x: wgpu::RenderPipeline,
@@ -188,6 +199,7 @@ impl Pipelines {
             },
         ];
         let model = Job {
+            glass: 0,
             vertex: "object_vs",
             fragment: Some("object_fs"),
             target: HDR,
@@ -197,6 +209,7 @@ impl Pipelines {
         };
         let full = |fragment, target| {
             Job {
+                glass: 0,
                 vertex: "triangle",
                 fragment: Some(fragment),
                 target,
@@ -223,6 +236,19 @@ impl Pipelines {
             }
             .pipeline(d, &shader("sky", SKY)),
             plain: model.pipeline(d, &plain),
+            ghost_depth: Job {
+                glass: 1,
+                fragment: Some("holo_fs"),
+                ..model
+            }
+            .pipeline(d, &plain),
+            ghost: Job {
+                glass: 2,
+                depth: Some(false),
+                fragment: Some("holo_fs"),
+                ..model
+            }
+            .pipeline(d, &plain),
             bright: full("downsample", HDR),
             blur_x: full("blur_x", HDR),
             blur_y: full("blur_y", HDR),
