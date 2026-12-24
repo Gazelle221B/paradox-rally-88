@@ -3,3 +3,9 @@
 
 pub mod track;
 pub mod tuning;
+
+pub mod car;
+pub mod envelope;
+pub mod lap;
+pub mod nitro;
+pub mod rail;
