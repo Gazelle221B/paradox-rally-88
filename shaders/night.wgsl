@@ -13,7 +13,7 @@ struct Night {
     plane: vec4f,
     car: vec4f,
     forward: vec4f,
-    options: vec4f, // 灯りの数、影の数、鏡を使うか、鏡に描いているか
+    options: vec4f, // 灯りの数、影の数、鏡の寄与率、鏡に描いているか
     lamps: array<Lamp,8>,
 }
 @group(0) @binding(2) var<uniform> night: Night;

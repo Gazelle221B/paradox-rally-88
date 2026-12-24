@@ -89,7 +89,7 @@ fn district(q:vec2f)->f32{
 }
 fn blocks(c:vec3f,turn:f32,elevation:f32,count:f32,layer:f32,pixel:f32)->vec3f{
     let x=turn*count;
-    let k=floor(x);
+    let k=floor(x)%count;
     let a=district(vec2f(k,3.+layer));
     let b=district(vec2f(k,11.+layer));
     let height=(0.035+0.138*a*a+0.045*b)*(1.-0.32*layer);
@@ -192,14 +192,27 @@ fn map_normal(n:vec3f,t:vec4f,xy:vec2f)->vec3f{
     let metal=select(arm.b*mat.params.y,mat.params.y,clearcoat||glass||(flags&64u)!=0u);
     let rough=clamp(sqrt(pow(arm.g*mat.params.x,2.)+min(0.14,variance*0.16)),0.096,0.98);
     var color=albedo.rgb*s.rgb;
-    if(clearcoat){color=mix(color,color*vec3f(1.24,0.82,0.78),0.32);}
+    if(clearcoat){color=max(color,vec3f(0.010,0.012,0.018));}
     var c=illuminate(s.world,n,v,d,color,rough,metal,arm.r);
     if((flags&32u)!=0u){c=color;}
     let emission=bitcast<f32>(mat.packed.w);
     let tint=unpack4x8unorm(mat.packed.z).rgb;
     c+=tint*arm.a*emission*select(1.7,3.2,car);
-    if(clearcoat){
-        c+=panorama(reflect(-v,n),1.)*(0.16+0.56*fifth(1.-sat(dot(v,n))));
+    if(clearcoat||glass){
+        let r=reflect(-v,n);
+        let grazing=fifth(1.-sat(dot(v,n)));
+        if(clearcoat){c+=panorama(r,1.)*(0.23+0.59*grazing);}
+        // 看板の縦長の像。近い灯りを使い、車の位置・向きと一緒に塗装の上を流す。
+        for(var i=0u;i<u32(night.options.x);i++){
+            let lamp=night.lamps[i];
+            if(lamp.color.w>0.){continue;}
+            let delta=lamp.position.xyz-s.world;
+            let t=dot(delta,r);
+            let offset=delta-r*t;
+            let dist=dot(offset.xz,offset.xz)*1.9+offset.y*offset.y*0.27;
+            let shine=exp(-dist)*smoothstep(0.,1.5,t)*(1.-smoothstep(9.,16.,t));
+            c+=lamp.color.rgb*shine*(0.065+0.18*grazing);
+        }
     }
     var alpha=select(0.,1.,car);
     if(mat.params.w<0.){
@@ -215,7 +228,7 @@ fn map_normal(n:vec3f,t:vec4f,xy:vec2f)->vec3f{
 
 fn puddle(p:vec3f,n:vec3f,v:vec3f,wet:f32,rough:f32)->vec3f{
     let far=panorama(reflect(-v,n),rough*6.)*0.84+night.mist.rgb*0.25;
-    if(night.options.z<0.5 || abs(dot(night.plane,vec4f(p,1.)))>0.43){return far;}
+    if(night.options.z<=0. || abs(dot(night.plane,vec4f(p,1.)))>0.43){return far;}
     let h=night.reflection*vec4f(p,1.);
     if(h.w<=0.){return far;}
     let uv=screen(h)+n.xz*(0.026-0.015*wet);
@@ -227,7 +240,20 @@ fn puddle(p:vec3f,n:vec3f,v:vec3f,wet:f32,rough:f32)->vec3f{
     let b=textureSampleLevel(reflected,linear_sampler,uv-s,0.).rgb;
     let c=textureSampleLevel(reflected,linear_sampler,uv+s*2.6,0.).rgb;
     let e=textureSampleLevel(reflected,linear_sampler,uv-s*2.6,0.).rgb;
-    return mix(far,center*0.34+(a+b)*0.21+(c+e)*0.12,visible);
+    return mix(far,center*0.34+(a+b)*0.21+(c+e)*0.12,visible*night.options.z);
+}
+// 雨があがった後の水滴。円を路面に固定し、近くの水たまりだけに小さな波紋を残す。
+fn drips(p:vec2f,d:f32)->vec2f{
+    if (d>22.) {return vec2f(0.);}
+    let tile=p*1.6;
+    let key=floor(tile);
+    let seed=district(key);
+    let offset=fract(tile)-0.5-vec2f(seed-0.5,district(key+39.)-0.5)*0.42;
+    let age=fract(g.eye.w*0.82+seed);
+    let t=length(offset);
+    let edge=abs(t-0.48*age);
+    let amount=(1.-smoothstep(0.002,0.042,edge))*(1.-smoothstep(0.05,0.55,age));
+    return offset/max(0.001,t)*amount*step(0.51,district(key-17.))*(1.-smoothstep(9.,22.,d));
 }
 fn road(s:Surface,v:vec3f,d:f32,dx:vec2f,dy:vec2f)->vec3f{
     let surface=textureSampleGrad(paint,tiled,s.uv,0,dx,dy).rgb;
@@ -236,7 +262,8 @@ fn road(s:Surface,v:vec3f,d:f32,dx:vec2f,dy:vec2f)->vec3f{
     let pools=textureSampleGrad(finish,tiled,s.uv*0.36,0,dx*0.36,dy*0.36).a;
     let wet=night.car.w*(0.41+0.59*smoothstep(0.02,0.5,pools*0.65+arm.a*0.35));
     let rough=clamp(arm.g*(1.-wet)+0.12,0.13,0.82);
-    let n=map_normal(normalize(s.normal),s.t,xy*(0.30-0.21*wet));
+    let ripple=drips(s.world.xz,d)*smoothstep(0.61,0.9,wet);
+    let n=map_normal(normalize(s.normal),s.t,xy*(0.30-0.21*wet)+ripple*0.041);
     let lines=s.id==7u;
     let rgb=select(surface*0.68,s.rgb*(surface+0.54),lines);
     let pos=s.world;
@@ -247,7 +274,12 @@ fn road(s:Surface,v:vec3f,d:f32,dx:vec2f,dy:vec2f)->vec3f{
     let delta=pos-night.car.xyz;
     let q=vec2f(dot(delta,cross(night.forward.xyz,n)),dot(delta,night.forward.xyz));
     let occlusion=1.-0.86*(1.-smoothstep(0.72,1.31,length(max(abs(q)-vec2f(0.3,1.46),vec2f(0.)))));
-    return mix(base,water,amount)*occlusion;
+    // 後部灯の赤が車の後ろの水膜を照らす。進行方向は車の向きに従う。
+    let back=max(-q.y-2.04,0.);
+    let lateral=(abs(q.x)-0.65)/(0.17+0.078*back);
+    let tail=exp(-lateral*lateral-back*0.88)*smoothstep(1.97,2.38,-q.y);
+    let wash=vec3f(0.56,0.010,0.006)*tail*wet*(0.52+0.48*arm.r);
+    return mix(base,water,amount)*occlusion+wash;
 }
 fn windows(p:vec3f,n:vec3f)->vec3f{
     let grid=vec2f(select(p.z,p.x,abs(n.z)>0.65)*0.57,p.y*0.33);
@@ -272,10 +304,10 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
         // プレキャストの防護壁。継ぎ目と金具は壁に固定し、遠くでは滑らかに消す。
         let u=select(s.world.x,s.world.z,abs(n.x)>abs(n.z));
         let face=abs(fract((u+0.12)/3.4)-0.5)*3.4;
-        let ground=s.world.y-night.car.y;
+        let ground=s.world.y;
         let joint=(1.-smoothstep(0.012,0.032,face))*(1.-smoothstep(12.,38.,d));
         let bolt=1.-smoothstep(0.018,0.04,length(vec2f(face-0.11,ground-0.43)));
-        let grime=0.75+0.25*district(floor(s.world.xz*14.3));
+        let grime=0.78+0.22*district(floor(vec2f(u,ground)*14.3));
         let paint=s.rgb*vec3f(0.40,0.43,0.54)*grime;
         let cap=s.id==10u;
         rgb=illuminate(s.world,n,v,d,paint,select(0.58,0.23,cap),0.13,1.);

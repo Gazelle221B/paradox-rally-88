@@ -187,7 +187,11 @@ impl Uniform {
             options: Vec4::new(
                 n as f32,
                 settings.cascades() as f32,
-                f32::from(frame.reflect && settings.mirror),
+                if settings.mirror {
+                    frame.mirror_weight
+                } else {
+                    0.
+                },
                 0.,
             ),
             lamps,
