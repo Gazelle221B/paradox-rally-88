@@ -3,6 +3,36 @@ const IDS = ['eighties', 'ancient'];
 const LIMIT = 12_000_000;
 
 export async function loadSongs(wasm, options = {}) {
+  const calls = await loadCalls(wasm, options);
+  const songs = await loadSongPair(wasm, options);
+  return { ...songs, calls };
+}
+
+// Only a local server's explicit marker enables companion audio.
+export async function loadCalls(wasm, options = {}) {
+  const doc = options.document ?? globalThis.document;
+  if (doc.querySelector('meta[name="pr88-local-calls"]')?.content !== '1' ||
+      doc.querySelector('meta[name="pr88-manifest"]')) return { loaded: false, bytes: 0, error: null };
+  let bytes = 0;
+  try {
+    const base = new URL(options.baseURI ?? doc.baseURI);
+    const target = new URL('./assets/companion.pak', base);
+    if (!/^https?:$/.test(base.protocol) || target.origin !== base.origin) throw Error('相棒の参照先が不正です');
+    const response = await (options.fetch ?? globalThis.fetch)(target.href, { credentials: 'same-origin', redirect: 'error' });
+    if (response.status === 404) return { loaded: false, bytes: 0, error: null };
+    if (!response.ok) throw Error('相棒の読み込みに失敗しました');
+    if (Number(response.headers?.get('content-length')) > LIMIT) throw Error('相棒の大きさが予算を超えました');
+    const data = new Uint8Array(await response.arrayBuffer());
+    bytes = data.length;
+    if (!bytes || bytes > LIMIT) throw Error('相棒の大きさが予算を超えました');
+    wasm.speakersCalls(data);
+    return { loaded: true, bytes, error: null };
+  } catch (error) {
+    return { loaded: false, bytes, error: String(error.message ?? error) };
+  }
+}
+
+async function loadSongPair(wasm, options = {}) {
   const doc = options.document ?? globalThis.document;
   const fetch = options.fetch ?? globalThis.fetch;
   const crypto = options.crypto ?? globalThis.crypto;

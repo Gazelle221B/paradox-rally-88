@@ -20,7 +20,7 @@ function fixture({ local = false, corrupt = false, omit = false, duplicate = fal
   files.set(manifestName, manifest);
   const meta = local ? { local: '1' } : { manifest: './' + manifestName };
   const document = { baseURI: 'http://localhost/sub-path/index.html', querySelector: selector => {
-    const content = selector.includes('local-songs') ? meta.local : meta.manifest;
+    const content = selector.includes('local-songs') ? meta.local : selector.includes('local-calls') ? meta.companion : meta.manifest;
     return content === undefined ? null : { content };
   } };
   const fetch = async url => {
@@ -73,4 +73,63 @@ test('decoder failure returns a soft error', async () => {
   f.wasm.speakersSongs = () => { throw Error('bad Ogg'); };
   const result = await loadSongs(f.wasm, f.options);
   assert.equal(result.error, 'bad Ogg'); assert.deepEqual(result.ids, []);
+});
+
+test('local companion loads independently and does not change song byte count', async () => {
+  const f = fixture({ local: true });
+  f.meta.companion = '1';
+  f.files.set('assets/companion.pak', Buffer.from([8, 8, 8, 8]));
+  let installed = 0;
+  f.wasm.speakersCalls = bytes => { installed++; assert.equal(bytes.length, 4); };
+  const result = await loadSongs(f.wasm, f.options);
+  assert.equal(result.calls.loaded, true);
+  assert.equal(result.calls.bytes, 4);
+  assert.equal(result.bytes, 6);
+  assert.equal(installed, 1);
+  delete f.meta.local;
+  f.calls.length = 0;
+  const alone = await loadSongs(f.wasm, f.options);
+  assert.deepEqual(alone.ids, []);
+  assert.equal(alone.calls.loaded, true);
+  assert.equal(alone.bytes, 0);
+  assert.equal(f.calls.length, 1);
+});
+
+test('broken or oversized companion does not stop songs, release never fetches companion', async () => {
+  const f = fixture({ local: true });
+  f.meta.companion = '1';
+  f.files.set('assets/companion.pak', Buffer.from([1]));
+  f.wasm.speakersCalls = () => { throw Error('bad companion'); };
+  const broken = await loadSongs(f.wasm, f.options);
+  assert.equal(broken.calls.error, 'bad companion');
+  assert.equal(broken.error, null);
+  assert.equal(broken.ids.length, 2);
+  f.files.set('assets/companion.pak', Buffer.alloc(12_000_001));
+  const huge = await loadSongs(f.wasm, f.options);
+  assert.match(huge.calls.error, /予算/);
+  assert.equal(huge.error, null);
+  const release = fixture();
+  release.meta.companion = '1';
+  const publicResult = await loadSongs(release.wasm, release.options);
+  assert.equal(publicResult.calls.loaded, false);
+  assert.ok(release.calls.every(url => !url.includes('companion')));
+});
+
+test('missing optional companion is silent and song failure still permits companion', async () => {
+  const f = fixture({ local: true });
+  f.meta.companion = '1';
+  const fetch = f.options.fetch;
+  f.options.fetch = async url => url.endsWith('companion.pak') ? { ok: false, status: 404 } : fetch(url);
+  const missing = await loadSongs(f.wasm, f.options);
+  assert.deepEqual(missing.calls, { loaded: false, bytes: 0, error: null });
+  assert.equal(missing.error, null);
+  f.options.fetch = fetch;
+  f.files.set('assets/companion.pak', Buffer.from([1]));
+  f.files.delete('assets/song-ancient.pak');
+  let installed = 0;
+  f.wasm.speakersCalls = () => installed++;
+  const result = await loadSongs(f.wasm, f.options);
+  assert.ok(result.error);
+  assert.equal(result.calls.loaded, true);
+  assert.equal(installed, 1);
 });

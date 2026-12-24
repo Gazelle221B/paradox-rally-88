@@ -81,15 +81,19 @@ pub fn line(rate: u32) -> (Line, Source) {
         ring: ring.clone(),
         rate,
     };
+    let mut mixer = match super::songs::tracks() {
+        Some(pair) => Mixer::with_tracks(rate, pair),
+        None => Mixer::new(rate),
+    };
+    if let Some(bank) = super::calls::bank() {
+        mixer.set_calls(bank);
+    }
     let source = Source {
         orders,
         marks: post,
         ring,
         rate,
-        mixer: Box::new(match super::songs::tracks() {
-            Some(pair) => Mixer::with_tracks(rate, pair),
-            None => Mixer::new(rate),
-        }),
+        mixer: Box::new(mixer),
         backlog: Backlog(Vec::with_capacity(ORDERS)),
         held: None,
     };

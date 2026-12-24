@@ -6,6 +6,7 @@
 //!
 //! Windows は `device`(cpal)、ブラウザは `web`(AudioWorklet)。ほかの OS は音なし。
 //! 時計と世代の決まりは docs/tech/audio.md にある。
+mod calls;
 #[cfg(windows)]
 mod device;
 #[cfg_attr(not(any(windows, target_arch = "wasm32")), allow(dead_code))]
@@ -95,7 +96,7 @@ impl Speakers {
         self.line = Some(line);
         self.generation = self.generation.wrapping_add(1);
         self.owed = true;
-        self.trouble = songs::trouble();
+        self.trouble = songs::trouble().or_else(calls::trouble);
     }
 
     /// 待たずに送る。機器が無いときと、列が満ちているときは false。音量などの設定だけは、

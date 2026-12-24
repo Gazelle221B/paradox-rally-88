@@ -31,6 +31,12 @@ fn load() -> Result<Option<Songs>, String> {
     if !dir.try_exists().map_err(|e| e.to_string())? {
         return Ok(None);
     }
+    if IDS
+        .iter()
+        .all(|id| !dir.join(format!("song-{id}.pak")).exists())
+    {
+        return Ok(None);
+    }
     let read = |id: &str| -> Result<Arc<Track>, String> {
         let path = dir.join(format!("song-{id}.pak"));
         let file = std::fs::File::open(path).map_err(|e| format!("{id}: {e}"))?;
