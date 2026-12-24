@@ -1,6 +1,6 @@
 //! 補助の3段階。決まりは `docs/features/driving/design.md`、作りは
 //! `docs/tech/simulation.md` の「補助と自動運転」が正。
-//! 連結の吸い付き(「やさしい」と「ふつう」)は、過去車と一緒に M1 で足す。
+//! 連結の吸い付きは arcade で段2の移動に足す。
 
 use crate::Controls;
 use crate::car::{Boost, Car, wheel_for};

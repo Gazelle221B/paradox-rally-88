@@ -1,5 +1,5 @@
 //! 壁と縁との当たり。1回ぶんの移動を、`(s, n)` の平面の線でなぞって調べる。
-//! 決まりの正は `docs/tech/simulation.md` の「壁と障害物」。障害物と残骸は M1 で足す。
+//! 決まりの正は `docs/tech/simulation.md` の「壁と障害物」。障害物と残骸は hazards で扱う。
 
 use crate::car::{Car, Move, corner_force, drift_force};
 use crate::mishap::Cause;
