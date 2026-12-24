@@ -1,15 +1,16 @@
 //! 描く速さと走る速さを切り離す。機器や画面の時刻は rally に渡さない。
 use super::input::Input;
+use crate::conductor::{COUNT_SECONDS, Conductor};
 use crate::{scene::car::Ride, start::Start};
 use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
 use serde_json::{Value, json};
 mod instruments;
 
 const CATCH_UP: u32 = 4;
-// 音のないとき、135 BPM の3拍を画面の時計で数える。
-const COUNT_SECONDS: f64 = 3. * 60. / 135.;
 
 pub(super) struct Drive {
+    audio: Conductor,
+    throttle: f64,
     pub race: Race,
     pub input: Input,
     pub ready: bool,
@@ -31,8 +32,15 @@ pub(super) struct Drive {
 
 impl Drive {
     pub fn new(start: Start) -> Result<Self, String> {
+        let audio = Conductor::new(start.mute || cfg!(test), start.measure_click);
+        Self::with_audio(start, audio)
+    }
+
+    fn with_audio(start: Start, audio: Conductor) -> Result<Self, String> {
         let race = start.race()?;
         Ok(Self {
+            audio,
+            throttle: 0.,
             previous: *race.car(),
             input: Input::default(),
             count: 0,
@@ -57,10 +65,13 @@ impl Drive {
     pub fn begin(&mut self) {
         if self.race.phase() == Phase::Finished {
             self.start.first88 = false;
-            *self = Self::new(self.start.clone()).expect("受け付けた開始条件");
+            // 再挑戦のたびに機器を閉じたり、音のワーカーを増やしたりしない。
+            let audio = std::mem::replace(&mut self.audio, Conductor::new(true, false));
+            *self = Self::with_audio(self.start.clone(), audio).expect("受け付けた開始条件");
         }
         if self.ready || self.paused {
             self.resuming = self.paused;
+            self.audio.begin(self.paused);
             self.ready = false;
             self.paused = false;
             self.count = (COUNT_SECONDS * self.race.tuning().hz).ceil() as u16;
@@ -86,6 +97,7 @@ impl Drive {
         self.input.blur();
         if !self.ready && self.race.phase() != Phase::Finished {
             self.paused = true;
+            self.audio.pause();
         }
     }
 
@@ -113,22 +125,39 @@ impl Drive {
             if self.ready || self.paused || self.race.phase() == Phase::Finished {
                 self.begin();
             } else {
-                self.paused = true;
+                self.blur();
             }
-        }
-        if self.paused || self.ready {
-            return;
         }
         let dt = if dt.is_finite() {
             dt.clamp(0., 0.25)
         } else {
             0.
         };
+        self.audio
+            .update(dt, self.count > 0, &self.race, self.tunnel);
+        if self.paused || self.ready {
+            return;
+        }
         if self.race.phase() == Phase::Finished {
             self.finish_time += dt;
+            if self.finish_time >= 2. {
+                self.audio.stop();
+            }
             return;
         }
         self.elapsed += dt;
+        if self.count > 0
+            && let Some(left) = self.audio.count_left()
+        {
+            // 音のカウントが終わるまでは、押し続けている入力だけを残す。
+            self.input.take(self.race.tuning().pad_deadzone);
+            self.count = (left.min(COUNT_SECONDS) * self.race.tuning().hz).ceil() as u16;
+            if self.count == 0 && self.race.phase() == Phase::Countdown {
+                self.race.release();
+            }
+            self.sub_tick = 0.;
+            return;
+        }
         self.sub_tick += dt as f64 * self.race.tuning().hz;
         let steps = self.sub_tick.floor() as u32;
         self.sub_tick -= f64::from(steps);
@@ -141,6 +170,7 @@ impl Drive {
                 break;
             }
         }
+        self.audio.engine(&self.race, self.throttle);
     }
 
     fn tick(&mut self) {
@@ -162,6 +192,8 @@ impl Drive {
             .or_else(|| self.pilot.as_mut().map(|p| p.controls(&self.race)))
             .unwrap_or(controls);
         self.race.step(controls);
+        self.throttle = controls.throttle;
+        self.audio.events(&self.race, controls.horn);
         if before == Phase::Running
             && matches!(self.race.phase(), Phase::Tunnel | Phase::Finished)
             && let Some(p) = self.race.last_passage()
@@ -170,8 +202,8 @@ impl Drive {
             self.warped |= 1 << (p.lap - 1);
         }
         if before == Phase::Tunnel {
-            self.tunnel += 1;
-            if self.tunnel >= self.gate_ticks() {
+            self.tunnel = self.tunnel.saturating_add(1);
+            if self.tunnel_left() == 0 {
                 self.race.release();
                 self.tunnel = 0;
             }
@@ -221,7 +253,7 @@ impl Drive {
         let pilot = false;
         let laps = self.race.laps();
         let road = self.race.track().road(self.race.era(), c.s);
-        json!({
+        let mut result = json!({
             "phase": self.state(), "lap": laps.number(),
             "pilot": pilot, "assist": match self.race.assist() {
                 rally::assist::Assist::Easy => "easy",
@@ -247,7 +279,9 @@ impl Drive {
                 "lap": p.lap, "success": p.success, "mph": p.speed / MPH,
                 "seconds": p.seconds, "totalMillis": p.total_millis,
             })),
-        })
+        });
+        self.audio.observe(&mut result);
+        result
     }
 }
 

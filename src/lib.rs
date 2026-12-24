@@ -1,10 +1,12 @@
 //! 本体。走りの計算と音をつなぎ、描き、ブラウザと Windows の入口を持つ。
+mod conductor;
 pub mod gpu;
 mod hud;
 mod ink;
 pub mod play;
 pub mod scene;
 pub mod screen;
+mod speakers;
 pub mod start;
 pub mod view;
 #[cfg(target_arch = "wasm32")]

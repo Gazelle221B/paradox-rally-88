@@ -87,7 +87,9 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
     let texture = gpu::target(&ctx.device, "capture", (w, h), format, usage);
     let view = texture.create_view(&Default::default());
     let mut models = Models::default();
-    let mut play = Play::new(&mut models, options.start.clone())?;
+    let mut start = options.start.clone();
+    start.mute = true;
+    let mut play = Play::new(&mut models, start)?;
     if options.start.gate_entry.is_some() || options.start.pilot.is_some() {
         play.begin();
     }

@@ -1,0 +1,113 @@
+//! 32ビットで一周する機器の時計を延ばす。発音したとみなす位置を求める。
+use crate::speakers::Clock;
+
+#[derive(Debug, Default)]
+pub(super) struct Position {
+    pub device: u32,
+    pub taken: u64,
+    pub written: u64,
+    pub rate: u32,
+    pub delay: u32,
+    pub gaps: u32,
+    smooth: f64,
+    pub heard: u64,
+    pub nearest: u64,
+}
+
+impl Position {
+    /// 新しい機器なら true。機器をまたいで時刻の差を取らない。
+    pub fn update(&mut self, c: Clock, dt: f64) -> bool {
+        let changed = self.device != c.generation;
+        let old = if changed { 0 } else { self.taken };
+        let delta = c.taken.wrapping_sub(old as u32);
+        self.taken = old + u64::from(delta);
+        self.written = self.taken + u64::from(c.written.wrapping_sub(c.taken));
+        self.rate = c.rate;
+        self.device = c.generation;
+        self.delay = c.delay;
+        let hz = f64::from(c.rate);
+        let estimate = self.smooth + dt * hz;
+        let error = self.taken as f64 - estimate;
+        self.smooth = if changed || c.gaps != self.gaps || error.abs() > hz * 0.05 {
+            self.taken as f64
+        } else if delta == 0 {
+            self.smooth
+        } else {
+            estimate + 0.1 * error
+        };
+        self.gaps = c.gaps;
+        self.heard = (self.smooth.round() as u64).saturating_sub(u64::from(c.delay));
+        // 描画の最寄りの回。長く止まった分を先読みには使わない。
+        self.nearest = self.heard + (dt.min(1. / 30.) * 0.5 * hz).round() as u64;
+        changed
+    }
+}
+
+/// 音が来ないときに、走りまで止めない。予定から0.25秒後を上限にする。
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Cue {
+    pub frame: u64,
+    deadline: f64,
+}
+
+impl Cue {
+    pub fn new(frame: u64, position: &Position, now: f64) -> Self {
+        let left = frame.saturating_sub(position.heard) as f64 / f64::from(position.rate);
+        Self {
+            frame,
+            deadline: now + left + 0.25,
+        }
+    }
+
+    pub fn remaining(self, position: &Position, now: f64) -> f64 {
+        let left = self.frame.saturating_sub(position.nearest) as f64 / f64::from(position.rate);
+        left.min((self.deadline - now).max(0.))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn clock(taken: u32) -> Clock {
+        Clock {
+            rate: 48000,
+            taken,
+            written: taken.wrapping_add(2048),
+            delay: 480,
+            gaps: 0,
+            generation: 1,
+        }
+    }
+
+    #[test]
+    fn 一周する手前でも作った位置と聞こえた位置が合う() {
+        let mut p = Position::default();
+        assert!(p.update(clock(u32::MAX - 255), 0.));
+        assert_eq!(p.written, (1 << 32) + 1792);
+        assert!(!p.update(clock(544), 1. / 60.));
+        assert_eq!(p.taken, (1 << 32) + 544);
+        assert_eq!(p.heard, (1 << 32) + 64);
+        assert_eq!(p.nearest, p.heard + 400);
+        assert!(p.update(
+            Clock {
+                generation: 2,
+                ..clock(64)
+            },
+            1. / 60.
+        ));
+        assert_eq!(p.heard, 0);
+        assert_eq!(p.taken, 64);
+    }
+    #[test]
+    fn 音が止まったら予定の四分の一秒後までに出る() {
+        let mut p = Position::default();
+        p.update(clock(960), 0.);
+        let cue = Cue::new(p.heard + 48000, &p, 0.);
+        for _ in 0..120 {
+            p.update(clock(960), 1. / 60.);
+        }
+        assert_eq!(p.heard, 480);
+        assert!(cue.remaining(&p, 1.24) > 0.);
+        assert_eq!(cue.remaining(&p, 1.25), 0.);
+    }
+}

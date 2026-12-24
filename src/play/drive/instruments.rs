@@ -4,6 +4,13 @@ use crate::hud::{Fall, Gate, Hud, Look, Scene};
 use rally::{Phase, lap::shown_mph, mishap::Cause, track::Era};
 
 impl Drive {
+    pub(super) fn tunnel_left(&self) -> u16 {
+        self.audio
+            .tunnel_left()
+            .map(|seconds| (seconds * self.race.tuning().hz).ceil() as u16)
+            .unwrap_or_else(|| self.gate_ticks().saturating_sub(self.tunnel))
+    }
+
     pub(super) fn gate_ticks(&self) -> u16 {
         let t = self.race.tuning();
         if self.race.last_passage().is_some_and(|p| p.success) {
@@ -59,7 +66,7 @@ impl Drive {
                         dark: if p.last {
                             1.
                         } else {
-                            fade(self.tunnel, self.gate_ticks().saturating_sub(self.tunnel))
+                            fade(self.tunnel, self.tunnel_left())
                         },
                     }
                 }

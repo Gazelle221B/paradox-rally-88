@@ -1,0 +1,313 @@
+//! 走りと音の受け渡し。音の印は発進、再開、トンネル出口の回だけを選ぶ。
+//! 走っている間の1回は、音の速さや機器にかかわらず常に1/60秒。
+mod position;
+#[cfg(test)]
+mod tests;
+
+use crate::speakers::Speakers;
+use position::{Cue, Position};
+use rally::{EventKind, Phase, Race, lap::Passage, mishap::Cause, track::Era};
+use serde_json::{Value, json};
+use sound::{
+    Command, EngineState, ExitKind, GateInfo, HitKind, Mark, MarkKind, ScheduledCommand, Surface,
+    When,
+};
+use std::collections::VecDeque;
+
+pub const COUNT_SECONDS: f64 = 3. * 60. / sound::M0_BPM as f64;
+
+pub struct Conductor {
+    output: Speakers,
+    pos: Position,
+    time: f64,
+    generation: u32,
+    playing: bool,
+    waiting_start: bool,
+    paused: bool,
+    launch: Option<Cue>,
+    exit: Option<Cue>,
+    beats: VecDeque<(u64, u64)>,
+    beat: u64,
+    meter: bool,
+    next_click: f64,
+    clicks_ms: VecDeque<f64>,
+    dropped: u32,
+}
+
+impl Conductor {
+    pub fn new(mute: bool, meter: bool) -> Self {
+        Self {
+            output: Speakers::new(mute),
+            pos: Position::default(),
+            time: 0.,
+            generation: 0,
+            playing: false,
+            waiting_start: false,
+            paused: false,
+            launch: None,
+            exit: None,
+            beats: VecDeque::with_capacity(8),
+            beat: 0,
+            meter,
+            next_click: 0.,
+            clicks_ms: VecDeque::with_capacity(120),
+            dropped: 0,
+        }
+    }
+
+    fn order(&mut self, command: Command) {
+        if !self.output.send(ScheduledCommand {
+            command,
+            id: None,
+            when: When::Now,
+        }) {
+            self.dropped += 1;
+        }
+    }
+
+    fn invalidate(&mut self) -> u32 {
+        self.generation = self.generation.wrapping_add(1);
+        self.launch = None;
+        self.exit = None;
+        self.beats.clear();
+        self.generation
+    }
+
+    /// キーを受けた時点では、音のワーカーがまだ用意できていないこともある。
+    pub fn begin(&mut self, resume: bool) {
+        self.playing = true;
+        if resume && self.paused && !self.waiting_start && self.pos.device != 0 {
+            self.order(Command::Resume);
+        } else {
+            self.waiting_start = true;
+            self.beat = 0;
+            self.invalidate();
+        }
+        self.paused = false;
+    }
+
+    pub fn pause(&mut self) {
+        if !self.playing || self.paused {
+            return;
+        }
+        self.paused = true;
+        let generation = Some(self.invalidate());
+        if self.pos.device != 0 {
+            self.order(Command::Pause { generation });
+        }
+    }
+
+    pub fn stop(&mut self) {
+        if !self.playing {
+            return;
+        }
+        self.playing = false;
+        self.waiting_start = false;
+        let generation = Some(self.invalidate());
+        if self.pos.device != 0 {
+            self.order(Command::Stop { generation });
+        }
+    }
+
+    pub fn update(&mut self, dt: f32, counting: bool, race: &Race, tunnel: u16) {
+        self.time += f64::from(dt);
+        self.output.pump();
+        let Some(clock) = self.output.clock() else {
+            if self.pos.device != 0 {
+                self.invalidate();
+                self.pos = Position::default();
+                self.waiting_start = self.playing;
+            }
+            return;
+        };
+        if self.pos.update(clock, f64::from(dt)) {
+            self.invalidate();
+            self.waiting_start = self.playing;
+        }
+        if self.waiting_start && !self.paused {
+            self.waiting_start = false;
+            let generation = self.generation;
+            if counting {
+                self.order(Command::Start {
+                    generation: Some(generation),
+                });
+            } else {
+                // 走りながら機器を替えた。カウントをやり直さず、最後の拍から続ける。
+                self.order(Command::Continue {
+                    generation,
+                    beat: self.beat,
+                });
+                if race.phase() == Phase::Tunnel
+                    && let Some(p) = race.last_passage()
+                {
+                    self.gate(race, p, tunnel);
+                }
+            }
+        }
+        while let Some(mark) = self.output.pop_mark() {
+            self.receive(mark, counting);
+        }
+        while let Some(&(frame, beat)) = self.beats.front() {
+            if frame > self.pos.nearest {
+                break;
+            }
+            self.beat = beat;
+            self.beats.pop_front();
+        }
+        if self.meter && self.playing && !self.paused && !counting && self.time >= self.next_click {
+            // id には、命令を出すときの機器の位置を入れる。Done は実際に音が始まった位置。
+            let at = self.pos.taken.saturating_sub(u64::from(self.pos.delay));
+            let hit = Command::Hit {
+                kind: HitKind::MeterClick,
+                pan: 0.,
+                gain: 0.25,
+            };
+            if !self.output.send(ScheduledCommand {
+                command: hit,
+                id: Some(at),
+                when: When::Frame(self.pos.written),
+            }) {
+                self.dropped += 1;
+            }
+            self.next_click = self.time + 0.4;
+        }
+    }
+
+    fn receive(&mut self, mark: Mark, counting: bool) {
+        if !mark.is_current(self.generation) || self.paused {
+            return;
+        }
+        // Exit は先の印として送られ、その後に手前の Count や Beat が届く。
+        match mark.kind {
+            MarkKind::Exit {
+                kind: ExitKind::Start | ExitKind::Resume,
+            } if counting => {
+                self.launch = Some(Cue::new(mark.frame, &self.pos, self.time));
+            }
+            MarkKind::Exit {
+                kind: ExitKind::WarpSuccess | ExitKind::WarpMiss,
+            } => {
+                self.exit = Some(Cue::new(mark.frame, &self.pos, self.time));
+            }
+            MarkKind::Plan {
+                kind: ExitKind::WarpSuccess | ExitKind::WarpMiss,
+                start_frame,
+                ..
+            } if counting => {
+                // トンネル内の再開。3拍の後も、出口の印まではトンネル内を走れる。
+                let frame = start_frame + (COUNT_SECONDS * f64::from(self.pos.rate)).ceil() as u64;
+                self.launch = Some(Cue::new(frame, &self.pos, self.time));
+            }
+            MarkKind::Beat { beat, .. } => {
+                if self.beats.len() == 8 {
+                    self.beats.pop_front();
+                }
+                self.beats.push_back((mark.frame, beat));
+            }
+            MarkKind::Done { id } if self.meter => {
+                if self.clicks_ms.len() == 120 {
+                    self.clicks_ms.pop_front();
+                }
+                self.clicks_ms.push_back(
+                    mark.frame.saturating_sub(id) as f64 * 1000. / f64::from(self.pos.rate),
+                );
+            }
+            _ => {}
+        }
+    }
+
+    pub fn count_left(&self) -> Option<f64> {
+        self.launch.map(|cue| cue.remaining(&self.pos, self.time))
+    }
+
+    pub fn tunnel_left(&self) -> Option<f64> {
+        self.exit.map(|cue| cue.remaining(&self.pos, self.time))
+    }
+
+    fn gate(&mut self, race: &Race, p: Passage, already: u16) {
+        let t = race.tuning();
+        let ticks = if p.success {
+            t.tunnel_ticks
+        } else {
+            t.miss_tunnel_ticks
+        };
+        self.exit = None;
+        self.order(Command::Gate(GateInfo {
+            heard_frame: self.pos.heard,
+            success: p.success,
+            final_lap: p.last,
+            wait: false,
+            tunnel_secs: Some((f64::from(ticks.saturating_sub(already)) / t.hz) as f32),
+        }));
+    }
+
+    fn hit(&mut self, kind: HitKind, pan: f32) {
+        self.order(Command::Hit {
+            kind,
+            pan,
+            gain: 1.,
+        });
+    }
+
+    pub fn events(&mut self, race: &Race, horn: bool) {
+        if self.pos.device == 0 {
+            return;
+        }
+        if horn {
+            self.hit(HitKind::Horn, 0.);
+        }
+        let pan = |n: f64| (-n as f32 * 0.15).clamp(-0.8, 0.8);
+        for event in race.events() {
+            match event.kind {
+                EventKind::Gate(p) => self.gate(race, p, 0),
+                EventKind::NitroFired => self.hit(HitKind::Nitro, 0.),
+                EventKind::ScrapeStarted => self.hit(HitKind::WallScrape, pan(race.car().n)),
+                EventKind::Mishap(m) if m.cause != Cause::Reset => {
+                    self.hit(HitKind::WallCrash, pan(m.before.n))
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn engine(&mut self, race: &Race, throttle: f64) {
+        if self.pos.device == 0 || !self.playing || self.paused {
+            return;
+        }
+        let c = race.car();
+        let road = race.track().road(race.era(), c.s);
+        let surface = if c.off_road(&road) {
+            Surface::Offroad
+        } else if race.era() == Era::Ancient {
+            Surface::Dirt
+        } else {
+            Surface::Asphalt
+        };
+        self.order(Command::Engine(EngineState {
+            active: race.phase() == Phase::Running,
+            speed_mps: c.v as f32,
+            rpm: 0.,
+            throttle: throttle as f32,
+            slip: if c.touching {
+                0.9
+            } else {
+                (c.slip.abs() as f32 * 2.5).min(1.)
+            },
+            surface,
+        }));
+    }
+
+    pub fn observe(&self, state: &mut Value) {
+        let p = &self.pos;
+        let audio = json!({
+            "audioGeneration": p.device, "marksGeneration": self.generation,
+            "rate": p.rate, "taken": p.taken, "written": p.written, "delay": p.delay,
+            "heard": p.heard, "gaps": p.gaps, "beat": self.beat,
+            "launchFrame": self.launch.map(|c|c.frame), "exitFrame": self.exit.map(|c|c.frame),
+            "clicksMs": self.clicks_ms, "audioDropped": self.dropped, "audioError": self.output.trouble()
+        });
+        if let (Value::Object(state), Value::Object(audio)) = (state, audio) {
+            state.extend(audio);
+        }
+    }
+}
