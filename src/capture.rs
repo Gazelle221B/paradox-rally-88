@@ -96,9 +96,20 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
     let mut renderer = Renderer::new(&ctx, format, w, h, models);
     let mut stats = gpu::Stats::default();
     let frames = options.frames.unwrap_or(1);
+    let mut report_failed = false;
     for _ in 0..frames {
         let begin = pr88::screen::cpu_time();
         play.advance(1. / 60.);
+        if let Some(json) = play.take_report() {
+            match crate::native::storage::report(&json) {
+                Ok(report) => println!("測定を保存しました {}", report.display()),
+                Err(message) if !report_failed => {
+                    report_failed = true;
+                    eprintln!("測定を保存できません {message}");
+                }
+                Err(_) => {}
+            }
+        }
         let advanced = pr88::screen::cpu_time();
         let picture = play.picture(w as f32 / h as f32);
         let selected = pr88::screen::cpu_time();

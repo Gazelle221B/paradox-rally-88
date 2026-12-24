@@ -102,6 +102,12 @@ impl Running {
                 self.notify(&message);
             }
         }
+        if let Some(json) = self.play.take_report() {
+            match storage::report(&json) {
+                Ok(path) => println!("測定を保存しました {}", path.display()),
+                Err(message) => self.notify(&message),
+            }
+        }
         Ok(())
     }
     fn notify(&mut self, message: &str) {

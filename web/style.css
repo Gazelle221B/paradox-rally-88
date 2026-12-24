@@ -13,7 +13,7 @@ body {
   overflow: hidden;
 }
 
-#save-notice {
+#save-notice, .measurement-download {
   position: fixed;
   left: 1rem;
   bottom: 1rem;
@@ -26,6 +26,7 @@ body {
   font-size: 0.85rem;
 }
 #save-notice button { margin-inline-start: 1rem; cursor: pointer; }
+.measurement-download { bottom: 5rem; }
 
 #game {
   display: block;

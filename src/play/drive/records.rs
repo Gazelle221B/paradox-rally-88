@@ -14,6 +14,10 @@ impl Drive {
         );
         self.first_finish |= result.first_finish;
         self.best = result.new_best;
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        if let Some(measure) = self.measure.take() {
+            self.report = Some(measure.finish(&self.race, self.practice));
+        }
     }
 
     /// 音の機器、未書き出しの記録、キーの押しっぱなしを引き継ぐ。
@@ -24,6 +28,10 @@ impl Drive {
         fresh.input = std::mem::take(&mut self.input);
         fresh.input.clear_triggers();
         fresh.first_finish = self.first_finish;
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        {
+            fresh.report = self.report.take();
+        }
         *self = fresh;
     }
 
@@ -55,6 +63,10 @@ impl Drive {
                 Assist::Off => Assist::Easy,
             };
             self.race.set_assist(self.start.assist, self.start.first88);
+            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+            if self.start.measure_m1 {
+                self.measure = Some(super::super::measure::Measure::new(&self.start));
+            }
         } else {
             self.start.gentle = !self.start.gentle;
         }

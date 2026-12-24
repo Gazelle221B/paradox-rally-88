@@ -4,6 +4,8 @@ use crate::conductor::{COUNT_SECONDS, Conductor};
 use crate::{scene::car::Ride, start::Start};
 use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
 use serde_json::{Value, json};
+#[cfg(test)]
+mod endurance;
 mod instruments;
 mod records;
 
@@ -11,6 +13,10 @@ pub(super) struct Drive {
     pub(super) book: rally::save::Book,
     pub(super) first_finish: bool,
     best: bool,
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    measure: Option<super::measure::Measure>,
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub(super) report: Option<String>,
     audio: Conductor,
     throttle: f64,
     pub race: Race,
@@ -45,6 +51,12 @@ impl Drive {
             book: rally::save::Book::default(),
             first_finish: false,
             best: false,
+            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+            measure: start
+                .measure_m1
+                .then(|| super::measure::Measure::new(&start)),
+            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+            report: None,
             audio,
             throttle: 0.,
             previous: *race.car(),
@@ -214,6 +226,10 @@ impl Drive {
             .unwrap_or(controls);
         self.race.step(controls);
         self.flash.events(self.elapsed, self.race.events());
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        if let Some(measure) = &mut self.measure {
+            measure.step(&self.race);
+        }
         if self.race.phase() == Phase::Finished && before != Phase::Finished {
             self.end_race();
         }
