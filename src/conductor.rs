@@ -145,7 +145,8 @@ impl Conductor {
                 self.pos = Position::default();
                 self.waiting_start = self.playing;
             }
-            self.music.fallback(race);
+            self.music
+                .fallback(race, dt, self.playing && !self.paused && !counting);
             return;
         };
         // 自分で機器を止めたときは、次の取得までの時間を補間しない。
