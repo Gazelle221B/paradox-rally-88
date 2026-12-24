@@ -111,7 +111,7 @@ fn actual_head_visibility_and_car_intersection() {
         };
         a.update(&b, p, 0.04, Vec3::ZERO, true);
         let center = a.head();
-        let eye = center + Vec3::new(0.74, 0.09, -0.43 + lean * 0.16);
+        let eye = center + p.live_eye();
         let aim = center + Vec3::new(0., 0.005, -0.035);
         let vp = Mat4::perspective_rh(35f32.to_radians(), 1., 0.1, 4000.)
             * Mat4::look_at_rh(eye, aim, Vec3::Y);
@@ -155,6 +155,7 @@ fn actual_head_visibility_and_car_intersection() {
         );
         assert!(center.is_finite());
         assert!(in_view > head_vertices.len() / 2);
+        assert!(blocked * 4 < samples.len(), "{label}: {blocked}");
         let eyes: Vec<_> = ["leftEye", "rightEye"]
             .iter()
             .filter_map(|name| {

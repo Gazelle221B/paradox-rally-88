@@ -34,6 +34,8 @@ pub(crate) struct Animator {
     palette: Vec<[[f32; 4]; 3]>,
     positions: Vec<[f32; 3]>,
     springs: Vec<Sway>,
+    /// 節ごとの、揺れる骨の番号。
+    spring_at: Vec<Option<usize>>,
     placement: Mat4,
     root: Mat4,
     head_node: usize,
@@ -42,8 +44,16 @@ pub(crate) struct Animator {
     mouth: f32,
     last: Pose,
 }
+#[derive(Clone, Copy)]
+enum Settle {
+    Reset,
+    Hold,
+    Step(Vec3),
+}
 struct Sway {
+    #[cfg(test)]
     node: usize,
+    spec: usize,
     child: usize,
     tail: Vec3,
     previous: Vec3,
@@ -120,14 +130,21 @@ impl Animator {
         let placement = Mat4::from_translation(seat - hip) * orient;
         worlds(&order, rig, &rest, &mut world, placement);
         let mut springs = Vec::new();
-        for s in rig.springs.iter().take(64) {
+        let mut spring_at = vec![None; world.len()];
+        for (spec, s) in rig.springs.iter().enumerate() {
             if s.node >= world.len() {
                 return Err("invalid spring node".into());
             }
+            if spring_at[s.node].is_some() {
+                continue;
+            }
             if let Some(child) = rig.nodes.iter().position(|n| n.parent == Some(s.node)) {
                 let tail = world[child].transform_point3(Vec3::ZERO);
+                spring_at[s.node] = Some(springs.len());
                 springs.push(Sway {
+                    #[cfg(test)]
                     node: s.node,
+                    spec,
                     child,
                     tail,
                     previous: tail,
@@ -143,6 +160,7 @@ impl Animator {
             palette: vec![[[0.; 4]; 3]; rig.joints.len()],
             positions: b.positions.clone(),
             springs,
+            spring_at,
             placement,
             root: placement,
             head_node: head,
@@ -174,7 +192,7 @@ impl Animator {
             0.
         };
         self.clock += dt;
-        let lean = if p.startled { 0. } else { p.lean.clamp(0., 1.) };
+        let lean = p.out();
         self.root =
             Mat4::from_translation(Vec3::new(lean * 0.26, lean * 0.22, 0.)) * self.placement;
         self.local.copy_from_slice(&self.rest);
@@ -191,18 +209,28 @@ impl Animator {
             "spine",
             Quat::from_rotation_z(-lean * 0.40 + bob) * Quat::from_rotation_x(0.10),
         );
+        // 前は -Z、右は +X。座っている間は両手をひざへ。窓の外へ出切るころに、右手を振り上げる。
+        let raise = ((lean - 0.45) / 0.55).clamp(0., 1.);
+        let raise = raise * raise * (3. - 2. * raise);
+        let wave = (p.beat * std::f32::consts::TAU).sin() * raise;
         self.turn(
             b,
             "leftUpperArm",
-            Quat::from_rotation_z(-1.16 + lean * 0.65),
+            Quat::from_rotation_x(0.38) * Quat::from_rotation_z(1.2),
         );
         self.turn(
             b,
             "rightUpperArm",
-            Quat::from_rotation_z(1.16 - lean * 0.65),
+            Quat::from_rotation_x(0.38 * (1. - raise))
+                * Quat::from_rotation_z(-1.2 + raise * 2.1 + wave * 0.12),
         );
-        self.turn(b, "leftLowerArm", Quat::from_rotation_y(-0.55));
-        self.turn(b, "rightLowerArm", Quat::from_rotation_y(0.55));
+        self.turn(b, "leftLowerArm", Quat::from_rotation_x(1.15));
+        self.turn(
+            b,
+            "rightLowerArm",
+            Quat::from_rotation_z(raise * 0.35 + wave * 0.28)
+                * Quat::from_rotation_x(1.15 * (1. - raise)),
+        );
         self.turn(
             b,
             "head",
@@ -212,25 +240,16 @@ impl Animator {
         let reset =
             reset || (p.lean - self.last.lean).abs() > 0.55 || p.startled != self.last.startled;
         self.remainder = if reset { 0. } else { self.remainder + dt };
-        if reset {
-            for s in &mut self.springs {
-                s.tail = self.world[s.child].transform_point3(Vec3::ZERO);
-                s.previous = s.tail
-            }
-        }
+        let acceleration = if acceleration.is_finite() {
+            acceleration.clamp(Vec3::splat(-30.), Vec3::splat(30.))
+        } else {
+            Vec3::ZERO
+        };
+        self.settle(b, if reset { Settle::Reset } else { Settle::Hold }, lean);
         while self.remainder >= STEP {
             self.remainder -= STEP;
-            self.sway(
-                b,
-                if acceleration.is_finite() {
-                    acceleration.clamp(Vec3::splat(-30.), Vec3::splat(30.))
-                } else {
-                    Vec3::ZERO
-                },
-                lean,
-            );
+            self.settle(b, Settle::Step(acceleration), lean);
         }
-        self.apply_sway(b);
         for (i, j) in b.rig.joints.iter().enumerate() {
             self.palette[i] = rows(self.world[j.node] * Mat4::from_cols_array_2d(&j.inverse_bind))
         }
@@ -268,54 +287,64 @@ impl Animator {
             }
         }
     }
-    fn sway(&mut self, b: &Buddy, acceleration: Vec3, lean: f32) {
-        for (index, s) in self.springs.iter_mut().enumerate() {
-            let Some(spec) = b.rig.springs.iter().find(|x| x.node == s.node) else {
+    /// 親から順に、揺れる骨を1本ずつ曲げる。子は、曲がった親の先から始まる。
+    fn settle(&mut self, b: &Buddy, mode: Settle, lean: f32) {
+        for &i in &self.order {
+            let parent = b.rig.nodes[i].parent.map_or(self.root, |p| self.world[p]);
+            self.world[i] = parent * self.local[i];
+            let Some(index) = self.spring_at[i] else {
                 continue;
             };
-            let origin = self.world[s.node].transform_point3(Vec3::ZERO);
-            let rest_tail = self.world[s.child].transform_point3(Vec3::ZERO);
-            let axis = (rest_tail - origin).normalize_or_zero();
-            let gravity = self.root.transform_vector3(Vec3::from_array(spec.gravity));
-            let wind = Vec3::new(
-                (self.clock * 2.1 + index as f32).sin() * 0.13,
-                0.,
-                lean * 0.8,
-            );
-            let mut tail = s.tail
-                + (s.tail - s.previous) * (1. - spec.drag.clamp(0., 1.))
-                + (axis * spec.stiffness.clamp(0., 4.) + gravity - acceleration * 0.018 + wind)
-                    * STEP
-                    * STEP;
-            tail = origin + (tail - origin).try_normalize().unwrap_or(axis) * s.length;
-            for &c in spec.colliders.iter().take(32) {
-                if let Some(c) = b.rig.colliders.get(c).filter(|c| c.node < self.world.len()) {
-                    let center = self.world[c.node].transform_point3(Vec3::from_array(c.offset));
-                    let delta = tail - center;
-                    let radius = (c.radius + spec.radius).max(0.);
-                    if delta.length_squared() < radius * radius {
-                        tail = center + delta.try_normalize().unwrap_or(Vec3::Y) * radius;
-                        tail = origin + (tail - origin).try_normalize().unwrap_or(axis) * s.length
-                    }
-                }
-            }
-            s.previous = s.tail;
-            s.tail = tail;
-        }
-    }
-    fn apply_sway(&mut self, b: &Buddy) {
-        for s in &self.springs {
-            let origin = self.world[s.node].transform_point3(Vec3::ZERO);
-            let axis =
-                (self.world[s.child].transform_point3(Vec3::ZERO) - origin).normalize_or_zero();
+            let s = &mut self.springs[index];
+            let spec = &b.rig.springs[s.spec];
+            let origin = self.world[i].transform_point3(Vec3::ZERO);
+            let rest = (self.world[i] * self.local[s.child]).transform_point3(Vec3::ZERO);
+            let axis = (rest - origin).normalize_or_zero();
             if axis.length_squared() < 0.5 {
+                s.tail = rest;
+                s.previous = rest;
                 continue;
             }
-            let rotation =
-                Quat::from_rotation_arc(axis, (s.tail - origin).try_normalize().unwrap_or(axis));
-            let basis = self.world[s.node].to_scale_rotation_translation().1;
-            self.local[s.node] *= Mat4::from_quat(basis.inverse() * rotation * basis);
-            worlds(&self.order, &b.rig, &self.local, &mut self.world, self.root);
+            match mode {
+                Settle::Reset => {
+                    s.tail = rest;
+                    s.previous = rest;
+                }
+                Settle::Hold => {}
+                Settle::Step(acceleration) => {
+                    let gravity = self.root.transform_vector3(Vec3::from_array(spec.gravity));
+                    let gust = (self.clock * 2.1 + index as f32 * 0.4).sin();
+                    let wind = Vec3::new(gust * 0.05, 0.02 * gust, 0.45 + 0.1 * gust) * lean;
+                    let mut tail = s.tail
+                        + (s.tail - s.previous) * (1. - spec.drag.clamp(0., 1.))
+                        + (axis * spec.stiffness.clamp(0., 4.) + gravity + wind) * STEP
+                        - acceleration * STEP * STEP;
+                    tail = origin + (tail - origin).try_normalize().unwrap_or(axis) * s.length;
+                    for &c in &spec.colliders {
+                        let Some(c) = b.rig.colliders.get(c).filter(|c| c.node < self.world.len())
+                        else {
+                            continue;
+                        };
+                        let center =
+                            self.world[c.node].transform_point3(Vec3::from_array(c.offset));
+                        let delta = tail - center;
+                        let radius = (c.radius + spec.radius).max(0.);
+                        if delta.length_squared() < radius * radius {
+                            tail = center + delta.try_normalize().unwrap_or(Vec3::Y) * radius;
+                            tail =
+                                origin + (tail - origin).try_normalize().unwrap_or(axis) * s.length;
+                        }
+                    }
+                    s.previous = s.tail;
+                    s.tail = tail;
+                }
+            }
+            let toward = (s.tail - origin).try_normalize().unwrap_or(axis);
+            s.tail = origin + toward * s.length;
+            self.world[i] = Mat4::from_translation(origin)
+                * Mat4::from_quat(Quat::from_rotation_arc(axis, toward))
+                * Mat4::from_translation(-origin)
+                * self.world[i];
         }
     }
     pub(crate) fn matrices(&self) -> &[[[f32; 4]; 3]] {
@@ -323,6 +352,10 @@ impl Animator {
     }
     pub(crate) fn positions(&self) -> &[[f32; 3]] {
         &self.positions
+    }
+    #[cfg(test)]
+    pub(crate) fn last(&self) -> Pose {
+        self.last
     }
     pub(crate) fn head(&self) -> Vec3 {
         self.world[self.head_node].transform_point3(Vec3::ZERO)

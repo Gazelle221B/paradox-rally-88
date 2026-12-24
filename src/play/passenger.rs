@@ -53,10 +53,8 @@ impl Rider {
 
     pub(super) fn live_camera(&self, p: Pose) -> Camera {
         let head = self.animation.head();
-        // Aim at the face from just inside the open passenger window.
-        let outside = p.lean.clamp(0., 1.) * 0.16;
         Camera::new(
-            head + Vec3::new(0.74, 0.09, -0.43 + outside),
+            head + p.live_eye(),
             head + Vec3::new(0., 0.005, -0.035),
             Vec3::Y,
             35.,

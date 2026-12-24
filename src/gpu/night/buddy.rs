@@ -455,4 +455,219 @@ mod tests {
             avatar.bytes()
         );
     }
+    /// 相棒だけを描いて PPM に書き出す。購入素材は1つも読まない。
+    #[test]
+    #[ignore = "requires BC GPU, PR88_ART_DIR and PR88_PORTRAITS output folder"]
+    fn portraits_without_any_other_asset() {
+        use crate::buddy::Pose;
+        use glam::Vec3;
+        let dir = std::path::PathBuf::from(std::env::var_os("PR88_ART_DIR").unwrap());
+        let out = std::path::PathBuf::from(std::env::var_os("PR88_PORTRAITS").unwrap());
+        let b = Buddy::read(&std::fs::read(dir.join("buddy-default.pak")).unwrap()).unwrap();
+        let ctx = wait(crate::gpu::Context::request(&crate::gpu::instance(), None)).unwrap();
+        let (d, q) = (&ctx.device, &ctx.queue);
+        let uniform = |size| wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new(size),
+        };
+        let light_size = size_of::<super::super::frame::Light>() as u64;
+        let types = [
+            uniform(size_of::<crate::scene::Globals>() as u64),
+            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            uniform(light_size),
+        ];
+        let entries: Vec<_> = types
+            .into_iter()
+            .enumerate()
+            .map(|(i, ty)| wgpu::BindGroupLayoutEntry {
+                binding: i as u32,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty,
+                count: None,
+            })
+            .collect();
+        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &entries,
+        });
+        let mut avatar = Avatar::new(d, q, &layout, &b);
+        let hi = std::fs::read(dir.join("buddy-default-hi.pak")).unwrap();
+        avatar.detail(d, q, &b, &hi).unwrap();
+        const N: u32 = 768;
+        let target = |format, usage| {
+            d.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: N,
+                    height: N,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let attach = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let color = target(HDR, attach | wgpu::TextureUsages::COPY_SRC);
+        let depth = target(DEPTH, attach);
+        let sampler = d.create_sampler(&Default::default());
+        let mut pose = Animator::new(&b).unwrap();
+        let mut p = Pose {
+            links: 3,
+            ..Pose::default()
+        };
+        let mut shoot = |name: &str, a: &Animator, eye: Vec3, aim: Vec3, fov: f32| {
+            let mut g: crate::scene::Globals = bytemuck::Zeroable::zeroed();
+            g.vp = Mat4::perspective_rh(fov.to_radians(), 1., 0.05, 100.)
+                * Mat4::look_at_rh(eye, aim, Vec3::Y);
+            g.eye = eye.extend(0.);
+            g.sun = Vec3::new(-0.4, 0.7, -0.6).normalize().extend(0.);
+            let mut light = vec![0f32; light_size as usize / 4];
+            light[352 / 4 + 3] = 1.;
+            let make = |bytes: &[u8]| {
+                d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: None,
+                    contents: bytes,
+                    usage: Use::UNIFORM,
+                })
+            };
+            let (g, light) = (
+                make(bytemuck::bytes_of(&g)),
+                make(bytemuck::cast_slice(&light)),
+            );
+            let group = super::super::super::layout::bind(
+                d,
+                &layout,
+                &[
+                    g.as_entire_binding(),
+                    wgpu::BindingResource::Sampler(&sampler),
+                    light.as_entire_binding(),
+                ],
+            );
+            avatar.upload(q, Mat4::IDENTITY, a);
+            let read = d.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: u64::from(N * N * 8),
+                usage: Use::COPY_DST | Use::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut e = d.create_command_encoder(&Default::default());
+            {
+                let (c, z) = (
+                    color.create_view(&Default::default()),
+                    depth.create_view(&Default::default()),
+                );
+                let mut r = e.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &c,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.12,
+                                g: 0.2,
+                                b: 0.14,
+                                a: 1.,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &z,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                r.set_bind_group(0, &group, &[]);
+                avatar.draw(&mut r, 1, false, &mut Stats::default());
+            }
+            e.copy_texture_to_buffer(
+                color.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &read,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(N * 8),
+                        rows_per_image: None,
+                    },
+                },
+                color.size(),
+            );
+            q.submit([e.finish()]);
+            read.slice(..)
+                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            d.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let bytes = read.slice(..).get_mapped_range().unwrap();
+            let halves: &[u16] = bytemuck::cast_slice(&bytes);
+            let mut ppm = format!("P6 {N} {N} 255\n").into_bytes();
+            for px in halves.as_chunks::<4>().0 {
+                for h in &px[..3] {
+                    let exponent = i32::from(h >> 10 & 31);
+                    let v = f32::from(h & 1023) / 1024. + if exponent > 0 { 1. } else { 0. };
+                    let v = v * 2f32.powi(exponent.max(1) - 15);
+                    ppm.push((v.min(1.).powf(1. / 2.2) * 255.) as u8);
+                }
+            }
+            std::fs::write(out.join(format!("{name}.ppm")), ppm).unwrap();
+        };
+        let around =
+            |shoot: &mut dyn FnMut(&str, &Animator, Vec3, Vec3, f32), n: &str, a: &Animator| {
+                let h = a.head();
+                let mid = h - Vec3::Y * 0.35;
+                shoot(
+                    &format!("{n}-front"),
+                    a,
+                    mid + Vec3::new(0.3, 0.2, -2.),
+                    mid,
+                    45.,
+                );
+                shoot(
+                    &format!("{n}-side"),
+                    a,
+                    mid + Vec3::new(2., 0.2, 0.),
+                    mid,
+                    45.,
+                );
+                shoot(
+                    &format!("{n}-chase"),
+                    a,
+                    mid + Vec3::new(0.2, 0.9, 2.),
+                    mid,
+                    45.,
+                );
+                let eye = h + a.last().live_eye();
+                shoot(
+                    &format!("{n}-live"),
+                    a,
+                    eye,
+                    h + Vec3::new(0., 0.005, -0.035),
+                    35.,
+                );
+            };
+        around(&mut shoot, "seated", &pose);
+        for i in 0..240 {
+            p.lean = (i as f32 / 24.).min(1.);
+            p.beat = i as f32 / 30. % 1.;
+            pose.update(
+                &b,
+                p,
+                1. / 60.,
+                Vec3::new((i as f32 * 0.1).sin() * 6., 0., 2.),
+                false,
+            );
+            if i == 30 {
+                around(&mut shoot, "leaning", &pose);
+            }
+        }
+        around(&mut shoot, "outside", &pose);
+    }
 }
