@@ -9,6 +9,7 @@
 //! Names permit lowercase ASCII letters, digits and ._/- without empty or dot
 //! components. Payloads are contiguous in table order. Parsing checks metadata,
 //! reading expands a single item with its declared length as the allocation limit.
+pub mod art;
 use std::collections::HashSet;
 
 pub const MAGIC: &[u8; 8] = b"PR88PAK\0";
