@@ -53,7 +53,8 @@ impl Field {
                     radius: radius * scale,
                     phase: 0.,
                 });
-                if i % 3 == 0 {
+                // シダは、溶岩の川の側には生えない。
+                if i % 3 == 0 && terrain::river(track.length(), s, side) <= 0. {
                     for j in 0..3 {
                         let pos = at + Vec3::new((j as f32 - 1.) * 1.1, 0., 2.1);
                         sites.push(Site {

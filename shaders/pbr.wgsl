@@ -322,6 +322,29 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
     let mask=select(0.,1.,a.x<0.34 && a.y<0.25 && abs(n.y)<0.2 && h>0.54);
     return mix(vec3f(1.,0.6,0.26),vec3f(0.28,0.57,0.92),step(0.78,h))*mask*h*0.62;
 }
+// 溶岩。黒く固まった殻の板がゆっくり流れ、割れ目から赤い光が漏れる。
+// heat は岸で0に近く、流れの芯で1。芯に近いほど殻が薄く、熱い所が広い。
+fn magma(at:vec3f,heat:f32,t:f32,d:f32)->vec3f{
+    let flat=at.xz+vec2f(at.y*0.6,-at.y*0.35);
+    let bend=vec2f(sin(flat.y*0.31+t*0.17),cos(flat.x*0.27-t*0.13))*0.9;
+    // 遠くでは板を大きくして、ちらつきを抑える。
+    let q=(flat+bend)*mix(0.62,0.16,smoothstep(40.,220.,d))+vec2f(t*0.09,t*0.05);
+    let cell=floor(q);
+    var first=9.;
+    var second=9.;
+    for(var i=0;i<9;i++){
+        let k=cell+vec2f(f32(i%3)-1.,f32(i/3)-1.);
+        let r=length(k+vec2f(district(k),district(k+17.3))-q);
+        second=min(second,max(first,r));
+        first=min(first,r);
+    }
+    let core=smoothstep(0.25,1.,heat);
+    let crack=1.-smoothstep(0.02,0.10+0.42*core,second-first);
+    let pulse=0.82+0.18*sin(flat.x*0.4+flat.y*0.3+t*0.8);
+    let hot=mix(vec3f(1.9,0.16,0.012),vec3f(6.2,2.05,0.22),crack*core*pulse);
+    let crust=vec3f(0.075,0.030,0.022)+vec3f(0.62,0.045,0.006)*core;
+    return mix(crust,hot,max(crack,core*0.30))*smoothstep(-0.1,0.2,heat);
+}
 @fragment fn street_fs(s:Surface)->@location(0) vec4f{
     let dx=dpdx(s.uv);
     let dy=dpdy(s.uv);
@@ -351,11 +374,7 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
     }
     if(daylight() && s.id==9u && s.light>0.){
         let t=g.eye.w*select(1.,0.22,g.film.w>0.5);
-        let p=s.world.xz;
-        let current=sin(p.x*0.68+p.y*0.82+t*1.36)+sin(p.y*2.45-p.x*0.92-t*1.1);
-        let heat=smoothstep(-1.7,1.7,current);
-        let magma=mix(vec3f(1.35,0.073,0.009),vec3f(4.8,1.30,0.08),heat);
-        return vec4f(haze(magma*s.light,-v,d),0.);
+        return vec4f(haze(magma(s.world,s.light,t,d),-v,d*0.6),0.);
     }
     if(daylight()){
         let fill=mix(vec3f(0.30,0.28,0.26),vec3f(0.46,0.58,0.80),0.5+0.5*n.y);

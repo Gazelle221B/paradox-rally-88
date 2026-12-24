@@ -19,7 +19,7 @@ const ARCH: (f64, f32) = (32., 9.);
 
 /// 道の1点。ほかの物が、道に重ならないかを見るために使う。
 pub(super) struct Spot {
-    s: f64,
+    pub s: f64,
     pub at: Vec3,
     /// 中心線から、道の端まで。
     pub reach: f32,
