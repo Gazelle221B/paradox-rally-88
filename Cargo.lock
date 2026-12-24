@@ -102,6 +102,7 @@ name = "bake"
 version = "0.1.0"
 dependencies = [
  "pak",
+ "rally",
  "serde_json",
  "sound",
 ]
