@@ -81,16 +81,19 @@ pub(super) fn bind(
 }
 
 /// 頂点([`Vertex`])の並び。
-const VERTEX: [VertexAttribute; 4] =
+pub(super) const VERTEX: [VertexAttribute; 4] =
     wgpu::vertex_attr_array![0=>Float32x3,1=>Snorm8x4,2=>Uint8x4,3=>Float32x3];
 /// 物の位置([`Instance`])の並び。
-const INSTANCE: [VertexAttribute; 5] = wgpu::vertex_attr_array![
+pub(super) const INSTANCE: [VertexAttribute; 5] = wgpu::vertex_attr_array![
     4=>Float32x4,5=>Float32x4,6=>Float32x4,7=>Float32x4,8=>Float32x4];
 
 /// つないで1つのシェーダーにする、ファイルの組。
 type Source = &'static [&'static str];
+const NIGHT: &str = include_str!("../../shaders/night.wgsl");
+pub(super) const PBR: Source = &[COMMON, NIGHT, include_str!("../../shaders/pbr.wgsl")];
+pub(super) const MOTION: Source = &[COMMON, NIGHT, include_str!("../../shaders/motion.wgsl")];
 const COMMON: &str = include_str!("../../shaders/common.wgsl");
-const PLAIN: Source = &[
+pub(super) const PLAIN: Source = &[
     COMMON,
     include_str!("../../shaders/sun.wgsl"),
     include_str!("../../shaders/plain.wgsl"),
@@ -99,18 +102,26 @@ const SKY: Source = &[COMMON, include_str!("../../shaders/sky.wgsl")];
 const FILM: Source = &[COMMON, include_str!("../../shaders/film.wgsl")];
 const LIVE: Source = &[COMMON, include_str!("../../shaders/live.wgsl")];
 
-struct Job<'a> {
-    glass: u8,
-    vertex: &'a str,
-    fragment: Option<&'a str>,
-    target: Format,
+pub(super) struct Job<'a> {
+    pub glass: u8,
+    pub vertex: &'a str,
+    pub fragment: Option<&'a str>,
+    pub target: Format,
     /// 深度を使うか。使うなら、書くか。
-    depth: Option<bool>,
-    buffers: &'a [wgpu::VertexBufferLayout<'a>],
-    groups: &'a [&'a wgpu::BindGroupLayout],
+    pub depth: Option<bool>,
+    pub buffers: &'a [wgpu::VertexBufferLayout<'a>],
+    pub groups: &'a [&'a wgpu::BindGroupLayout],
 }
 impl Job<'_> {
     fn pipeline(&self, d: &Device, shader: &wgpu::ShaderModule) -> wgpu::RenderPipeline {
+        self.samples(d, shader, 1)
+    }
+    pub(super) fn samples(
+        &self,
+        d: &Device,
+        shader: &wgpu::ShaderModule,
+        count: u32,
+    ) -> wgpu::RenderPipeline {
         let buffers: Vec<_> = self.buffers.iter().cloned().map(Some).collect();
         let label = Some(self.fragment.unwrap_or(self.vertex));
         let groups: Vec<_> = self.groups.iter().map(|l| Some(*l)).collect();
@@ -121,9 +132,11 @@ impl Job<'_> {
         });
         let targets = [Some(wgpu::ColorTargetState {
             format: self.target,
-            blend: (self.glass == 2).then_some(wgpu::BlendState::ALPHA_BLENDING),
+            blend: (self.glass >= 2).then_some(wgpu::BlendState::ALPHA_BLENDING),
             write_mask: if self.glass == 1 {
                 wgpu::ColorWrites::empty()
+            } else if self.glass == 3 {
+                wgpu::ColorWrites::COLOR
             } else {
                 wgpu::ColorWrites::ALL
             },
@@ -151,7 +164,7 @@ impl Job<'_> {
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 // 色を描かない段(影)だけ、少し奥へずらして、面が自分に影を落とすのを防ぐ。
-                bias: if self.vertex == "shade_vs" {
+                bias: if self.fragment.is_none() {
                     wgpu::DepthBiasState {
                         constant: 2,
                         slope_scale: 2.1,
@@ -161,7 +174,10 @@ impl Job<'_> {
                     Default::default()
                 },
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState {
+                count,
+                ..Default::default()
+            },
             multiview_mask: None,
             cache: None,
         })
@@ -277,7 +293,7 @@ mod tests {
     use std::mem::offset_of;
     use wgpu::VertexFormat as Shape;
 
-    const PROGRAMS: [Source; 4] = [PLAIN, SKY, FILM, LIVE];
+    const PROGRAMS: [Source; 6] = [PLAIN, SKY, FILM, LIVE, PBR, MOTION];
 
     fn module(source: Source) -> naga::Module {
         let text = source.join("\n");

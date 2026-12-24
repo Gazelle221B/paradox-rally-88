@@ -1,0 +1,224 @@
+//! カメラ、3段の影、路面の鏡、近い灯り。走行の計算には値を書き戻さない。
+use super::*;
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3, Vec4};
+use serde_json::Value;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Lamp {
+    position: Vec4,
+    color: Vec4,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(super) struct Light {
+    shadow: [Mat4; 3],
+    reflection: Mat4,
+    previous: Mat4,
+    moon: Vec4,
+    mist: Vec4,
+    ambient: Vec4,
+    plane: Vec4,
+    car: Vec4,
+    forward: Vec4,
+    options: Vec4,
+    lamps: [Lamp; 8],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(super) struct Uniform {
+    pub globals: Globals,
+    light: Light,
+}
+const _: () = assert!(size_of::<Globals>() == 256);
+
+pub(super) struct Look {
+    pub sun: Vec3,
+    pub exposure: f32,
+    pub bloom: f32,
+    moon: Vec4,
+    mist: Vec4,
+    ambient: Vec4,
+    wet: f32,
+    chassis: Mat4,
+    pivots: [Vec3; 5],
+}
+fn vec(v: &Value) -> Result<Vec3, String> {
+    let xyz: [f32; 3] = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+    Ok(Vec3::from_array(xyz))
+}
+impl Look {
+    pub fn read() -> Result<Self, String> {
+        let parse = |text: &str| serde_json::from_str::<Value>(text).map_err(|e| e.to_string());
+        let look = parse(include_str!("../../../data/eras/1980/look.json"))?;
+        let car = parse(include_str!("../../../data/cars/car-2.json"))?;
+        let scalar = |v: &Value| {
+            v.as_f64()
+                .map(|x| x as f32)
+                .ok_or_else(|| format!("invalid number {v}"))
+        };
+        let mut pivots = [Vec3::ZERO; 5];
+        for (i, p) in pivots[..4].iter_mut().enumerate() {
+            *p = vec(&car["wheel_pivots"][i])?;
+        }
+        pivots[4] = vec(&car["steering_pivot"])?;
+        Ok(Self {
+            sun: vec(&look["moon"])?.normalize(),
+            moon: vec(&look["moon_color"])?.extend(scalar(&look["environment"])?),
+            mist: vec(&look["fog"])?.extend(scalar(&look["density"])?),
+            ambient: vec(&look["ambient"])?.extend(0.),
+            wet: scalar(&look["wetness"])?,
+            exposure: scalar(&look["exposure"])?,
+            bloom: scalar(&look["bloom"])?,
+            chassis: Mat4::from_translation(vec(&car["translation"])?)
+                * Mat4::from_rotation_y(scalar(&car["yaw_degrees"])?.to_radians()),
+            pivots,
+        })
+    }
+    /// 車輪の中心とハンドルの中心は変えない。元のメッシュをそのまま回す。
+    pub fn place(&self, frame: &Frame<'_>, out: &mut Vec<Instance>) {
+        out.clear();
+        for role in 0..8 {
+            let rotation = match role {
+                1..=4 => {
+                    Mat4::from_rotation_y(if role < 3 { frame.steer * 0.49 } else { 0. })
+                        * Mat4::from_rotation_x(frame.spin)
+                }
+                5 => Mat4::from_rotation_z(frame.steer * 1.85),
+                _ => Mat4::IDENTITY,
+            };
+            let origin = if (1..=5).contains(&role) {
+                self.pivots[role - 1]
+            } else {
+                Vec3::ZERO
+            };
+            let pose = frame.car
+                * self.chassis
+                * Mat4::from_translation(origin)
+                * rotation
+                * Mat4::from_translation(-origin);
+            out.push(Instance {
+                pose,
+                props: Vec4::new(1., 1., 0., 0.),
+            });
+        }
+        out.extend(frame.street.blocks.iter().map(|&pose| Instance {
+            pose,
+            props: Vec4::X,
+        }));
+    }
+}
+
+fn reflection(plane: Vec4) -> Mat4 {
+    let n = plane.truncate().extend(0.);
+    Mat4::IDENTITY - Mat4::from_cols(n * plane.x, n * plane.y, n * plane.z, n * plane.w) * 2.
+}
+
+fn cascade(g: &Globals, reach: f32, size: u32) -> Mat4 {
+    let eye = g.eye.truncate();
+    let far = g.inv.project_point3(Vec3::new(0., 0., 0.5));
+    let center = eye + (far - eye).normalize() * reach * 0.39;
+    let view = Mat4::look_at_rh(center + g.sun.truncate() * 340., center, Vec3::Y);
+    let projection = Mat4::orthographic_rh(-reach, reach, -reach, reach, 1., 720.);
+    // 影の絵の画素の中で、細い電線の位置が毎回ぶれないようにする。
+    let m = projection * view;
+    let unit = 2. / size as f32;
+    let origin = m.w_axis.truncate() / unit;
+    Mat4::from_translation(((origin.round() - origin) * unit).with_z(0.)) * m
+}
+
+impl Uniform {
+    pub fn new(
+        globals: Globals,
+        look: &Look,
+        frame: &Frame<'_>,
+        settings: Settings,
+        prev: Option<Mat4>,
+    ) -> Self {
+        let location = frame.car.w_axis.truncate();
+        let mut lamps = [Lamp::zeroed(); 8];
+        let mut sources = Vec::with_capacity(frame.street.lights.len() + 2);
+        for x in [-0.68, 0.68] {
+            sources.push(Lamp {
+                position: frame
+                    .car
+                    .transform_point3(Vec3::new(x, 0.59, -2.12))
+                    .extend(29.),
+                color: Vec4::new(38., 31., 22., 1.),
+            });
+        }
+        sources.extend(frame.street.lights.iter().map(|&(p, c, r)| Lamp {
+            position: p.extend(r),
+            color: c.extend(0.),
+        }));
+        sources.sort_unstable_by(|a, b| {
+            let distance = |l: &Lamp| {
+                globals
+                    .eye
+                    .truncate()
+                    .distance_squared(l.position.truncate())
+            };
+            distance(a).total_cmp(&distance(b))
+        });
+        let n = sources.len().min(if settings.light { 4 } else { 8 });
+        lamps[..n].copy_from_slice(&sources[..n]);
+        let mirror = reflection(frame.plane);
+        let reaches = if settings.light {
+            [15., 60., 60.]
+        } else {
+            [15., 60., 250.]
+        };
+        let light = Light {
+            shadow: reaches.map(|r| cascade(&globals, r, settings.map_size())),
+            reflection: globals.vp * mirror,
+            previous: prev.unwrap_or(globals.vp),
+            moon: look.moon,
+            mist: look.mist,
+            ambient: look.ambient,
+            plane: frame.plane,
+            car: location.extend(look.wet),
+            forward: (-frame.car.z_axis.truncate()).extend(frame.sky),
+            options: Vec4::new(
+                n as f32,
+                settings.cascades() as f32,
+                f32::from(frame.reflect && settings.mirror),
+                0.,
+            ),
+            lamps,
+        };
+        Self { globals, light }
+    }
+    pub fn for_view(mut self, view: Pass) -> Self {
+        match view {
+            Pass::Shadow(i) => self.globals.vp = self.light.shadow[i as usize],
+            Pass::Mirror => {
+                self.globals.vp = self.light.reflection;
+                self.globals.inv = self.globals.vp.inverse();
+                self.globals.eye = reflection(self.light.plane)
+                    .transform_point3(self.globals.eye.truncate())
+                    .extend(self.globals.eye.w);
+                self.light.options.w = 1.;
+                self.light.options.z = 0.;
+            }
+            Pass::Main => {}
+        }
+        self
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn plane_mirror_is_its_own_inverse() {
+        let n = Vec3::new(0.05, 1., 0.02).normalize();
+        let plane = n.extend(-8.);
+        let m = reflection(plane);
+        let pos = Vec3::new(13., 23., -18.);
+        let q = m.transform_point3(pos);
+        assert!((pos - m.transform_point3(q)).length() < 0.0001);
+        assert!((plane.dot(pos.extend(1.)) + plane.dot(q.extend(1.))).abs() < 0.0001);
+        let look = Look::read().unwrap();
+        assert!(look.chassis.transform_vector3(Vec3::Z).dot(Vec3::NEG_Z) > 0.9999);
+    }
+}

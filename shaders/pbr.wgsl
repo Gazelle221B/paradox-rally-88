@@ -1,0 +1,243 @@
+// 最終直線。照明、鏡像と本描画で材質を共有する。長さは m、色は線形。
+@group(1) @binding(0) var cascades: texture_depth_2d_array;
+@group(1) @binding(1) var compare_shadow: sampler_comparison;
+@group(1) @binding(2) var city: texture_cube<f32>;
+@group(1) @binding(3) var reflected: texture_2d<f32>;
+
+struct Finish {
+    packed: vec4u,    // 配列の番号と印、色、発光色、発光倍率のビット
+    params: vec4f,   // 粗さ、金属、法線の強さ、透明度のしきい値
+}
+@group(2) @binding(0) var tiled: sampler;
+@group(2) @binding(1) var paint: texture_2d_array<f32>;
+@group(2) @binding(2) var normals: texture_2d_array<f32>;
+@group(2) @binding(3) var finish: texture_2d_array<f32>;
+@group(2) @binding(4) var<uniform> materials: array<Finish,256>;
+
+struct Authored {
+    @location(0) pos: vec3f,
+    @location(1) n: vec4f,
+    @location(2) tangent: vec4f,
+    @location(3) uv: vec2f,
+    @location(4) rgba: vec4u,
+}
+struct Roadside {
+    @location(0) pos: vec3f,
+    @location(1) n: vec4f,
+    @location(2) rgba: vec4u,
+    @location(3) attrs: vec3f,
+}
+struct Placement {
+    @location(5) a: vec4f,
+    @location(6) b: vec4f,
+    @location(7) c: vec4f,
+    @location(8) origin: vec4f,
+    @location(9) props: vec4f,
+}
+struct Surface {
+    @builtin(position) pos: vec4f,
+    @location(0) world:vec3f,
+    @location(1) normal:vec3f,
+    @location(2) t:vec4f,
+    @location(3) uv:vec2f,
+    @location(4) rgb:vec3f,
+    @location(5) @interpolate(flat) id:u32,
+    @location(6) @interpolate(flat) kind:f32,
+    @location(7) light:f32,
+}
+fn model(i:Placement)->mat4x4f{return mat4x4f(i.a,i.b,i.c,i.origin);}
+fn basis(i:Placement)->mat3x3f{return mat3x3f(i.a.xyz,i.b.xyz,i.c.xyz);}
+fn linear(c:vec3u)->vec3f{
+    let s=vec3f(c)/255.;
+    return s*(s*0.93+0.07);
+}
+@vertex fn mesh_vs(v:Authored,i:Placement)->Surface{
+    let p=model(i)*vec4f(v.pos,1.);
+    return Surface(g.vp*p,p.xyz,basis(i)*v.n.xyz,vec4f(basis(i)*v.tangent.xyz,v.tangent.w),
+        v.uv,linear(v.rgba.rgb),v.rgba.a,i.props.y,0.);
+}
+@vertex fn street_vs(v:Roadside,i:Placement)->Surface{
+    let p=model(i)*vec4f(v.pos,1.);
+    return Surface(g.vp*p,p.xyz,basis(i)*v.n.xyz,vec4f(1.,0.,0.,1.),p.xz*vec2f(0.21,-0.21),
+        linear(v.rgba.rgb),v.rgba.a,i.props.y,v.attrs.z*i.props.x);
+}
+@vertex fn depth_vs(@location(0) pos:vec3f,i:Placement)->@builtin(position) vec4f{
+    return g.vp*(model(i)*vec4f(pos,1.));
+}
+fn mist(rgb:vec3f,p:vec3f,d:f32)->vec3f{
+    let height=exp(-max(0.,p.y-2.)*0.026);
+    let amount=1.-exp(-max(0.,d-10.)*night.mist.w*height);
+    return mix(rgb,night.mist.rgb,amount);
+}
+fn visibility(p:vec3f,n:vec3f,d:f32)->f32{
+    let layer=select(select(2,1,d<60.),0,d<15.);
+    let index=min(layer,i32(night.options.y)-1);
+    let h=night.shadow[index]*vec4f(p+n*(0.012+0.0009*d),1.);
+    let uv=screen(h);
+    if(any(uv<vec2f(0.))||any(uv>vec2f(1.))||h.z>1.||h.z<0.){return 1.;}
+    return textureSampleCompareLevel(cascades,compare_shadow,uv,index,h.z-0.00012);
+}
+fn panorama(direction:vec3f,lod:f32)->vec3f{
+    let env=textureSampleLevel(city,linear_sampler,direction,lod).rgb;
+    return min(env,vec3f(6.))*night.moon.w;
+}
+@fragment fn night_sky(q:Quad)->@location(0) vec4f{
+    let dir=ray(q.uv);
+    let horizon_glow=exp(-abs(dir.y)*4.);
+    let sky=mix(vec3f(0.006,0.012,0.043),night.mist.rgb,horizon_glow);
+    return vec4f(sky+panorama(dir,0.)*mix(0.62,0.22,horizon_glow),0.);
+}
+fn fifth(x:f32)->f32{let t=x*x;return t*t*x;}
+fn fresnel(f0:vec3f,cosine:f32)->vec3f{return f0+(1.-f0)*fifth(1.-sat(cosine));}
+fn direct(n:vec3f,v:vec3f,l:vec3f,albedo:vec3f,f0:vec3f,rough:f32)->vec3f{
+    let nl=sat(dot(n,l));
+    let nv=max(dot(n,v),0.04);
+    let h=normalize(l+v);
+    let nh=sat(dot(n,h));
+    let a=rough*rough;
+    let a2=a*a;
+    let e=nh*nh*(a2-1.)+1.;
+    let ggx=a2/max(0.000001,3.141593*e*e);
+    let k=(rough+1.)*(rough+1.)/8.;
+    let geometry=0.25/(mix(nv,1.,k)*mix(nl,1.,k));
+    let f=fresnel(f0,dot(h,v));
+    return (albedo*(1.-f)*0.31831+min(f*ggx*geometry,vec3f(4.)))*nl;
+}
+fn illuminate(p:vec3f, n:vec3f,v:vec3f, d:f32, base:vec3f,rough:f32,metal:f32,ao:f32)->vec3f{
+    let f0=mix(vec3f(0.043),base,metal);
+    let diffuse=base*(1.-metal);
+    let upper=0.32+0.68*sat(0.5*n.y+0.5);
+    let shade=visibility(p,n,d);
+    let env=panorama(reflect(-v,n),rough*7.4);
+    let f=fresnel(f0,dot(v,n));
+    var c=(diffuse*night.ambient.rgb*upper+env*f*(1.-rough*0.75))*night.forward.w*ao;
+    c+=night.moon.rgb*shade*direct(n,v,g.sun.xyz,diffuse,f0,rough);
+    for(var i=0u;i<u32(night.options.x);i++){
+        let lamp=night.lamps[i];
+        let diff=lamp.position.xyz-p;
+        let squared=dot(diff,diff);
+        let weight=1.-squared/(lamp.position.w*lamp.position.w);
+        if(weight<=0.){continue;}
+        let l=diff*inverseSqrt(max(0.01,squared));
+        var energy=lamp.color.rgb*weight*weight/(1.+0.074*squared);
+        if(lamp.color.w>0.){
+            energy*=smoothstep(0.73,0.98,dot(-l,night.forward.xyz));
+        }
+        c+=energy*direct(n,v,l,diffuse,f0,max(0.155,rough));
+    }
+    return c;
+}
+fn on_mirror_back(p:vec3f)->bool{
+    return night.options.w>0.5 && dot(night.plane,vec4f(p,1.)) < -0.025;
+}
+fn map_normal(n:vec3f,t:vec4f,xy:vec2f)->vec3f{
+    var tangent=t.xyz-n*dot(t.xyz,n);
+    if(length(tangent)<0.01){return n;}
+    tangent=normalize(tangent);
+    let z=sqrt(max(0.001,1.-dot(xy,xy)));
+    return normalize(tangent*xy.x+cross(n,tangent)*xy.y*t.w+n*z);
+}
+@fragment fn mesh_fs(s:Surface)->@location(0) vec4f{
+    let mat=materials[s.id];
+    let fields=mat.packed.x;
+    let flags=fields>>24u;
+    let albedo=textureSample(paint,tiled,s.uv,i32(fields&255u))*unpack4x8unorm(mat.packed.y);
+    let xy=textureSample(normals,tiled,s.uv,i32((fields>>8u)&255u)).rg*2.-1.;
+    let arm=textureSample(finish,tiled,s.uv,i32((fields>>16u)&255u));
+    let n=map_normal(normalize(s.normal),s.t,xy*mat.params.z);
+    let variance=dot(dpdx(n),dpdx(n))+dot(dpdy(n),dpdy(n));
+    if(on_mirror_back(s.world)||albedo.a<mat.params.w){discard;}
+    let v=normalize(g.eye.xyz-s.world);
+    let d=distance(s.world,g.eye.xyz);
+    let car=s.kind==1.;
+    let clearcoat=(flags&1u)!=0u;
+    let glass=(flags&2u)!=0u;
+    let metal=select(arm.b*mat.params.y,mat.params.y,clearcoat||glass||(flags&64u)!=0u);
+    let rough=clamp(sqrt(pow(arm.g*mat.params.x,2.)+min(0.14,variance*0.16)),0.096,0.98);
+    var color=albedo.rgb*s.rgb;
+    if(clearcoat){color=mix(color,color*vec3f(1.24,0.82,0.78),0.32);}
+    var c=illuminate(s.world,n,v,d,color,rough,metal,arm.r);
+    if((flags&32u)!=0u){c=color;}
+    let emission=bitcast<f32>(mat.packed.w);
+    let tint=unpack4x8unorm(mat.packed.z).rgb;
+    c+=tint*arm.a*emission*select(1.7,3.2,car);
+    if(clearcoat){
+        c+=panorama(reflect(-v,n),1.)*(0.16+0.56*fifth(1.-sat(dot(v,n))));
+    }
+    var alpha=select(0.,1.,car);
+    if(mat.params.w<0.){
+        alpha=albedo.a;
+        if(glass){
+            let rim=fifth(1.-abs(dot(v,n)));
+            c+=panorama(reflect(-v,n),0.55)*0.85+vec3f(0.045,0.083,0.12);
+            alpha=clamp(0.14+0.53*rim,0.12,0.72);
+        }
+    }
+    return vec4f(mist(c,s.world,d),alpha);
+}
+
+fn puddle(p:vec3f,n:vec3f,v:vec3f,wet:f32,rough:f32)->vec3f{
+    let far=panorama(reflect(-v,n),rough*6.)*0.84+night.mist.rgb*0.25;
+    if(night.options.z<0.5 || abs(dot(night.plane,vec4f(p,1.)))>0.43){return far;}
+    let h=night.reflection*vec4f(p,1.);
+    if(h.w<=0.){return far;}
+    let uv=screen(h)+n.xz*(0.026-0.015*wet);
+    let edge=min(uv,1.-uv);
+    let visible=smoothstep(0.,0.036,min(edge.x,edge.y));
+    let s=vec2f(0.0013,0.0065)*rough*(1.8-wet);
+    let center=textureSampleLevel(reflected,linear_sampler,uv,0.).rgb;
+    let a=textureSampleLevel(reflected,linear_sampler,uv+s,0.).rgb;
+    let b=textureSampleLevel(reflected,linear_sampler,uv-s,0.).rgb;
+    let c=textureSampleLevel(reflected,linear_sampler,uv+s*2.6,0.).rgb;
+    let e=textureSampleLevel(reflected,linear_sampler,uv-s*2.6,0.).rgb;
+    return mix(far,center*0.34+(a+b)*0.21+(c+e)*0.12,visible);
+}
+fn road(s:Surface,v:vec3f,d:f32,dx:vec2f,dy:vec2f)->vec3f{
+    let surface=textureSampleGrad(paint,tiled,s.uv,0,dx,dy).rgb;
+    let arm=textureSampleGrad(finish,tiled,s.uv,0,dx,dy);
+    let xy=textureSampleGrad(normals,tiled,s.uv,0,dx,dy).rg*2.-1.;
+    let pools=textureSampleGrad(finish,tiled,s.uv*0.36,0,dx*0.36,dy*0.36).a;
+    let wet=night.car.w*(0.41+0.59*smoothstep(0.02,0.5,pools*0.65+arm.a*0.35));
+    let rough=clamp(arm.g*(1.-wet)+0.12,0.13,0.82);
+    let n=map_normal(normalize(s.normal),s.t,xy*(0.30-0.21*wet));
+    let lines=s.id==7u;
+    let rgb=select(surface*0.68,s.rgb*(surface+0.54),lines);
+    let pos=s.world;
+    let base=illuminate(pos,n,v,d,rgb,rough,0.,arm.r);
+    let water=puddle(pos,n,v,wet,rough);
+    let amount=wet*select(1.,0.48,lines)*(0.24+0.64*fifth(1.-sat(dot(v,n))));
+    // 車体の下の接地影。路面の上で車輪の外へなだらかに薄くする。
+    let delta=pos-night.car.xyz;
+    let q=vec2f(dot(delta,cross(night.forward.xyz,n)),dot(delta,night.forward.xyz));
+    let occlusion=1.-0.86*(1.-smoothstep(0.72,1.31,length(max(abs(q)-vec2f(0.3,1.46),vec2f(0.)))));
+    return mix(base,water,amount)*occlusion;
+}
+fn windows(p:vec3f,n:vec3f)->vec3f{
+    let grid=vec2f(select(p.z,p.x,abs(n.z)>0.65)*0.57,p.y*0.33);
+    let h=fract(sin(dot(floor(grid),vec2f(73.17,37.13)))*4358.16);
+    let a=abs(fract(grid)-0.5);
+    let mask=select(0.,1.,a.x<0.34 && a.y<0.25 && abs(n.y)<0.2 && h>0.54);
+    return mix(vec3f(1.,0.6,0.26),vec3f(0.28,0.57,0.92),step(0.78,h))*mask*h*0.62;
+}
+@fragment fn street_fs(s:Surface)->@location(0) vec4f{
+    let dx=dpdx(s.uv);
+    let dy=dpdy(s.uv);
+    if(on_mirror_back(s.world)){discard;}
+    let to_eye=g.eye.xyz-s.world;
+    let v=normalize(to_eye);
+    let d=length(to_eye);
+    let n=normalize(s.normal);
+    let rider=s.kind==1.;
+    var rgb=vec3f(0.);
+    if(s.id==6u || s.id==7u){
+        rgb=road(s,v,d,dx,dy);
+    }else if(s.kind==4.){
+        rgb=s.rgb*0.085+windows(s.world,n)*0.6;
+    }else{
+        rgb=illuminate(s.world,n,v,d,s.rgb,select(0.78,0.29,s.id==1u),0.02,1.);
+        if(s.id==8u){rgb+=windows(s.world,n);}
+        if(rider){rgb+=s.rgb*(0.44+0.45*sat(n.y));}
+        rgb+=s.rgb*s.light*1.7;
+    }
+    return vec4f(mist(rgb,s.world,d),select(0.,1.,rider));
+}

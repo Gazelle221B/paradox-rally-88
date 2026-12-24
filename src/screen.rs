@@ -58,6 +58,21 @@ impl Screen {
         state["height"] = self.config.height.into();
         state
     }
+    pub fn supports_bc(&self) -> bool {
+        self.ctx
+            .device
+            .features()
+            .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+    }
+    pub fn wants_hi(&self) -> bool {
+        self.gpu.wants_hi()
+    }
+    pub fn load_night(&mut self, play: &mut Play, car: &[u8], era: &[u8]) -> Result<(), String> {
+        self.gpu.load_night(&self.ctx, play, car, era)
+    }
+    pub fn upgrade_night(&mut self, car: &[u8], era: &[u8]) -> Result<(), String> {
+        self.gpu.upgrade_night(&self.ctx, car, era)
+    }
     pub fn replace_models(&mut self, models: Models) {
         self.gpu.replace_models(&self.ctx.device, models);
     }

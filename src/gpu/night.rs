@@ -1,0 +1,371 @@
+//! 80年代の夜。素材がそろっているときだけ確保する描画用の状態。
+mod draw;
+mod frame;
+mod pipeline;
+mod targets;
+use super::*;
+use crate::{scene::night::Frame, start::Visual};
+use glam::{Mat4, Vec3};
+use pak::art::{self, Art};
+use targets::pass;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pass {
+    Main,
+    Mirror,
+    Shadow(u32),
+}
+impl Pass {
+    fn index(self) -> usize {
+        match self {
+            Self::Main => 0,
+            Self::Mirror => 1,
+            Self::Shadow(i) => 2 + i as usize,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+struct Settings {
+    light: bool,
+    mirror: bool,
+    samples: u32,
+    blur: bool,
+}
+impl Settings {
+    fn new(v: Visual) -> Self {
+        Self {
+            light: v.light,
+            mirror: !v.light && !v.no_mirror,
+            samples: if v.light || v.no_msaa { 1 } else { 4 },
+            blur: !v.light && !v.no_blur,
+        }
+    }
+    fn map_size(self) -> u32 {
+        if self.light { 1024 } else { 2048 }
+    }
+    fn cascades(self) -> u32 {
+        if self.light { 2 } else { 3 }
+    }
+}
+
+pub(super) struct Night {
+    settings: Settings,
+    pub hi: bool,
+    look: frame::Look,
+    pipes: pipeline::Pipes,
+    targets: targets::Targets,
+    car: material::Uploaded,
+    era: material::Uploaded,
+    cameras: Vec<targets::CameraBuffer>,
+    instances: Buffer,
+    items: Vec<Instance>,
+    previous: Option<Mat4>,
+    shadows: timing::Timing,
+    color: timing::Timing,
+}
+
+impl Night {
+    pub fn new(
+        gpu: &Renderer,
+        ctx: &Context,
+        v: Visual,
+        car: &[u8],
+        era: &[u8],
+    ) -> Result<Self, String> {
+        if !ctx
+            .device
+            .features()
+            .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+        {
+            return Err("この端末には対応していません".into());
+        }
+        let settings = Settings::new(v);
+        let look = frame::Look::read()?;
+        let d = &ctx.device;
+        let (car, era) = (Art::read(car)?, Art::read(era)?);
+        if car.kind != art::CAR
+            || era.kind != art::ERA
+            || era.geometry.groups.iter().any(|g| g.role != 0)
+        {
+            return Err("車と街の組み合わせが正しくありません".into());
+        }
+        let pipes = pipeline::Pipes::new(d, &gpu.layouts, settings);
+        let upload = |a| material::Uploaded::new(ctx, &pipes.layouts.materials, a, settings.light);
+        let (car, era) = (upload(car), upload(era));
+        let targets = targets::Targets::new(
+            d,
+            &gpu.targets,
+            &pipes,
+            era.cube.as_ref().unwrap(),
+            settings,
+        );
+        let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let cameras = (0..settings.cascades() + 2)
+            .map(|_| targets::CameraBuffer::new(d, &pipes.layouts.frame, &sampler))
+            .collect();
+        Ok(Self {
+            settings,
+            look,
+            hi: false,
+            pipes,
+            targets,
+            car,
+            era,
+            cameras,
+            instances: instance_buffer(d, 64),
+            items: Vec::with_capacity(32),
+            previous: None,
+            shadows: timing::Timing::with_count(
+                ctx,
+                2 * (settings.cascades() + u32::from(settings.mirror)),
+            ),
+            color: timing::Timing::with_count(ctx, 2 * (5 + u32::from(settings.blur))),
+        })
+    }
+    pub fn upgrade(&mut self, ctx: &Context, car: &[u8], era: &[u8]) -> Result<(), String> {
+        if self.settings.light || self.hi {
+            return Ok(());
+        }
+        let car = self.car.details(car)?;
+        let era = self.era.details(era)?;
+        self.car.upgrade(ctx, &self.pipes.layouts.materials, car);
+        self.era.upgrade(ctx, &self.pipes.layouts.materials, era);
+        self.hi = true;
+        Ok(())
+    }
+    pub fn resize(&mut self, d: &Device, main: &Targets) {
+        self.targets = targets::Targets::new(
+            d,
+            main,
+            &self.pipes,
+            self.era.cube.as_ref().unwrap(),
+            self.settings,
+        );
+        self.previous = None;
+    }
+    pub fn wants_hi(&self) -> bool {
+        !self.settings.light && !self.hi
+    }
+    pub fn reset(&mut self) {
+        self.previous = None;
+    }
+    pub fn allocated(&self) -> u64 {
+        self.targets.bytes
+            + self.instances.size()
+            + self.cameras.iter().map(|c| c.data.size()).sum::<u64>()
+            + self.shadows.bytes()
+            + self.color.bytes()
+            + self.car.geometry_bytes
+            + self.era.geometry_bytes
+            + self.car.texture_bytes
+            + self.era.texture_bytes
+            + 3 * 8192
+    }
+    fn times(&self, stats: &mut Stats, reflect: bool) {
+        let (Some(light), Some(c)) = (self.shadows.latest(), self.color.latest()) else {
+            return;
+        };
+        let n = self.settings.cascades() as usize;
+        let shade = light[..n].iter().sum::<f64>();
+        let mirror = if reflect { light[n] } else { 0. };
+        let start = if self.settings.blur { 2 } else { 1 };
+        let post = c[1..].iter().sum();
+        stats.gpu_stages_ms = Some([shade, mirror, c[0], post]);
+        stats.gpu_pass_ms = Some([
+            shade + mirror,
+            c[0] + if self.settings.blur { c[1] } else { 0. },
+            c[start],
+            c[start + 1],
+            c[start + 2],
+            c[start + 3],
+        ]);
+    }
+    pub fn render(
+        &mut self,
+        gpu: &mut Renderer,
+        ctx: &Context,
+        output: &View,
+        picture: &Picture<'_>,
+        mut globals: Globals,
+    ) -> Stats {
+        let frame = picture.night.as_ref().unwrap();
+        let t = &gpu.targets;
+        let mirror = frame.reflect && self.settings.mirror;
+        let blur = self.settings.blur;
+        let mut stats = Stats {
+            night: frame.straight,
+            hi: self.hi,
+            reflection: mirror,
+            texture_bytes: self.car.texture_bytes + self.era.texture_bytes,
+            geometry_bytes: self.car.geometry_bytes
+                + self.era.geometry_bytes
+                + gpu.vertices.size()
+                + gpu.indices.size(),
+            target_bytes: self.targets.bytes + gpu.target_bytes(),
+            gpu_bytes: gpu.allocated_bytes() + self.allocated(),
+            ..Default::default()
+        };
+        self.shadows.collect(ctx);
+        self.color.collect(ctx);
+        let shade_slot = self.shadows.free();
+        let color_slot = self.color.free();
+        globals.sun = self.look.sun.extend(self.look.bloom);
+        globals.film.x = self.look.exposure;
+        ctx.queue
+            .write_buffer(&gpu.globals, 0, bytemuck::bytes_of(&globals));
+        let uniform = frame::Uniform::new(globals, &self.look, frame, self.settings, self.previous);
+        self.previous = Some(globals.vp);
+        self.look.place(frame, &mut self.items);
+        ctx.queue
+            .write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.items));
+        let upload = |pass: Pass| {
+            ctx.queue.write_buffer(
+                &self.cameras[pass.index()].data,
+                0,
+                bytemuck::bytes_of(&uniform.for_view(pass)),
+            )
+        };
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        let draw = |kind| draw::Draw {
+            gpu,
+            frame,
+            camera: &picture.camera,
+            night: self,
+            pass: kind,
+        };
+        for (i, shadow) in self.targets.shadows.iter().enumerate() {
+            let kind = Pass::Shadow(i as u32);
+            upload(kind);
+            let mut r = pass(
+                &mut encoder,
+                "moon shadow",
+                None,
+                Some(shadow),
+                None,
+                self.shadows.writes(shade_slot, i as u32),
+            );
+            draw(kind).render(&mut r, &mut stats);
+        }
+        if mirror {
+            upload(Pass::Mirror);
+            let mut r = pass(
+                &mut encoder,
+                "mirror",
+                Some(&self.targets.mirror),
+                Some(&self.targets.mirror_depth),
+                None,
+                self.shadows.writes(shade_slot, self.settings.cascades()),
+            );
+            draw(Pass::Mirror).render(&mut r, &mut stats);
+        }
+        gpu.live.update(
+            ctx,
+            &mut encoder,
+            picture.live.as_ref(),
+            picture.time,
+            &gpu.pipes,
+            &gpu.vertices,
+            &gpu.indices,
+            &gpu.parts,
+            &mut stats,
+        );
+        upload(Pass::Main);
+        let target = self.targets.sharp.as_ref().unwrap_or(&t.color);
+        {
+            let color = self.targets.color.as_ref().unwrap_or(target);
+            let depth = self.targets.depth.as_ref().unwrap_or(&t.depth);
+            let resolve = (self.settings.samples > 1).then_some(target);
+            let mut r = pass(
+                &mut encoder,
+                "night",
+                Some(color),
+                Some(depth),
+                resolve,
+                self.color.writes(color_slot, 0),
+            );
+            let before = stats.draws;
+            draw::Draw {
+                gpu,
+                frame,
+                camera: &picture.camera,
+                night: self,
+                pass: Pass::Main,
+            }
+            .render(&mut r, &mut stats);
+            stats.main_draws = stats.draws - before;
+        }
+        if let Some(pipe) = &self.pipes.motion {
+            let mut r = pass(
+                &mut encoder,
+                "camera blur",
+                Some(&t.color),
+                None,
+                None,
+                self.color.writes(color_slot, 1),
+            );
+            r.set_pipeline(pipe);
+            r.set_bind_group(0, &self.cameras[0].group, &[]);
+            r.set_bind_group(1, self.targets.motion.as_ref().unwrap(), &[]);
+            r.draw(0..3, 0..1);
+            stats.draws += 1;
+            stats.triangles += 1;
+        }
+        for (i, (label, to, input, pipe)) in [
+            ("bright", &t.glow, &t.from_color, &gpu.pipes.bright),
+            ("blur x", &t.scratch, &t.from_glow, &gpu.pipes.blur_x),
+            ("blur y", &t.glow, &t.from_scratch, &gpu.pipes.blur_y),
+            ("film", output, &t.combined, &gpu.pipes.film),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut r = pass(
+                &mut encoder,
+                label,
+                Some(to),
+                None,
+                None,
+                self.color
+                    .writes(color_slot, i as u32 + 1 + u32::from(blur)),
+            );
+            r.set_pipeline(pipe);
+            r.set_bind_group(0, &gpu.common, &[]);
+            r.set_bind_group(1, input, &[]);
+            r.draw(0..3, 0..1);
+            stats.draws += 1;
+            stats.triangles += 1;
+        }
+        if picture.live.is_some() {
+            gpu.live.composite(
+                &mut encoder,
+                output,
+                t.size,
+                &gpu.common,
+                &gpu.pipes,
+                &mut stats,
+            );
+        }
+        if !picture.photo {
+            let n = gpu
+                .overlay
+                .draw(&ctx.queue, &mut encoder, output, t.size, &picture.hud);
+            stats.draws += u32::from(n != 0);
+            stats.triangles += n;
+        }
+        gpu.live.resolve(&mut encoder, picture.live.is_some());
+        self.shadows.resolve(&mut encoder, shade_slot);
+        self.color.resolve(&mut encoder, color_slot);
+        ctx.queue.submit([encoder.finish()]);
+        gpu.live.submitted(picture.live.is_some());
+        self.shadows.read(shade_slot);
+        self.color.read(color_slot);
+        stats.live_gpu_ms = gpu.live.elapsed(picture.live.is_some());
+        self.times(&mut stats, mirror);
+        stats
+    }
+}
