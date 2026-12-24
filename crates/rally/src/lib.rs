@@ -21,6 +21,7 @@ pub mod pilot;
 pub mod rail;
 pub mod record;
 pub mod rng;
+pub mod setlist;
 pub mod save;
 pub mod sweep;
 pub mod train;
