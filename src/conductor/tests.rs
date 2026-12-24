@@ -15,6 +15,7 @@ fn ordered() -> Conductor {
             gaps: 0,
         },
         0.,
+        0,
     );
     c.waiting_start = false;
     c
@@ -276,7 +277,7 @@ fn windowsの機器でクリックの遅れを測る() {
             "{:?}",
             conductor.output.trouble()
         );
-        conductor.update((now - previous).as_secs_f32(), false, &race, 0);
+        conductor.update((now - previous).as_secs_f32(), false, &race, 0, 0);
         previous = now;
         if !conductor.playing && conductor.pos.taken > u64::from(conductor.pos.rate) / 2 {
             conductor.begin(false);

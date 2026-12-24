@@ -159,6 +159,13 @@ pub fn settings(ink: &mut Ink, colors: &Palette, hud: &Hud, y: f32) {
         },
         !hud.paused,
     );
+    setting_line(
+        ink,
+        colors,
+        y + 88.,
+        &format!("J-  K+ / SYNC {:+} MS  /  0 RESET", hud.audio_sync_ms),
+        !hud.paused,
+    );
 }
 
 fn setting_line(ink: &mut Ink, colors: &Palette, y: f32, text: &str, outline: bool) {

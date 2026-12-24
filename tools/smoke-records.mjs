@@ -14,15 +14,17 @@ try {
     assert.equal(first.saveReadOnly, false);
     assert.equal(first.assist, 'easy');
     assert.equal(first.gentle, false);
+    assert.equal(first.audioSyncMs, 0);
     assert.deepEqual(first.ghosts.map(g => g.miss !== null), [false, true, false, false]);
     await page.keyboard.press('h');
     await page.keyboard.press('l');
+    await page.keyboard.press('k');
     await page.waitForFunction(() => {
       const s = window.observePr88();
-      return s.assist === 'normal' && s.gentle;
+      return s.phase === 'ready' && s.assist === 'normal' && s.gentle && s.audioSyncMs === 10;
     });
     await shot(page, 'settings');
-    // 2つ目のタブを開く前に、2回目の書き込みが終わるのを待つ。
+    // 2つ目のタブを開く前に、最後の設定の書き込みが終わるのを待つ。
     await page.waitForFunction(async () => {
       const db = await new Promise((ok, fail) => {
         const req = indexedDB.open('pr88');
@@ -35,7 +37,7 @@ try {
           req.onsuccess = () => ok(req.result);
           req.onerror = () => fail(req.error);
         });
-        return value && JSON.parse(new TextDecoder().decode(value)).gentle === true;
+        return value && JSON.parse(new TextDecoder().decode(value)).audioSyncMs === 10;
       } finally {
         db.close();
       }
@@ -44,9 +46,11 @@ try {
     const { page: second } = await visit();
     const other = await ready(second);
     assert.ok(other.saveReadOnly && other.gentle && other.assist === 'normal');
+    assert.equal(other.audioSyncMs, 10);
     assert.match(await second.locator('#save-notice').innerText(), /別のタブ/);
     await second.keyboard.press('l');
-    await second.waitForFunction(() => !window.observePr88().gentle);
+    await second.keyboard.press('0');
+    await second.waitForFunction(() => !window.observePr88().gentle && window.observePr88().audioSyncMs === 0);
     await second.close();
     await page.close();
 
@@ -54,11 +58,17 @@ try {
     const restored = await ready(next);
     assert.equal(restored.saveReadOnly, false);
     assert.ok(restored.gentle && restored.assist === 'normal');
+    assert.equal(restored.audioSyncMs, 10);
     const phase = name => next.waitForFunction(want => window.observePr88().phase === want, name);
     await next.keyboard.press('Enter');
     await phase('running');
+    await next.keyboard.press('k');
     await next.keyboard.press('Escape');
     await phase('paused');
+    assert.equal(await next.evaluate(() => window.observePr88().audioSyncMs), 10);
+    await next.keyboard.press('j');
+    await next.keyboard.press('j');
+    await next.waitForFunction(() => window.observePr88().audioSyncMs === -10);
     await shot(next, 'pause');
     const start = performance.now();
     await next.keyboard.press('r');
@@ -74,10 +84,11 @@ try {
     const back = await next.evaluate(() => window.observePr88());
     assert.equal(back.lap, 1);
     assert.equal(back.records, 0);
+    assert.equal(back.audioSyncMs, -10);
     assert.equal(back.bestMillis, null);
     assert.equal(back.completed, false);
     console.log(JSON.stringify({ adapter: first.adapter, secondTabReadOnly: other.saveReadOnly,
-      restored: [restored.assist, restored.gentle], retryMs: Math.round(ms), back: back.phase }));
+      restored: [restored.assist, restored.gentle, restored.audioSyncMs], retryMs: Math.round(ms), back: back.phase }));
   });
 } finally {
   await app.close();

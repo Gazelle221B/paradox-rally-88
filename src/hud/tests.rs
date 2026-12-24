@@ -182,6 +182,7 @@ fn 設定と結果の追加表示も縦横比と描画量の上限を守る() {
                             scene,
                             assist_mode,
                             gentle,
+                            audio_sync_ms: if gentle { -100 } else { 200 },
                             can_assist: scene == Scene::Ready,
                             new_best,
                             best_lap: Some(u32::MAX),

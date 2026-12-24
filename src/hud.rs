@@ -78,6 +78,7 @@ pub enum Scene {
 pub struct Hud {
     pub traffic: Traffic,
     pub gentle: bool,
+    pub audio_sync_ms: i16,
     pub assist_mode: u8,
     pub can_assist: bool,
     pub new_best: bool,
@@ -143,7 +144,7 @@ fn compose(ink: &mut Ink, hud: &Hud) {
     match hud.scene {
         Scene::Ready => {
             notices::ready(ink, colors);
-            notices::settings(ink, colors, hud, ink.size().y - 190.);
+            notices::settings(ink, colors, hud, ink.size().y - 234.);
         }
         Scene::Count { number, guide } => {
             meters::clock(ink, colors, hud);
