@@ -189,6 +189,15 @@ impl Uniform {
         };
         Self { globals, light }
     }
+    pub fn for_live(mut self, camera: &crate::view::Camera) -> Self {
+        let s = live::SIZE as f32;
+        self.globals.vp = camera.view;
+        self.globals.inv = camera.view.inverse();
+        self.globals.eye = camera.eye.extend(self.globals.eye.w);
+        self.globals.size = Vec4::new(s, s, 1. / s, 1. / s);
+        self.light.options.z = 0.;
+        self
+    }
     pub fn for_view(mut self, view: Pass) -> Self {
         match view {
             Pass::Shadow(i) => self.globals.vp = self.light.shadow[i as usize],
@@ -201,6 +210,7 @@ impl Uniform {
                 self.light.options.w = 1.;
                 self.light.options.z = 0.;
             }
+            Pass::Live => unreachable!("live uses its own camera"),
             Pass::Main => {}
         }
         self

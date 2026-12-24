@@ -185,7 +185,7 @@ impl Pipes {
         };
         Self {
             main: color(s.samples),
-            mirror: (s.mirror && s.samples > 1).then(|| color(1)),
+            mirror: (s.samples > 1).then(|| color(1)),
             depth,
             motion,
             echo: Job {

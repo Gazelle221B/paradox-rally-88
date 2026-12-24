@@ -296,6 +296,9 @@ pub fn run(options: &Options) -> Result<(), String> {
 }
 
 #[cfg(test)]
+mod scene;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

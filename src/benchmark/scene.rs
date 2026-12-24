@@ -1,0 +1,113 @@
+//! G-5。実際の車と街で本描画と全段の予算を両方調べる。絵の合否は人が決める。
+use super::*;
+use pr88::start::Start;
+use std::path::PathBuf;
+
+#[test]
+#[ignore = "BC対応GPUと手元の車と街が必要。PR88_ART_DIR に4本の pak のある場所を指定"]
+fn drawing_budget_and_live_with_local_assets() {
+    let folder = PathBuf::from(std::env::var_os("PR88_ART_DIR").unwrap());
+    let [car, era] = crate::native::night::pair(&folder, "").unwrap().unwrap();
+    let [car_hi, era_hi] = crate::native::night::pair(&folder, "-hi").unwrap().unwrap();
+    let ctx = block(Context::request(&gpu::instance(), None)).unwrap();
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let output = |size| {
+        gpu::target(
+            &ctx.device,
+            "G-5",
+            size,
+            format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        )
+        .create_view(&Default::default())
+    };
+    for (mode, light, mirror) in [
+        ("standard", false, true),
+        ("light", true, false),
+        ("no-mirror", false, false),
+    ] {
+        let size = if light { (1280, 720) } else { (1920, 1080) };
+        let mut start = Start::load().unwrap();
+        start.mute = true;
+        if light {
+            start.set("quality", "light").unwrap();
+        }
+        if !mirror {
+            start.set("mirror", "0").unwrap();
+        }
+        let mut trial = start.clone();
+        trial.set("scene", "gate-40").unwrap();
+        let mut models = Models::default();
+        let mut play = Play::new(&mut models, trial).unwrap();
+        let mut renderer = Renderer::new(&ctx, format, size.0, size.1, models);
+        renderer.load_night(&ctx, &mut play, &car, &era).unwrap();
+        let view = output(size);
+        play.begin();
+        let base = renderer.render(&ctx, &view, &play.picture(16. / 9.));
+        assert!(!base.hi);
+        assert_eq!(renderer.wants_hi(), !light);
+        if !light {
+            renderer.upgrade_night(&ctx, &car_hi, &era_hi).unwrap();
+        }
+        let (mut frames, mut peak) = (0, [0; 3]);
+        let limits = if light {
+            [200, 350, 500_000]
+        } else {
+            [250, 600, 1_500_000]
+        };
+        for step in 0..550 {
+            play.advance(1. / 60.);
+            if !play.running() || step % 7 != 0 {
+                continue;
+            }
+            let s = renderer.render(&ctx, &view, &play.picture(16. / 9.));
+            if !s.night {
+                continue;
+            }
+            assert_eq!(s.hi, !light);
+            assert_eq!(s.reflection, mirror);
+            for (i, n) in [s.main_draws, s.draws, s.triangles].into_iter().enumerate() {
+                assert!(
+                    n > 0 && n <= limits[i],
+                    "{mode}, tick={step}, item={i}, value={n}"
+                );
+                peak[i] = peak[i].max(n);
+            }
+            frames += 1;
+        }
+        assert!(frames >= 30);
+        println!(
+            "{mode} n={frames} peak={peak:?} target={} B",
+            base.target_bytes
+        );
+
+        // カメラが動く LIVE と、同じフレームを再利用する回。鏡なしでも小窓は1倍。
+        start.set("first88", "off").unwrap();
+        start.set("laps", "2").unwrap();
+        start.pilot = Some(rally::pilot::Skill::Ideal);
+        start.seed = 88;
+        let mut pilot = Play::new(&mut Models::default(), start).unwrap();
+        pilot.enable_night();
+        pilot.begin();
+        let mut tested = false;
+        for _ in 0..3800 {
+            pilot.advance(1. / 60.);
+            let p = pilot.picture(16. / 9.);
+            if p.live.is_some() {
+                let a = renderer.render(&ctx, &view, &p);
+                assert!(a.texture_bytes > 0);
+                let b = renderer.render(&ctx, &view, &p);
+                assert!(a.draws > b.draws && a.triangles > b.triangles + 30_000);
+                assert!(a.draws <= limits[1] && a.triangles <= limits[2]);
+                renderer.resize(&ctx.device, 640, 360);
+                renderer.render(&ctx, &output((640, 360)), &p);
+                tested = true;
+                break;
+            }
+        }
+        assert!(tested, "no live camera in {mode}");
+        ctx.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+    }
+}
