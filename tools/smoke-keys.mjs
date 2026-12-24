@@ -92,7 +92,7 @@ async function verifySave(page, ready, finish, times) {
     } finally { db.close(); }
   });
   assert.deepEqual(saved.profile.best, times);
-  assert.equal(saved.profile.totals['y1980,ancient,y1980,ancient,y1980'], finish.millis);
+  assert.equal(saved.profile.totals['y1980,ancient,nearfut,ancient,farfut'], finish.millis);
   assert.ok(saved.sizes.every(length => length > 0));
   console.log('W-5', JSON.stringify(saved));
 }
