@@ -40,6 +40,7 @@ pub struct Input {
     keys: u16,
     pad_buttons: u8,
     pad_steer_raw: f64,
+    analog_steer: bool,
     pad_throttle: f64,
     pad_brake: f64,
     pad_drift: bool,
@@ -90,6 +91,9 @@ impl Input {
 
     /// 標準パッドの軸とボタンの値を毎フレーム受け取る。
     pub fn pad(&mut self, axes: &[f32], buttons: &[f32]) {
+        if axes.is_empty() {
+            self.analog_steer = false;
+        }
         self.pad_steer_raw = axes
             .first()
             .copied()
@@ -140,6 +144,7 @@ impl Input {
 
     /// フォーカスを失ったとき、押している入力を全部離す。
     pub fn blur(&mut self) {
+        self.analog_steer = false;
         self.keys = 0;
         self.pad_buttons = 0;
         self.pad_steer_raw = 0.0;
@@ -157,6 +162,14 @@ impl Input {
         std::mem::take(&mut self.pause)
     }
 
+    /// 再挑戦の境目。保持中のキーとボタンはそのまま、使い切りの操作だけ捨てる。
+    pub fn clear_triggers(&mut self) {
+        self.nitro = false;
+        self.reset = false;
+        self.horn = false;
+        self.pause = false;
+    }
+
     /// 計算の1回ぶんの入力を取り出す。単発の押下(ニトロ・復帰・クラクション)は一度だけ消費する。
     pub fn take(&mut self, deadzone: f64) -> rally::Controls {
         let kb_left = (self.keys & (KEY_LEFT_ARROW | KEY_LEFT_A)) != 0;
@@ -164,10 +177,14 @@ impl Input {
         let kb_steer = (kb_left as i8 - kb_right as i8) as f64;
 
         let pad_steer = apply_deadzone(self.pad_steer_raw, deadzone);
-        let (steer, analog) = if pad_steer != 0.0 {
-            (pad_steer, true)
+        let steer = if pad_steer != 0.0 {
+            self.analog_steer = true;
+            pad_steer
+        } else if kb_left || kb_right {
+            self.analog_steer = false;
+            kb_steer
         } else {
-            (kb_steer, false)
+            0.0
         };
 
         let kb_throttle: f64 = if (self.keys & (KEY_UP_ARROW | KEY_UP_W)) != 0 {
@@ -186,7 +203,7 @@ impl Input {
             throttle: kb_throttle.max(self.pad_throttle),
             brake: kb_brake.max(self.pad_brake),
             steer,
-            analog,
+            analog: self.analog_steer,
             drift: kb_drift || self.pad_drift,
             nitro: std::mem::take(&mut self.nitro),
             reset: std::mem::take(&mut self.reset),
@@ -233,6 +250,65 @@ mod tests {
     use super::*;
 
     const DZ: f64 = 0.15;
+
+    #[test]
+    fn パッドの中立復帰は即座でキーの戻りは時間変化を保つ() {
+        let mut input = Input::default();
+        input.pad(&[-1.], &[]);
+        assert!(input.take(DZ).analog);
+        input.pad(&[0.05], &[]);
+        let center = input.take(DZ);
+        assert_eq!(center.steer, 0.);
+        assert!(center.analog);
+        input.key("KeyD", true);
+        assert!(!input.take(DZ).analog);
+        input.pad(&[0.], &[]);
+        input.key("KeyD", false);
+        assert!(!input.take(DZ).analog);
+        input.pad(&[-1.], &[]);
+        assert!(input.take(DZ).analog);
+        input.pad(&[], &[]);
+        assert!(!input.take(DZ).analog);
+    }
+
+    #[test]
+    fn スティックを戻した一回目で舵がゼロになりドリフトが戻る() {
+        let tuning = rally::tuning::Table::load().unwrap().tuning().unwrap();
+        let mut race = rally::Race::at(tuning, rally::track::Era::Y1980, 10., 15.).unwrap();
+        race.release();
+        let mut input = Input::default();
+        let mut buttons = [0.; 16];
+        buttons[BTN_A] = 1.;
+        input.pad(&[-1.], &buttons);
+        for _ in 0..10 {
+            race.step(input.take(DZ));
+        }
+        let slip = race.car().slip.abs();
+        assert_eq!(race.car().steer, 1.);
+        assert!(slip > 0.);
+        input.pad(&[0.05], &buttons);
+        race.step(input.take(DZ));
+        assert_eq!(race.car().steer, 0.);
+        assert!(race.car().slip.abs() < slip);
+    }
+
+    #[test]
+    fn 再挑戦で単発を捨てても押しっぱなしのボタンは再発火しない() {
+        let mut input = Input::default();
+        let mut buttons = [0.; 16];
+        for i in [BTN_X, BTN_Y, BTN_L3, BTN_START] {
+            buttons[i] = 1.;
+        }
+        input.pad(&[0.], &buttons);
+        input.clear_triggers();
+        input.pad(&[0.], &buttons);
+        let c = input.take(DZ);
+        assert!(!c.nitro && !c.reset && !c.horn && !input.take_pause());
+        input.pad(&[0.], &[0.; 16]);
+        input.pad(&[0.], &buttons);
+        let c = input.take(DZ);
+        assert!(c.nitro && c.reset && c.horn && input.take_pause());
+    }
 
     #[test]
     fn 使うキーだけ真を返す() {

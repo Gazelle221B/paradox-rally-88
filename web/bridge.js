@@ -50,10 +50,11 @@ export async function play(fail) {
   addEventListener('keyup', event => key(event, false));
   canvas.addEventListener('click', () => { sound.wake(); game.begin(); });
   let last;
-  let connected = false, startHeld = false;
+  let connected = false, startHeld = false, waitForRelease = false;
   const leave = () => {
     held.clear();
     connected = false;
+    waitForRelease = true;
     last = undefined;
     game.blur();
     sound.rest();
@@ -92,7 +93,13 @@ export async function play(fail) {
         size();
         game.resize(canvas.width, canvas.height);
       }
-      const pad = document.hidden ? null : readPad(navigator);
+      const active = !document.hidden && document.hasFocus();
+      const pad = active ? readPad(navigator) : null;
+      if (active && waitForRelease) {
+        // タブを離れたまま押した Start で、戻った瞬間に勝手に再開しない。
+        if (pad && pad.buttons[9] > 0.5) pad.buttons[9] = 0;
+        else waitForRelease = false;
+      }
       if (pad) {
         if (pad.buttons[9] > 0.5 && !startHeld) sound.wake();
         game.pad(pad.axes, pad.buttons);
