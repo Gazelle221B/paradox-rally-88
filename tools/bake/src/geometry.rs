@@ -49,6 +49,20 @@ fn mask(node: &str, mapping: &Value) -> Result<u32> {
     Ok(mask)
 }
 pub fn convert(model: &Model, mapping: Option<&Value>) -> Result<Geometry> {
+    convert_roles(model, mapping, None)
+}
+pub fn palette(model: &Model, roles: &Value) -> Result<Geometry> {
+    let roles = roles.as_object().ok_or("palette roles must be an object")?;
+    if roles.is_empty() || roles.values().any(|v| !v.as_u64().is_some_and(|n| n <= 8)) {
+        return Err("palette roles must be 0..8".into());
+    }
+    convert_roles(model, None, Some(roles))
+}
+fn convert_roles(
+    model: &Model,
+    mapping: Option<&Value>,
+    roles: Option<&serde_json::Map<String, Value>>,
+) -> Result<Geometry> {
     if model.materials.len() > 255 {
         return Err("too many materials for geometry".into());
     }
@@ -72,6 +86,15 @@ pub fn convert(model: &Model, mapping: Option<&Value>) -> Result<Geometry> {
                 continue;
             }
             (mask(&p.node, m)?, role(r)?)
+        } else if let Some(roles) = roles {
+            let found: Vec<_> = roles
+                .iter()
+                .filter(|(prefix, _)| p.node.starts_with(prefix.as_str()))
+                .collect();
+            if found.len() != 1 {
+                return Err(format!("palette role missing or ambiguous for {}", p.node));
+            }
+            (1, found[0].1.as_u64().unwrap() as u32)
         } else {
             (1, 0)
         };
@@ -155,7 +178,7 @@ pub fn convert(model: &Model, mapping: Option<&Value>) -> Result<Geometry> {
             append(&vertices, &mut indices, &mut groups, lod, r, alpha, &source)?;
         } else {
             for (level, ratio, error) in [(0, 1., 0.), (1, 0.5, 0.003), (2, 0.25, 0.003)] {
-                let reduced = if level == 0 {
+                let mut reduced = if level == 0 {
                     source.clone()
                 } else {
                     meshopt::simplify_with_attributes_and_locks(
@@ -171,6 +194,26 @@ pub fn convert(model: &Model, mapping: Option<&Value>) -> Result<Geometry> {
                         None,
                     )
                 };
+                if roles.is_some() && level != 0 {
+                    let target = ((source.len() as f64 * ratio) as usize / 3 * 3).max(3);
+                    for error in [0.01, 0.03, 0.1, 1.] {
+                        if reduced.len() <= target + 3 {
+                            break;
+                        }
+                        reduced = meshopt::simplify_with_attributes_and_locks(
+                            &source,
+                            &adapter,
+                            &attributes,
+                            &[0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 10.],
+                            36,
+                            &locks,
+                            target,
+                            error,
+                            meshopt::SimplifyOptions::Permissive,
+                            None,
+                        );
+                    }
+                }
                 let valid = !reduced.is_empty()
                     && reduced.len().is_multiple_of(3)
                     && reduced.len() <= source.len()
@@ -273,6 +316,49 @@ mod tests {
             ],
             materials: vec![],
             images: vec![],
+        }
+    }
+    #[test]
+    fn scenery_palette_keeps_each_role_and_its_three_lods() {
+        let src = model();
+        let out = palette(&src, &json!({"body":0,"wheel":8})).unwrap();
+        for role in [0, 8] {
+            for level in [1, 2, 4] {
+                assert_eq!(
+                    out.groups
+                        .iter()
+                        .filter(|g| g.role == role && g.lod_mask == level)
+                        .map(|g| g.count)
+                        .sum::<u32>(),
+                    3
+                );
+            }
+        }
+        assert!(palette(&src, &json!({"body":0})).is_err());
+        assert!(palette(&src, &json!({"body":0,"b":1,"wheel":8})).is_err());
+        assert!(palette(&src, &json!({"body":0,"wheel":9})).is_err());
+        assert!(palette(&src, &json!({"body":0,"wheel":-1})).is_err());
+    }
+    #[test]
+    #[ignore = "authorized local prehistoric scenery palette is required"]
+    fn authorized_ancient_palette_roles_and_lods() {
+        let path = std::env::var("PR88_TEST_ANCIENT").unwrap();
+        let src = pr88_import::read_glb(&std::fs::read(path).unwrap()).unwrap();
+        let map: Value =
+            serde_json::from_str(include_str!("../../../data/eras/ancient/palette.json")).unwrap();
+        let out = palette(&src, &map["roles"]).unwrap();
+        for role in 0..9 {
+            let counts: [u32; 3] = std::array::from_fn(|i| {
+                out.groups
+                    .iter()
+                    .filter(|g| g.role == role && g.lod_mask == 1 << i)
+                    .map(|g| g.count / 3)
+                    .sum()
+            });
+            assert!(counts[0] > 0);
+            assert!(counts[1] <= counts[0].div_ceil(2) + 1);
+            assert!(counts[2] <= counts[0].div_ceil(4) + 1);
+            println!("role {role} triangles {counts:?}");
         }
     }
     fn mapping() -> Value {

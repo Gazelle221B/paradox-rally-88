@@ -11,6 +11,7 @@ pub(crate) struct Pose {
     pub beat: f32,
     pub turn: f32,
     pub mouth: f32,
+    pub viseme: u8,
     pub startled: bool,
     pub blink: bool,
     pub ancient: bool,

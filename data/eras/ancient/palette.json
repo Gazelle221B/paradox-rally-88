@@ -1,0 +1,20 @@
+{
+  "id": "era-ancient",
+  "model": "palette.glb",
+  "out": "assets",
+  "roles": {
+    "rock_big_": 0,
+    "rock_medium_": 1,
+    "rock_small_": 2,
+    "cliff_": 3,
+    "fern_": 4,
+    "dino_walk_0": 5,
+    "dino_walk_1": 6,
+    "dino_walk_2": 7,
+    "dino_walk_3": 8
+  },
+  "color": "ground-color.jpg",
+  "normal": "ground-normal.jpg",
+  "arm": "ground-arm.jpg",
+  "sky": "daylight.hdr"
+}
