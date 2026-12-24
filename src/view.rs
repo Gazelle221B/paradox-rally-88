@@ -164,7 +164,7 @@ mod tests {
                     ..Ride::default()
                 };
                 let camera = Camera::chase(&track, &ride, 16. / 9.);
-                let car = ride.pose(&track).w_axis.truncate();
+                let car = vec3(track.place(s, ride.n).position);
                 let off = camera.eye - car;
                 assert!((off.length() - 6_f32.hypot(2.2)).abs() < 1e-3, "{s}");
                 let q = camera.view.project_point3(car + Vec3::Y * 0.6);
