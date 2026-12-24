@@ -55,18 +55,24 @@ try {
       });
       assert.ok(performance.now() - when >= 1100, '135 BPM の3拍を数える前に再開した');
       await page.waitForFunction(ticks => window.observePr88().ticks > ticks, before.ticks);
-      assert.ok((await read()).taken > before.taken, 'キーを押しても音の位置が進まない');
+      const resumed = await read();
+      assert.ok(resumed.taken > before.taken, 'キーを押しても音の位置が進まない');
+      assert.equal(resumed.gaps, before.gaps, 'ポーズからの再開で音が途切れた');
     }
 
     // Escape のポーズは、非表示の試験とは別に毎回確認する。
-    await page.keyboard.press('Escape');
-    await until(() => {
-      const s = window.observePr88();
-      return s.phase === 'paused' && s.audioState === 'suspended';
-    });
-    const paused = await remainsPaused();
-    await shot(page, 'audio-paused');
-    await resumeAfterKey(paused);
+    // 音のワーカーが長い休みに入ったあと、タイミングを変えて再開する。
+    for (const hold of [450, 710, 997]) {
+      await page.keyboard.press('Escape');
+      await until(() => {
+        const s = window.observePr88();
+        return s.phase === 'paused' && s.audioState === 'suspended';
+      });
+      const paused = await remainsPaused();
+      if (hold === 450) await shot(page, 'audio-paused');
+      await delay(hold);
+      await resumeAfterKey(paused);
+    }
     console.log('キーで止めて3拍で再開 合格');
 
     await shot(page, 'audio-resumed');

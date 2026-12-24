@@ -1,13 +1,16 @@
 // ミキサーのワーカーが満たすリングを鳴らす。数の並びと、音量の上げ下げの決まりは、
 // src/speakers/ring.rs と同じ。鳴らしている間は、割り当ても、待つことも、知らせることもしない。
-const WRITTEN = 0, TAKEN = 1, BEATS = 2, GAPS = 3, CLOSED = 4;
+const WRITTEN = 0, TAKEN = 1, BEATS = 2, GAPS = 3, CLOSED = 4, PRIME = 13;
 const HEAD = 512;
 const STEP = 1 / 128;
 
 class Speakers extends AudioWorkletProcessor {
-  constructor({ processorOptions: { buffer, words, samples, frames, timing } }) {
+  constructor({ processorOptions: { buffer, words, samples, frames, timing, prime = 0 } }) {
     super();
-    this.words = new Int32Array(buffer, words, CLOSED + 1);
+    this.words = new Int32Array(buffer, words, prime ? PRIME + 1 : CLOSED + 1);
+    this.prime = prime;
+    this.beginning = prime > 0;
+    if (this.beginning) Atomics.store(this.words, PRIME, prime);
     this.samples = new Float32Array(buffer, samples, frames * 2);
     this.mask = frames - 1;
     this.timing = timing;
@@ -28,6 +31,12 @@ class Speakers extends AudioWorkletProcessor {
     Atomics.add(words, BEATS, 1);
     let taken = Atomics.load(words, TAKEN);
     let ready = (Atomics.load(words, WRITTEN) - taken) | 0;
+    if (this.beginning && !resting) {
+      // 無音のうちにまとめ読みの分を満たす。走行中や音切れ後の再開には足さない。
+      if (ready < this.prime) return true;
+      this.beginning = false;
+      Atomics.store(words, PRIME, 0);
+    }
     if (ready >= HEAD) this.flowing = true;
     const before = taken;
     for (let i = 0; i < left.length && this.flowing; i++) {
@@ -56,6 +65,8 @@ class Speakers extends AudioWorkletProcessor {
     }
     if (resting && !this.told && this.level <= 0) {
       this.told = true;
+      this.beginning = this.prime > 0;
+      if (this.beginning) Atomics.store(words, PRIME, this.prime);
       this.port.postMessage('resting');
     }
     return true;
