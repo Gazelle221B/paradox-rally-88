@@ -73,6 +73,8 @@ impl Drive {
             }
         };
         Hud {
+            traffic: crate::hud::Traffic::new(&self.race),
+            gentle: self.start.gentle,
             look,
             scene,
             mph: shown_mph(c.v),

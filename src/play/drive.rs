@@ -16,6 +16,7 @@ pub(super) struct Drive {
     pub count: u16,
     pub practice: bool,
     pub elapsed: f32,
+    pub(super) flash: crate::scene::flash::Flash,
     pub(super) start: Start,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pilot: Option<rally::pilot::Pilot>,
@@ -44,6 +45,7 @@ impl Drive {
             count: 0,
             sub_tick: 0.,
             elapsed: 0.,
+            flash: Default::default(),
             tunnel: 0,
             nitro: 0.,
             warped: 0,
@@ -203,6 +205,7 @@ impl Drive {
             .or_else(|| self.pilot.as_mut().map(|p| p.controls(&self.race)))
             .unwrap_or(controls);
         self.race.step(controls);
+        self.flash.events(self.elapsed, self.race.events());
         self.throttle = controls.throttle;
         self.audio.events(&self.race, controls.horn);
         if before == Phase::Running
@@ -274,8 +277,6 @@ impl Drive {
             },
             "first88": self.start.first88 && self.race.assist() == rally::assist::Assist::Easy && laps.number() == 1,
             "warped": self.warped, "tunnelTurn": self.race.tunnel_angle(),
-            // M0 に過去車はまだ出ない。
-            "links": 0, "overdrive": false,
             "length": self.race.track().length(),
             "result": self.finish_time >= 2., "clockMillis": self.hud().total_millis,
             "laps": self.race.tuning().laps, "era": self.race.era().id(),
@@ -294,6 +295,18 @@ impl Drive {
                 "seconds": p.seconds, "totalMillis": p.total_millis,
             })),
         });
+        result["links"] = json!(self.race.fleet().map_or(0, |f| f.train.links.len()));
+        result["overdrive"] = json!(self.race.fleet().is_some_and(|f| f.train.overdrive));
+        result["ghosts"] =
+            json!(self.race.fleet().map(|f| std::array::from_fn::<_,4,_>(|id| {
+            let g=f.cars[id];
+            json!({"id":id, "state":format!("{:?}",g.state),"position":g.pos, "wait":g.wait,
+                "source":self.race.ghost_source(id),"miss":g.miss_at,"energy":g.energy})
+        })));
+        result["peril"] = json!(self.race.peril());
+        result["target"] = json!(self.race.nitro_hint());
+        result["objects"] = json!(self.race.objects().len());
+        result["records"] = json!(self.race.completed_runs().len());
         self.audio.observe(&mut result);
         result
     }

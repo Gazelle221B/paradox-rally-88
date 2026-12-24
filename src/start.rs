@@ -12,6 +12,7 @@ pub struct Start {
     pub mute: bool,
     pub assist: Assist,
     pub first88: bool,
+    pub gentle: bool,
     pub measure_click: bool,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub pilot: Option<Skill>,
@@ -37,6 +38,7 @@ impl Start {
             mute: false,
             assist: Assist::Easy,
             first88: true,
+            gentle: false,
             measure_click: false,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             pilot: None,
@@ -66,6 +68,13 @@ impl Start {
         }
         let mut race = rally::Race::new(tuning, self.era)?;
         race.set_assist(self.assist, self.first88);
+        let mut guests =
+            rally::wire::decode(race.track(), include_bytes!("../data/guests/y1980.pr88run"))?;
+        guests.extend(rally::wire::decode(
+            race.track(),
+            include_bytes!("../data/guests/ancient.pr88run"),
+        )?);
+        race.enable_arcade(guests, rally::Trial::default())?;
         Ok(race)
     }
 

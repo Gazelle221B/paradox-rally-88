@@ -312,7 +312,7 @@ impl Renderer {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         for batch in &self.batches {
             let part = &self.parts[batch.model.0];
-            if shadow && !part.shadow {
+            if batch.transparent || (shadow && !part.shadow) {
                 continue;
             }
             pass.draw_indexed(part.indices.clone(), 0, batch.instances.clone());
@@ -333,7 +333,12 @@ impl Renderer {
             eye: camera.eye.extend(picture.time),
             sun: view::sun().extend(0.),
             size: glam::Vec4::new(w, h, 1. / w, 1. / h),
-            film: glam::Vec4::new(EXPOSURE, if self.srgb { 1. } else { 0. }, 0., 0.),
+            film: glam::Vec4::new(
+                EXPOSURE,
+                f32::from(self.srgb),
+                picture.flash,
+                f32::from(picture.hud.gentle),
+            ),
         };
         picture.stage.gather(&mut self.items, &mut self.batches);
         let bytes: &[u8] = bytemuck::cast_slice(&self.items);
@@ -396,6 +401,19 @@ impl Renderer {
             self.draw_models(r, false, &mut stats);
             r.set_pipeline(&self.pipes.sky);
             r.draw(0..3, 0..1);
+            for batch in self.batches.iter().filter(|b| b.transparent) {
+                let part = &self.parts[batch.model.0];
+                if batch.depth {
+                    r.set_pipeline(&self.pipes.ghost_depth);
+                    r.draw_indexed(part.indices.clone(), 0, batch.instances.clone());
+                    stats.draws += 1;
+                    stats.triangles += (part.indices.len() * batch.instances.len() / 3) as u32;
+                }
+                r.set_pipeline(&self.pipes.ghost);
+                r.draw_indexed(part.indices.clone(), 0, batch.instances.clone());
+                stats.draws += 1;
+                stats.triangles += (part.indices.len() * batch.instances.len() / 3) as u32;
+            }
         });
         for (label, target, input, pipe) in [
             ("bright", &t.glow, &t.from_color, &self.pipes.bright),

@@ -3,7 +3,7 @@ mod drive;
 mod input;
 
 use crate::{
-    scene::{ModelId, Models, Picture, Stage, car, road::Course},
+    scene::{ModelId, Models, Picture, Stage, car, road::Course, traffic::Traffic},
     start::Start,
     view::Camera,
 };
@@ -18,6 +18,7 @@ pub struct Play {
     course: Course,
     car_model: ModelId,
     stage: Stage,
+    traffic: Traffic,
 }
 
 impl Play {
@@ -27,6 +28,7 @@ impl Play {
             course: Course::new(drive.race.track(), models),
             car_model: models.add(&car::mesh(), true),
             stage: Stage::default(),
+            traffic: Traffic::new(models),
             drive,
         })
     }
@@ -84,6 +86,7 @@ impl Play {
         let mut models = Models::default();
         self.course = Course::new(self.drive.race.track(), &mut models);
         self.car_model = models.add(&car::mesh(), true);
+        self.traffic = Traffic::new(&mut models);
         Ok(Some(models))
     }
 
@@ -99,11 +102,21 @@ impl Play {
         self.course
             .place(self.drive.race.era(), &camera, focus, &mut self.stage);
         self.stage.place(self.car_model, car);
+        let anchors = self.traffic.place(
+            &self.drive.race,
+            &camera,
+            self.drive.elapsed,
+            self.drive.start.gentle,
+            &mut self.stage,
+        );
+        let mut hud = self.drive.hud();
+        hud.traffic.project(&camera, aspect, anchors);
         Picture {
-            hud: self.drive.hud(),
+            hud,
             camera,
             focus,
             time: self.drive.elapsed,
+            flash: self.drive.flash.strength(self.drive.elapsed, hud.gentle),
             stage: &self.stage,
         }
     }
