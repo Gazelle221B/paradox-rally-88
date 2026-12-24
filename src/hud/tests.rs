@@ -53,17 +53,23 @@ fn scenes() -> Vec<Hud> {
         gate(false, None),
         Scene::Finish { warped: 0b10101 },
     ];
-    [Look::Y1980, Look::Ancient, Look::Near, Look::Far]
-        .into_iter()
-        .flat_map(|look| {
-            list.map(|scene| Hud {
-                look,
-                scene,
-                ..drive
-            })
+    [
+        Look::Y1980,
+        Look::Ancient,
+        Look::Modern,
+        Look::Near,
+        Look::Far,
+    ]
+    .into_iter()
+    .flat_map(|look| {
+        list.map(|scene| Hud {
+            look,
+            scene,
+            ..drive
         })
-        .flat_map(|hud| [false, true].map(|paused| Hud { paused, ..hud }))
-        .collect()
+    })
+    .flat_map(|hud| [false, true].map(|paused| Hud { paused, ..hud }))
+    .collect()
 }
 fn points(hud: &Hud, size: (u32, u32)) -> Vec<Point> {
     let mut ink = Ink::default();

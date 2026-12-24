@@ -134,10 +134,10 @@ fn drawing_budget_and_live_with_local_assets() {
     }
 }
 
-/// 相棒を乗せて、4時代を回る5周を通す。小窓が開いている回も数える。
+/// 相棒を乗せて、5時代を回る5周を通す。小窓が開いている回も数える。
 #[test]
 #[ignore = "BC対応GPUと手元の8本の pak が必要。PR88_ART_DIR に置き場を指定"]
-fn four_eras_with_the_companion_stay_in_budget() {
+fn five_eras_with_the_companion_stay_in_budget() {
     let folder = PathBuf::from(std::env::var_os("PR88_ART_DIR").unwrap());
     let night = |suffix| {
         crate::native::night::pair(&folder, suffix)
@@ -192,8 +192,8 @@ fn four_eras_with_the_companion_stay_in_budget() {
         } else {
             [250, 600, 1_500_000]
         };
-        // `start::ERAS` の順に4時代、最後がトンネル。
-        let (mut peak, mut seen, mut live) = ([[0; 3]; 5], [0; 5], 0);
+        // `start::ERAS` の順に5時代、最後がトンネル。
+        let (mut peak, mut seen, mut live) = ([[0; 3]; 6], [0; 6], 0);
         play.begin();
         for tick in 0..40_000 {
             play.advance(1. / 60.);
@@ -207,7 +207,7 @@ fn four_eras_with_the_companion_stay_in_budget() {
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
             let world = if s.warp {
-                4
+                5
             } else {
                 let era = play.observe()["era"].clone();
                 let eras = pr88::start::ERAS.iter();

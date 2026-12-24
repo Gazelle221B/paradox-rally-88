@@ -16,6 +16,8 @@ pub enum Kind {
     Barrier,
     /// 近未来の、低く浮かぶ無人機。
     Drone,
+    /// 現代の、峠の対向車。
+    Oncoming,
     Wreck(u16),
     Sign(u16),
 }
@@ -67,7 +69,10 @@ impl Field {
     pub fn next_lap(&mut self, t: &Tuning, track: &Track, era: Era, lap: u16) {
         self.lap = lap;
         self.objects.clear();
-        if matches!(era, Era::Y1980 | Era::Ancient | Era::NearFuture) {
+        if matches!(
+            era,
+            Era::Y1980 | Era::Ancient | Era::Modern | Era::NearFuture
+        ) {
             // 代表ラインにかかる3個と、路肩の5個。暗転明けの車が中央から動き出せる道を残す。
             for (i, (id, part, side, center)) in [
                 ("E1", 0.55, 1., false),
@@ -99,6 +104,7 @@ impl Field {
                     (Era::Ancient, 0) => Kind::Rock,
                     (Era::Ancient, _) => Kind::Log,
                     (_, 0) => Kind::Barrier,
+                    (Era::Modern, _) => Kind::Oncoming,
                     (Era::NearFuture, _) => Kind::Drone,
                     _ => Kind::Taxi,
                 };
@@ -372,7 +378,7 @@ mod tests {
     #[test]
     fn fixed_objects_leave_the_runways_clear() {
         let (t, track) = setup();
-        for era in [Era::Ancient, Era::Y1980] {
+        for era in [Era::Ancient, Era::Y1980, Era::Modern, Era::NearFuture] {
             let f = Field::new(&t, &track, era);
             assert_eq!(f.objects().len(), 8);
             for o in f.objects() {

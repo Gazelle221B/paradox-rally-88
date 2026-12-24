@@ -56,6 +56,7 @@ impl Settings {
 enum World {
     City,
     Ancient,
+    Touge,
     Skyway,
     Orbit,
     Tunnel,
@@ -337,12 +338,16 @@ impl Night {
             World::City
         } else {
             match frame.era {
+                Era::Modern => World::Touge,
                 Era::NearFuture => World::Skyway,
                 Era::FarFuture => World::Orbit,
                 _ => World::Ancient,
             }
         };
-        if matches!(world, World::City | World::Skyway | World::Orbit) {
+        if matches!(
+            world,
+            World::City | World::Touge | World::Skyway | World::Orbit
+        ) {
             let mood = self.look.mood(frame.era);
             globals.sun = mood.sun.extend(mood.bloom);
             globals.film.x = mood.exposure;

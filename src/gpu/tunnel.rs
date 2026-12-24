@@ -8,7 +8,7 @@ pub(crate) struct Warp {
     pub remaining: f32,
     pub angle: f32,
     pub beat: f32,
-    /// 色の組。1980年代、古代、近未来、超未来の順に 0〜3。
+    /// 色の組。1980年代、古代、現代、近未来、超未来の順に 0〜4。
     pub tone: u8,
     pub success: bool,
     pub launch: bool,

@@ -300,6 +300,7 @@ impl Clip {
         {
             return Err("stem must be 48 kHz mono/stereo Vorbis".into());
         }
+        const MAX_VORBIS_PAD: u64 = 8192;
         let serial = reader.stream_serial();
         let mut samples = Vec::new();
         loop {
@@ -324,11 +325,21 @@ impl Clip {
                 return Err("chained stems are unsupported".into());
             }
             if packet.len() % channels != 0
-                || samples.len() + packet.len() > limit as usize * channels
+                || samples.len() + packet.len() > (limit + MAX_VORBIS_PAD) as usize * channels
             {
                 return Err("stem exceeds duration limit".into());
             }
             samples.extend(packet);
+        }
+        // Vorbis I §A.2: EOS page granule is authoritative. A trailing flush
+        // packet can leave up to one block of encoder padding from the packet
+        // before it untrimmed in lewton 0.10.2.
+        let frames = samples.len() / channels;
+        if reader.get_last_absgp() == Some(final_frame)
+            && frames as u64 > final_frame
+            && frames as u64 - final_frame <= MAX_VORBIS_PAD
+        {
+            samples.truncate(final_frame as usize * channels);
         }
         let frames = samples.len() / channels;
         if frames == 0

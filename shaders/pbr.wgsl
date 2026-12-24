@@ -115,7 +115,8 @@ fn panorama(direction:vec3f,lod:f32)->vec3f{
         // 古代の車体には、その場の空と地面だけを映す。
         var sky=mix(day_sky(direction),horizon(direction),sat(lod/7.));
         if(caldera()){sky=ancient_sky(direction,lod);}
-        return mix(vec3f(0.24,0.17,0.11),sky,smoothstep(-0.16,0.045,direction.y));
+        let ground=select(vec3f(0.12,0.17,0.12),vec3f(0.24,0.17,0.11),caldera());
+        return mix(ground,sky,smoothstep(-0.16,0.045,direction.y));
     }
     if(skyway()){return neon_sky(direction);}
     if(orbit()){return space(direction,0.);}
@@ -398,6 +399,28 @@ fn hull(s:Surface,n:vec3f,v:vec3f,d:f32,grain:vec2f)->vec3f{
     let pane=step(g3.x,0.28)*step(g3.y,0.20)*on;
     return base+vec3f(1.,0.80,0.50)*mix(0.012,pane,near)*0.9;
 }
+fn water(s:Surface,n:vec3f,v:vec3f,d:f32)->vec3f{
+    let t=g.eye.w*select(1.,0.25,g.film.w>0.5);
+    let p=s.world.xz;
+    let ripple=vec2f(
+        sin(p.x*0.37+t*0.9)+0.6*cos(p.y*0.53-t*0.7),
+        cos(p.y*0.41+t*0.8)+0.6*sin(p.x*0.49+t*0.6)
+    )*0.025;
+    let wn=normalize(vec3f(ripple.x,1.,ripple.y));
+    let view=sat(dot(wn,v));
+    let sky=panorama(reflect(-v,wn),0.4);
+    let deep=s.rgb*(0.36+0.42*sat(dot(wn,g.sun.xyz)));
+    let fres=0.14+0.80*fifth(1.-view);
+    let h=normalize(g.sun.xyz+v);
+    let glint=pow(sat(dot(wn,h)),120.)*daystar()*1.1*visibility(s.world,n,d);
+    return mix(deep,sky,fres)+glint;
+}
+fn foliage(s:Surface,n:vec3f,v:vec3f,d:f32)->vec3f{
+    let p=s.world.xz;
+    let vary=0.82+0.34*(swirl(p*0.085)*0.6+swirl(p*0.29+13.)*0.4);
+    let fine=mix(1.,0.85+0.30*swirl(p*1.1+7.),1.-smoothstep(45.,180.,d));
+    return illuminate(s.world,n,v,d,s.rgb*vary*fine,0.92,0.,1.);
+}
 fn future(s:Surface,n:vec3f,v:vec3f,d:f32,grain:vec2f)->vec3f{
     let t=g.eye.w*select(1.,0.25,g.film.w>0.5);
     switch s.id{
@@ -407,6 +430,8 @@ fn future(s:Surface,n:vec3f,v:vec3f,d:f32,grain:vec2f)->vec3f{
         case 18u:{return fiber(s,n,v,d,grain);}
         case 19u:{return rainbow(s.uv.y/34.-t*0.30)*(1.15+0.9*sat(night.car.w))*vec3f(0.95,0.85,1.1);}
         case 20u:{return hull(s,n,v,d,grain);}
+        case 21u:{return water(s,n,v,d);}
+        case 22u:{return foliage(s,n,v,d);}
         default:{return s.rgb*s.light*1.15;}
     }
 }
@@ -690,6 +715,18 @@ fn magma(at:vec3f,heat:f32,t:f32,d:f32)->vec3f{
     if(daylight() && s.id==9u && s.light>0.){
         let t=g.eye.w*select(1.,0.22,g.film.w>0.5);
         return vec4f(haze(magma(s.world,s.light,t,d),-v,d*0.6),0.);
+    }
+    if(daylight() && !caldera() && (s.id==6u || s.id==7u)){
+        return vec4f(haze(road(s,v,d,dx,dy),-v,d),0.);
+    }
+    if(daylight() && !caldera() && (s.id==9u || s.id==10u)){
+        let u=select(s.world.x,s.world.z,abs(n.x)>abs(n.z));
+        let post=1.-smoothstep(0.05,0.11,abs(fract(u/2.2)-0.5)*2.2);
+        let wave=0.86+0.14*sin(s.world.y*22.);
+        let paint=s.rgb*wave*(1.-0.22*post);
+        let cap=s.id==10u;
+        let rgb=illuminate(s.world,n,v,d,paint,select(0.42,0.25,cap),0.22,1.);
+        return vec4f(haze(rgb,-v,d),0.);
     }
     if(daylight()){
         let fill=mix(vec3f(0.30,0.28,0.26),vec3f(0.46,0.58,0.80),0.5+0.5*n.y);

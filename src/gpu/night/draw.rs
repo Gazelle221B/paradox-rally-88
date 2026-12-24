@@ -120,6 +120,7 @@ impl Draw<'_> {
     }
     fn reach(&self) -> f32 {
         match self.frame.era {
+            Era::Modern => 520.,
             Era::NearFuture => 480.,
             Era::FarFuture => 1600.,
             _ => 260.,

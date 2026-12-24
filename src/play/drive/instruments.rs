@@ -122,9 +122,9 @@ mod tests {
 
     #[test]
     fn 時代ごとの試走でゲートの成否と時計と再挑戦を照合する() {
-        for era in ["1980", "ancient", "near", "far"] {
-            // 近未来と超未来の道は、前へ進むグリップが少し強い。
-            let nitro = if matches!(era, "near" | "far") {
+        for era in ["1980", "ancient", "modern", "near", "far"] {
+            // 現代・近未来・超未来の道は、前へ進むグリップが少し強い。
+            let nitro = if matches!(era, "modern" | "near" | "far") {
                 98
             } else {
                 97

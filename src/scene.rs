@@ -16,6 +16,7 @@ mod orbit;
 mod props;
 pub mod road;
 pub(crate) mod skyway;
+mod touge;
 pub mod traffic;
 
 /// 材質の番号。`shaders/plain.wgsl` と同じ。
@@ -30,6 +31,9 @@ pub const BEACON: u8 = 17;
 pub const FIBER: u8 = 18;
 pub const PRISM: u8 = 19;
 pub const HULL: u8 = 20;
+/// 現代の湖面と山林。`shaders/pbr.wgsl` の `future` と同じ。
+pub const WATER: u8 = 21;
+pub const FOLIAGE: u8 = 22;
 
 /// フレームで共通の値。並びは `shaders/common.wgsl` の `Scene` と同じ。
 #[repr(C)]

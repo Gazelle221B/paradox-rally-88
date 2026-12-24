@@ -3,7 +3,7 @@ import { openShelf } from './shelf.js';
 // Packs are optional. Only an explicit local opt-in or a packaged release loads them.
 const IDS = ['eighties', 'ancient'];
 // 5周で先に鳴る時代から順に。id は src/speakers/songs.rs と同じ。
-const MORE = ['nearfuture', 'ancient2', 'future', 'hinrg', 'nearfuture-ja', 'electroclash'];
+const MORE = ['nearfuture', 'modern', 'future', 'hinrg', 'ancient2', 'nearfuture-ja', 'ukgarage', 'electroclash'];
 const LIMIT = 12_000_000;
 
 export async function loadSongs(wasm, options = {}) {

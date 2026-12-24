@@ -151,9 +151,36 @@ const FAR: Look = Look {
     ],
 };
 
+const MODERN: Look = Look {
+    road: [matte(52, 56, 62), matte(58, 62, 68)],
+    line: matte(242, 242, 238),
+    dash: matte(244, 192, 42),
+    kerb: [matte(228, 232, 224), matte(118, 130, 122)],
+    verge: [matte(76, 98, 62), matte(84, 106, 68)],
+    wall: [matte(216, 222, 224), matte(204, 210, 214)],
+    wall_top: matte(236, 240, 240),
+    rail: None,
+    deck: matte(122, 128, 126),
+    pillar: matte(134, 140, 138),
+    arch: Paint::gloss([204, 46, 36]),
+    board: Paint::light([250, 200, 28], 0.15),
+    arrow: matte(20, 22, 26),
+    gate: Paint::gloss([32, 54, 48]),
+    gate_panel: matte(16, 24, 22),
+    number: Paint::light([255, 206, 56], 2.0),
+    lamp: Paint::light([255, 244, 214], 1.2),
+    ground: [matte(56, 86, 48), matte(62, 92, 52)],
+    ridge: [matte(46, 78, 62), matte(64, 96, 112)],
+    block: [
+        matte(108, 118, 114),
+        matte(122, 128, 124),
+        matte(96, 108, 104),
+    ],
+};
 pub(super) fn look(era: Era) -> &'static Look {
     match era {
         Era::Ancient => &ANCIENT,
+        Era::Modern => &MODERN,
         Era::NearFuture => &NEAR,
         Era::FarFuture => &FAR,
         _ => &Y1980,

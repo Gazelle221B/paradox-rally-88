@@ -32,7 +32,13 @@ pub enum Viewpoint {
     Side,
 }
 /// 景色と曲と先客がそろっている時代。
-pub const ERAS: [Era; 4] = [Era::Y1980, Era::Ancient, Era::NearFuture, Era::FarFuture];
+pub const ERAS: [Era; 5] = [
+    Era::Y1980,
+    Era::Ancient,
+    Era::Modern,
+    Era::NearFuture,
+    Era::FarFuture,
+];
 
 #[derive(Clone)]
 pub struct Start {
@@ -178,6 +184,7 @@ impl Start {
         for bytes in [
             include_bytes!("../data/guests/y1980.pr88run").as_slice(),
             include_bytes!("../data/guests/ancient.pr88run"),
+            include_bytes!("../data/guests/modern.pr88run"),
             include_bytes!("../data/guests/nearfut.pr88run"),
             include_bytes!("../data/guests/farfut.pr88run"),
         ] {
@@ -264,11 +271,12 @@ impl Start {
                 self.era = match value {
                     "1980" | "y1980" => Era::Y1980,
                     "ancient" => Era::Ancient,
+                    "modern" | "touge" => Era::Modern,
                     "near" | "nearfut" => Era::NearFuture,
                     "far" | "farfut" => Era::FarFuture,
                     _ => {
                         return Err(format!(
-                            "時代は 1980、ancient、near、far から指定してください ({value})"
+                            "時代は 1980、ancient、modern、near、far から指定してください ({value})"
                         ));
                     }
                 };
@@ -441,7 +449,7 @@ mod tests {
         assert_eq!(web.visual.photo, cfg!(feature = "dev").then_some(60.));
     }
     #[test]
-    fn 何も指定しなければ4時代を回り_最後は超未来になる() {
+    fn 何も指定しなければ5時代を回り_最後は超未来になる() {
         let race = Start::load().unwrap().race().unwrap();
         assert_eq!(
             [1, 2, 3, 4, 5].map(|lap| race.era_at(lap)),
@@ -449,11 +457,16 @@ mod tests {
                 Era::Y1980,
                 Era::Ancient,
                 Era::NearFuture,
-                Era::Ancient,
+                Era::Modern,
                 Era::FarFuture,
             ]
         );
-        for (name, era) in [("1980", ERAS[0]), ("near", ERAS[2]), ("far", ERAS[3])] {
+        for (name, era) in [
+            ("1980", ERAS[0]),
+            ("modern", ERAS[2]),
+            ("near", ERAS[3]),
+            ("far", ERAS[4]),
+        ] {
             let mut start = Start::load().unwrap();
             start.set("era", name).unwrap();
             let race = start.race().unwrap();

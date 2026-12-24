@@ -48,7 +48,7 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
       tags += '<meta name="pr88-local-songs" content="1">';
       // 後から読む曲は、ある分だけ配る。
       const extra = [];
-      for (const id of ['nearfuture', 'ancient2', 'future', 'hinrg', 'nearfuture-ja', 'electroclash']) {
+      for (const id of ['nearfuture', 'modern', 'future', 'hinrg', 'ancient2', 'nearfuture-ja', 'ukgarage', 'electroclash']) {
         const input = join(songs, `song-${id}.pak`);
         const stat = await lstat(input).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
         if (!stat) continue;

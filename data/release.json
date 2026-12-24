@@ -17,6 +17,8 @@
     { "name": "song-future.pak", "sha256": "4205fd83ee46a3d2e63189378b928956ddfdf7e3cdeaeeb1c82be2bbd65f36d6", "bytes": 2438169, "checked": "2026-12-25", "issue": "#110", "initial": false },
     { "name": "song-hinrg.pak", "sha256": "332f397b7427d2b301ccf8fe0fb4d7bde77b2c04ea6bb4ec3c726d9c272ea8ac", "bytes": 2331007, "checked": "2026-12-25", "issue": "#110", "initial": false },
     { "name": "song-nearfuture-ja.pak", "sha256": "a9d02aacce5a15923d385007bca63df7c89573150105ccbddfd44fbda9c9b381", "bytes": 2329386, "checked": "2026-12-25", "issue": "#110", "initial": false },
-    { "name": "song-electroclash.pak", "sha256": "2dabab7b7382e3a74e2fcdc16379252ddabb31f16e87d23e0882127cc6e1e19b", "bytes": 2672035, "checked": "2026-12-25", "issue": "#110", "initial": false }
+    { "name": "song-electroclash.pak", "sha256": "2dabab7b7382e3a74e2fcdc16379252ddabb31f16e87d23e0882127cc6e1e19b", "bytes": 2672035, "checked": "2026-12-25", "issue": "#110", "initial": false },
+    { "name": "song-modern.pak", "sha256": "8ec6e8f98a755f15d6df6873f797474fc67f88afed0abb3fd08bdeca07a9f538", "bytes": 2367124, "checked": "2026-12-25", "issue": "#115", "initial": false },
+    { "name": "song-ukgarage.pak", "sha256": "a4818dc5941ddcc59383d442a5c03aea5a3bb1602bed91b3d876246e3b814219", "bytes": 2613550, "checked": "2026-12-25", "issue": "#115", "initial": false }
   ]
 }
