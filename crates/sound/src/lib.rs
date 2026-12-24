@@ -8,6 +8,7 @@
 //! - Bit-for-bit identical output and timing marks regardless of render buffer chunking.
 #![forbid(unsafe_code)]
 
+pub mod deck;
 mod dsp;
 mod engine;
 mod hits;

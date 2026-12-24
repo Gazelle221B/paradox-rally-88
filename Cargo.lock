@@ -98,6 +98,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
+name = "bake"
+version = "0.1.0"
+dependencies = [
+ "pak",
+ "serde_json",
+ "sound",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1749,6 +1758,7 @@ name = "sound"
 version = "0.1.0"
 dependencies = [
  "lewton",
+ "serde_json",
 ]
 
 [[package]]
