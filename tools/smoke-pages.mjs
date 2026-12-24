@@ -32,6 +32,16 @@ try {
     await ready(page);
     assert.equal(visit.navigations, 5, '強制の読み込み直しのあと、1回だけ読み込み直す');
     assert.equal(new URL(page.url()).search, query, '起動の引数が残る');
+    // キーで本物の AudioContext を開き、Service Worker の下でも音が流れるかを見る。
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const s = window.observePr88();
+      return s.audioState === 'running' && s.heard > 0 && s.phase === 'running';
+    }, undefined, { timeout: 15000 });
+    const audio = await page.evaluate(() => window.observePr88());
+    assert.ok(page.workers().length >= audio.workers + 1, '音のワーカーが無い');
+    await page.waitForFunction(before => window.observePr88().heard > before + 4096, audio.heard);
+    console.log('W-1 (b) 音の進行を確認', audio.rate, 'Hz', audio.heard);
     return state;
   });
   console.log('W-1 (b) の起動と W-9 合格', JSON.stringify(state));

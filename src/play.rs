@@ -55,6 +55,10 @@ impl Play {
         self.drive.state() == "running"
     }
 
+    pub fn paused(&self) -> bool {
+        self.drive.paused
+    }
+
     pub fn observe(&self) -> serde_json::Value {
         self.drive.observe()
     }

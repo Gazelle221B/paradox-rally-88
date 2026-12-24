@@ -123,7 +123,13 @@ impl Game {
             self.screen
                 .replace_surface(self.instance.create_surface(target)?);
         }
-        Ok(if self.play.running() { 8 } else { 0 })
+        Ok(if self.play.paused() {
+            4
+        } else if self.play.running() {
+            8
+        } else {
+            0
+        })
     }
     /// 試験と測定のための、読むだけの値。
     pub fn observe(&self) -> String {

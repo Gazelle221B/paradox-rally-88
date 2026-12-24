@@ -34,7 +34,7 @@ test('dist/ には、一覧のファイルだけが入り、前の残りは消�
     .filter(entry => entry.isFile())
     .map(entry => relative(dist, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
   assert.deepEqual(files.sort(), [
-    'bridge.js', 'icon.svg', 'index.html', 'manifest.json', 'pages-start.js',
+    'audio-worklet.js', 'bridge.js', 'icon.svg', 'index.html', 'manifest.json', 'pages-start.js',
     'pkg/pr88.js', 'pkg/pr88_bg.wasm', 'pkg/' + threads, 'pr88-sw.js', 'style.css',
   ]);
 });

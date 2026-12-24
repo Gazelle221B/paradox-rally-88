@@ -43,7 +43,9 @@ impl Running {
             .map_err(|e| e.to_string())?;
         let ctx = block(Context::request(&instance, Some(&surface)))?;
         let mut models = Models::default();
-        let mut play = Play::new(&mut models, options.start.clone())?;
+        let mut start = options.start.clone();
+        start.mute |= unattended && !start.measure_click;
+        let mut play = Play::new(&mut models, start)?;
         if options.start.pilot.is_some() || options.start.gate_entry.is_some() {
             play.begin();
         }
@@ -142,6 +144,9 @@ impl ApplicationHandler for App {
             self.stop(el, drawn);
         } else if self.options.frames.is_some_and(|n| tried >= n) {
             println!("frames={tried} presented={presented}");
+            if self.options.start.measure_click {
+                println!("{}", r.play.observe());
+            }
             let shown = (presented > 0).then_some(());
             self.stop(el, shown.ok_or("1フレームも画面に出せなかった".into()));
         }

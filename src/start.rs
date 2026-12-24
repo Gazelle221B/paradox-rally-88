@@ -10,6 +10,7 @@ pub struct Start {
     pub mute: bool,
     pub assist: Assist,
     pub first88: bool,
+    pub measure_click: bool,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub pilot: Option<Skill>,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
@@ -33,6 +34,7 @@ impl Start {
             mute: false,
             assist: Assist::Easy,
             first88: true,
+            measure_click: false,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             pilot: None,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
@@ -112,6 +114,7 @@ impl Start {
                 self.table.set("周回", f64::from(n))?;
             }
             "car" if value == "2" => {}
+            "measure" if value == "click" => self.measure_click = true,
             "assist" => {
                 self.assist = match value {
                     "easy" => Assist::Easy,
@@ -167,7 +170,7 @@ impl Start {
         start.mute = values.contains_key("mute");
         #[cfg(feature = "dev")]
         for key in [
-            "era", "car", "laps", "scene", "assist", "first88", "pilot", "seed",
+            "era", "car", "laps", "scene", "assist", "first88", "pilot", "seed", "measure",
         ] {
             if let Some(value) = values.get(key).and_then(|v| v.as_str()) {
                 start.set(key, value)?;

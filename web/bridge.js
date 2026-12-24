@@ -1,5 +1,7 @@
 // 本体を起動し、フレームを回す。遊びの状態は、全部、本体が持つ。
 import init, { Boot, initThreadPool } from './pkg/pr88.js';
+import * as wasm from './pkg/pr88.js';
+import { audioSwitch } from './audio.js';
 import { readPad } from './pad.js';
 
 const canvas = document.getElementById('game');
@@ -20,6 +22,7 @@ export async function play(fail) {
   await initThreadPool(workers);
   size();
   const game = await new Boot(workers).launch(canvas, JSON.stringify(Object.fromEntries(params)));
+  const sound = audioSwitch(wasm, memory, params.has('mute'));
 
   // 起動を待つ間に窓の大きさが変わっていても、最初のフレームで合わせる。
   let resized = true;
@@ -35,23 +38,28 @@ export async function play(fail) {
     }
     if (!down && !held.delete(event.code)) return;
     if (game.key(event.code, down)) {
-      if (down) held.add(event.code);
+      if (down) {
+        held.add(event.code);
+        sound.wake();
+      }
       event.preventDefault();
     }
   };
   const held = new Set();
   addEventListener('keydown', event => key(event, true));
   addEventListener('keyup', event => key(event, false));
-  canvas.addEventListener('click', () => game.begin());
+  canvas.addEventListener('click', () => { sound.wake(); game.begin(); });
   let last;
-  let connected = false;
+  let connected = false, startHeld = false;
   const leave = () => {
     held.clear();
     connected = false;
     last = undefined;
     game.blur();
+    sound.rest();
   };
   addEventListener('blur', leave);
+  addEventListener('pagehide', event => { if (!event.persisted) sound.close(); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) leave();
   });
@@ -60,6 +68,8 @@ export async function play(fail) {
     Object.defineProperty(window, 'observePr88', { value: () => ({
       ...JSON.parse(game.observe()),
       isolated: crossOriginIsolated,
+      audioState: sound.state,
+      audioFailure: sound.trouble,
       wasmBytes: memory.buffer.byteLength,
     }) });
   }
@@ -73,10 +83,15 @@ export async function play(fail) {
         game.resize(canvas.width, canvas.height);
       }
       const pad = document.hidden ? null : readPad(navigator);
-      if (pad) game.pad(pad.axes, pad.buttons);
+      if (pad) {
+        if (pad.buttons[9] > 0.5 && !startHeld) sound.wake();
+        game.pad(pad.axes, pad.buttons);
+      }
       else if (connected) game.pad(new Float32Array(), new Float32Array());
+      startHeld = (pad?.buttons[9] ?? 0) > 0.5;
       connected = pad !== null;
       const flags = game.frame(Math.min(Math.max(0, now - (last ?? now)) / 1000, 0.25));
+      if (flags & 4) sound.rest();
       canvas.classList.toggle('running', Boolean(flags & 8));
       if (!shown) {
         document.getElementById('loading').hidden = true;
@@ -85,6 +100,7 @@ export async function play(fail) {
       last = now;
       requestAnimationFrame(step);
     } catch (error) {
+      sound.close();
       fail(error);
     }
   });
