@@ -100,6 +100,74 @@ fn starting_era_fixed_trials_and_reopened_devices_use_the_selected_song() {
 
 #[test]
 #[ignore = "requires approved local PR88_TEST_SONG_DIR"]
+fn a4_reversing_within_one_beat_preserves_every_recorded_sample() {
+    for rate in [44_100, 48_000] {
+        for order in [[0, 1], [1, 0]] {
+            let start = |links| {
+                let mut m = Mixer::with_tracks(rate, tracks());
+                // Mute the immediate break cue, but check its timing below.
+                m.set_levels(Levels::new(1., 1., 0.));
+                m.set_beat_click(false);
+                m.push(
+                    When::Now,
+                    Command::Lap {
+                        lap: 0,
+                        origin: 0,
+                        order,
+                    },
+                );
+                m.push(
+                    When::Now,
+                    Command::Continue {
+                        generation: 1,
+                        beat: 0,
+                    },
+                );
+                m.push(When::Now, Command::Links(links));
+                m
+            };
+            let duration = 3 * u64::from(rate);
+            for (from, to) in [(3, 2), (2, 3)] {
+                let (original, marks) = render(&mut start(from), duration, 1024);
+                let (first, second) = marks
+                    .iter()
+                    .find_map(|mark| match mark.kind {
+                        MarkKind::Beat { next_len, .. } if mark.frame >= u64::from(rate) => {
+                            let quarter = u64::from(next_len) / 4;
+                            Some((mark.frame + quarter, mark.frame + 3 * quarter))
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                let mut changed = start(from);
+                changed.push_with_id(1, When::Frame(first), Command::Links(to));
+                changed.push_with_id(2, When::Frame(second), Command::Links(from));
+                let (pcm, marks) = render(&mut changed, duration, 128);
+                for (id, at) in [(1, first), (2, second)] {
+                    assert!(
+                        marks
+                            .iter()
+                            .any(|m| m.frame == at && m.kind == MarkKind::Done { id })
+                    );
+                }
+                let lost = marks
+                    .iter()
+                    .filter(|m| m.kind == MarkKind::Break)
+                    .map(|m| m.frame)
+                    .collect::<Vec<_>>();
+                assert_eq!(lost, [if from > to { first } else { second }]);
+                assert_eq!(changed.vocal_stage(), from);
+                assert!(original.iter().any(|x| x.abs() > 0.01));
+                assert_eq!(pcm.len(), original.len());
+                let changed_sample = pcm.iter().zip(&original).position(|(x, y)| x != y);
+                assert_eq!(changed_sample, None, "{rate} Hz, {order:?}, {from} to {to}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires approved local PR88_TEST_SONG_DIR"]
 fn recorded_beats_keep_exact_device_positions_through_song_loops() {
     let song = tracks()[0].clone();
     let g = song.grid();
