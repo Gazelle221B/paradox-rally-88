@@ -576,13 +576,11 @@ mod tests {
                     deck.seek(seek);
                     expected = seek as u128 * rate as u128;
                 }
-                if i % 113 == 0 {
-                    assert_eq!(deck.numerator, expected);
-                    let s = deck.sample();
-                    assert_eq!(s.vocals, s.bass);
-                    assert_eq!(s.vocals, s.drums);
-                    assert_eq!(s.vocals, s.other);
-                }
+                assert_eq!(deck.numerator, expected);
+                let s = deck.sample();
+                assert_eq!(s.vocals, s.bass);
+                assert_eq!(s.vocals, s.drums);
+                assert_eq!(s.vocals, s.other);
                 deck.advance();
                 expected += 48000;
                 if expected >= end {
