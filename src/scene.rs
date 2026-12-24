@@ -9,6 +9,8 @@ pub mod car;
 pub(crate) mod flash;
 mod land;
 mod look;
+pub(crate) mod neon;
+pub(crate) mod night;
 mod props;
 pub mod road;
 pub mod traffic;
@@ -249,6 +251,8 @@ pub(crate) struct Batch {
 /// このフレームに置いた物。
 #[derive(Default)]
 pub struct Stage {
+    /// 不透明な物の種類。1 は相棒、2 は街灯や店、3 は道、4 は地面。
+    pub(crate) kind: f32,
     bins: Vec<Vec<Instance>>,
     glass: Vec<(ModelId, Instance, bool)>,
 }
@@ -256,6 +260,7 @@ impl Stage {
     pub fn clear(&mut self) {
         self.bins.iter_mut().for_each(Vec::clear);
         self.glass.clear();
+        self.kind = 0.;
     }
     pub fn place(&mut self, model: ModelId, pose: Mat4) {
         if self.bins.len() <= model.0 {
@@ -263,7 +268,7 @@ impl Stage {
         }
         self.bins[model.0].push(Instance {
             pose,
-            props: Vec4::X,
+            props: Vec4::new(1., self.kind, 0., 0.),
         });
     }
     pub fn glass(&mut self, model: ModelId, pose: Mat4, props: Vec4, depth: bool) {
@@ -322,6 +327,8 @@ pub struct Live<'a> {
 
 /// 1フレームの絵に要る物の全部。
 pub struct Picture<'a> {
+    pub(crate) night: Option<night::Frame<'a>>,
+    pub(crate) photo: bool,
     pub(crate) hud: crate::hud::Hud,
     pub live: Option<Live<'a>>,
     pub camera: Camera,

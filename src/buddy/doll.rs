@@ -229,9 +229,12 @@ impl Doll {
     }
 
     pub(crate) fn place(&self, stage: &mut Stage, car: Mat4, p: Pose) {
+        stage.place(self.seats, car);
+        self.rider(stage, car, p);
+    }
+    pub(crate) fn rider(&self, stage: &mut Stage, car: Mat4, p: Pose) {
         let j = joints(p);
         let era = usize::from(p.ancient);
-        stage.place(self.seats, car);
         stage.place(self.suit[era], car * j.torso);
         stage.place(self.head, car * j.head);
         for i in 0..2 {

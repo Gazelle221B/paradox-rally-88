@@ -1,0 +1,144 @@
+//! 最終直線の歩道と店の並び。見える範囲が変わっても、走る位置は Track が決める。
+use super::{Mesh, ModelId, Models, Paint, Stage, neon, pose, vec3};
+use glam::{Mat4, Vec3, Vec4};
+use rally::track::Track;
+
+pub(crate) struct Street {
+    signs: Vec<ModelId>,
+    pub blocks: Vec<Mat4>,
+    pub lights: Vec<(Vec3, Vec3, f32)>,
+    start: f64,
+}
+pub(crate) struct Frame<'a> {
+    pub street: &'a Street,
+    pub car: Mat4,
+    pub steer: f32,
+    pub spin: f32,
+    pub open: bool,
+    pub straight: bool,
+    pub reflect: bool,
+    pub plane: Vec4,
+    pub sky: f32,
+}
+impl Street {
+    pub fn new(track: &Track, models: &mut Models) -> Self {
+        let start = track
+            .sections()
+            .iter()
+            .find(|s| s.zone.final_straight)
+            .expect("最終直線")
+            .start;
+        let mut street = neon::street(track);
+        let mut blocks = Vec::new();
+        for side in [1., -1.] {
+            for j in 0..8 {
+                let s = start + 29. + j as f64 * 31.6 + if side < 0. { 3. } else { 0. };
+                let mut mesh = Mesh::default();
+                let place = |d: f64, n: f64| pose(&track.place(s + d, side * n));
+                let front = place(if side > 0. { 0. } else { 30. }, 11.8);
+                let flip = if side > 0. {
+                    Mat4::IDENTITY
+                } else {
+                    Mat4::from_rotation_y(std::f32::consts::PI)
+                };
+                blocks.push(front * Mat4::from_translation(Vec3::Y * 0.08) * flip);
+                // 歩道の継ぎ目、排水溝、店の足元の明かり。
+                for k in 0..10 {
+                    let d = (f64::from(k) + 0.5) * 3.16;
+                    let pavement = place(d, 10.) * Mat4::from_translation(Vec3::Y * -0.07);
+                    mesh.cuboid(
+                        &pavement,
+                        Vec3::new(2.85, 0.15, 1.566),
+                        Paint::matte([104, 101, 107]),
+                    );
+                    mesh.cuboid(
+                        &(place(d, 7.27) * Mat4::from_translation(Vec3::Y * 0.084)),
+                        Vec3::new(0.055, 0.013, 1.56),
+                        Paint::matte([195, 187, 158]),
+                    );
+                }
+                // 店の裏の、窓の明かりだけ見える建物。高さを左右で変える。
+                for k in 0..2 {
+                    let d = 6. + k as f64 * 16.;
+                    let h = 9. + ((j * 3 + k * 5 + if side < 0. { 4 } else { 0 }) % 8) as f32;
+                    let foot = place(d, 26.) * Mat4::from_translation(Vec3::Y * (h - 1.));
+                    mesh.cuboid(
+                        &foot,
+                        Vec3::new(6., h, 7.2),
+                        Paint {
+                            material: 8,
+                            ..Paint::matte([56, 63, 83])
+                        },
+                    );
+                }
+                street.push(mesh);
+            }
+        }
+        let signs = street.iter().map(|m| models.add(m, true)).collect();
+        Self {
+            signs,
+            blocks,
+            lights: neon::lights(track),
+            start,
+        }
+    }
+    pub fn place(&self, stage: &mut Stage) {
+        stage.kind = 2.;
+        for &id in &self.signs {
+            stage.place(id, Mat4::IDENTITY);
+        }
+        stage.kind = 0.;
+    }
+    pub fn frame(
+        &self,
+        track: &Track,
+        s: f64,
+        car: Mat4,
+        state: &rally::car::Car,
+        open: bool,
+    ) -> Frame<'_> {
+        let distance = track.wrap(s - self.start);
+        let straight = distance < track.length() - self.start;
+        let at = track.place(s + 6., 0.);
+        let up = vec3(at.up).normalize();
+        let plane = up.extend(-up.dot(vec3(at.position)));
+        let under = (1. - ((distance as f32 - 12.).abs() - 4.).max(0.) / 7.).clamp(0., 1.);
+        Frame {
+            street: self,
+            car,
+            steer: state.steer as f32,
+            spin: (state.dist / 0.295).rem_euclid(std::f64::consts::TAU) as f32,
+            open,
+            straight,
+            plane,
+            sky: 1. - under * 0.66,
+            reflect: up.y > 0.997 && distance < 340.,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reflection_plane_follows_road_and_drops_out_on_banks() {
+        let track = Track::new(&rally::tuning::Table::load().unwrap().tuning().unwrap()).unwrap();
+        let street = Street::new(&track, &mut Models::default());
+        let race = crate::start::Start::load().unwrap().race().unwrap();
+        let s = street.start + 65.;
+        let frame = street.frame(&track, s, Mat4::IDENTITY, race.car(), false);
+        assert!(frame.straight && frame.reflect);
+        assert!(
+            frame
+                .plane
+                .dot(vec3(track.place(s + 6., 0.).position).extend(1.))
+                .abs()
+                < 0.001
+        );
+        assert!(
+            !street
+                .frame(&track, 500., Mat4::IDENTITY, race.car(), false)
+                .reflect
+        );
+    }
+}

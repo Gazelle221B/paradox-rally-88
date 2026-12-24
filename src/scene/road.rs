@@ -73,7 +73,9 @@ impl Course {
         let Some(built) = self.built.iter().find(|b| b.era == era) else {
             return;
         };
+        stage.kind = 4.;
         stage.place(built.land, Mat4::IDENTITY);
+        stage.kind = 3.;
         for chunk in &built.chunks {
             // 影の絵は四角なので、角まで届く長さで見る。
             let shades = chunk.center.distance(focus) < chunk.radius + SHADE_REACH * 1.5;
@@ -81,6 +83,7 @@ impl Course {
                 stage.place(chunk.model, Mat4::IDENTITY);
             }
         }
+        stage.kind = 0.;
     }
 }
 
@@ -156,7 +159,14 @@ fn surface(mesh: &mut Mesh, a: &CrossSection, b: &CrossSection, i: usize, look: 
             Surface::Road => {
                 let mut band = |left: [f64; 2], right: [f64; 2], paint: Paint| {
                     let edge = |n: [f64; 2]| [across(&from.points, n[0]), across(&to.points, n[1])];
-                    mesh.face(upward(edge(left), edge(right)), paint);
+                    let mat = if look.road.contains(&paint) { 6 } else { 7 };
+                    mesh.face(
+                        upward(edge(left), edge(right)),
+                        Paint {
+                            material: mat,
+                            ..paint
+                        },
+                    );
                 };
                 let half = [a.half_width, b.half_width];
                 if i < 2 {
