@@ -1,5 +1,6 @@
 //! Offline packaging of authorized, existing song stems. Requires ffmpeg and ffprobe.
 #![forbid(unsafe_code)]
+mod course;
 mod voice;
 
 use serde_json::Value;
@@ -28,8 +29,9 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<()> {
         [cmd, folder] if cmd == "song" => song(Path::new(folder), Path::new(folder)),
         [cmd, folder, output] if cmd == "song" => song(Path::new(folder), Path::new(output)),
         [cmd, input] if cmd == "check" => check(Path::new(input)),
+        [cmd, output] if cmd == "course" => course::write(Path::new(output)),
         [cmd, folder, output] if cmd == "voice" => voice::pack(Path::new(folder), Path::new(output)),
-        _ => Err("usage: bake song <folder> [output-directory] | bake voice <folder> <companion.pak> | bake check <pak>".into()),
+        _ => Err("usage: bake song <folder> [output-directory] | bake voice <folder> <companion.pak> | bake course <course.glb> | bake check <pak>".into()),
     }
 }
 
