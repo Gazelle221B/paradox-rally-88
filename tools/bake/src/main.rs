@@ -1,6 +1,7 @@
 //! Offline packaging of authorized, existing song stems. Requires ffmpeg and ffprobe.
 #![forbid(unsafe_code)]
 mod course;
+pub mod tex;
 mod voice;
 
 use serde_json::Value;

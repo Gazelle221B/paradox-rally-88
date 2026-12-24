@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "hdr", "exr"] }
+intel_tex_2 = "=0.5.0"
+glam = "=0.30.10"
 rally = { path = "../../crates/rally" }
 pak = { path = "../../crates/pak" }
 serde_json = "=1.0.157"
