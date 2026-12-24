@@ -9,6 +9,7 @@ pub mod tuning;
 pub mod assist;
 pub mod car;
 pub mod envelope;
+pub mod ghosts;
 pub mod lap;
 pub mod mishap;
 pub mod nitro;
@@ -17,6 +18,7 @@ pub mod rail;
 pub mod record;
 pub mod rng;
 pub mod sweep;
+pub mod train;
 pub mod wire;
 
 use assist::{Assist, Help};

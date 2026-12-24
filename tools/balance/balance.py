@@ -128,8 +128,15 @@ def _knobs():
             P["RANGE"], P["TARGET_V"], P["CONTACT"], P["GRACE"], P["RELINK"], P["REAPPEAR_T"], P["REAPPEAR_D"], P["REAPPEAR_MAX"],
             P["NO_REAPPEAR"], T.CAR["a0"], T.CAR["vtop"], T.V88, HZ)
 
+def _state(done, cars, train, queue, bars, nit, off, lock):
+    """record に入れる状態。done = 終わった回数。絶対の回で持つ値(back、lock)は、残りの回数に直す。"""
+    return dict(cars=[dict(state=c["st"], pos=c["s"], wait=c["wait"], energy=c["energy"], respawns=c["re"], miss_at=c["miss"],
+                           arrived=c["arrived"], back_in=max(0, c["back"] - done)) for c in cars],
+                train=[c["k"] for c in train], queue=[c["k"] for c in queue],
+                gauge=bars, nitro_left=nit, off=off, relink_in=max(0, lock - done))
+
 def simulate(plan="CCCC", bars0=0.0, era=ERA80, line_loss=0.0, release=(), after="relink", miss=None, n_fixed=None,
-             policy=DEFAULT_POLICY, use_nitro=True, free=None, last_lap=False, v_start=None, log=None, trace=None, script=None):
+             policy=DEFAULT_POLICY, use_nitro=True, free=None, last_lap=False, v_start=None, log=None, trace=None, script=None, record=None):
     """1周を、毎秒 60 回の更新で走る。
     plan: 4台それぞれの扱い。'C'=連結する / 'S'=弾く(smash_on の直線で射程に入ったら焚く。それまでは合わせない)
           / 'X'=弾く(射程に入ったらどこでもすぐ焚く)/ '-'=見送る / '.'=その過去車はいない(1台だけを比べるとき用)。
@@ -144,8 +151,9 @@ def simulate(plan="CCCC", bars0=0.0, era=ERA80, line_loss=0.0, release=(), after
     log: リストを渡すと、出来事(秒、位置、区間、内容)を入れる
     trace: リストを渡すと、1回ごとの (回, 自車の位置, 速度, 連結数, [(状態, 位置, 待ちの回数, 残り)…], ゲージ) を入れる
     script: {回: 'nitro'} を渡すと、方針を使わず、その回にだけニトロを押す(更新順の確かめ用)
+    record: リストを渡すと、周の始めの状態と、1回ごとの入力・状態を入れる(形は trace.py の先頭)
     """
-    cacheable = log is None and trace is None and script is None
+    cacheable = log is None and trace is None and script is None and record is None
     gkey, (la, lo) = _grips(era)
     if cacheable:
         key = (plan, round(bars0, 9), gkey, era[2], line_loss, tuple(release), after, tuple(miss) if miss else None, n_fixed,
@@ -188,12 +196,16 @@ def simulate(plan="CCCC", bars0=0.0, era=ERA80, line_loss=0.0, release=(), after
         if log is not None:
             log.append(((tick + 1) * DT, pos, SEG_ID[k], text))
 
+    if record is not None:
+        record.append(_state(0, cars, train, queue, bars, nit, off, lock))
     while True:
         while k + 1 < N and SEG0[k + 1] <= s:
             k += 1
         sid = SEG_ID[k]
         aligned = (not gave_up) and (sid not in release)
         n = len(train)
+        if record is not None:
+            fit, used0 = [aligned and c["plan"] == 'C' for c in cars], used
         if dirty:
             quiet = True
             for c in cars:
@@ -444,6 +456,9 @@ def simulate(plan="CCCC", bars0=0.0, era=ERA80, line_loss=0.0, release=(), after
         dist[n_move if n_move < 4 else 4] += dM
         if trace is not None:
             trace.append((tick, sn, vn, len(train), [(c["st"], c["s"], c["wait"], c["energy"]) for c in cars], bars))
+        if record is not None:
+            record.append({"in": dict(progress=sn, d=dM, fit=fit, in_band=aligned, nitro=used > used0),
+                           "out": _state(tick + 1, cars, train, queue, bars, nit, off, lock)})
         s, v = sn, vn
         tick += 1
 
