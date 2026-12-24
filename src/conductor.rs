@@ -1,5 +1,6 @@
 //! 走りと音の受け渡し。音の印は発進、再開、トンネル出口の回だけを選ぶ。
 //! 走っている間の1回は、音の速さや機器にかかわらず常に1/60秒。
+mod calls;
 mod music;
 mod position;
 #[cfg(test)]
@@ -39,6 +40,7 @@ pub struct Conductor {
     clicks_ms: VecDeque<f64>,
     dropped: u32,
     music: music::Music,
+    calls: calls::Guide,
     seed: u64,
     songs: [u8; 2],
 }
@@ -67,6 +69,7 @@ impl Conductor {
             clicks_ms: VecDeque::with_capacity(120),
             dropped: 0,
             music: music::Music::default(),
+            calls: calls::Guide::default(),
             seed: 88,
             songs: [0, 1],
         }
@@ -106,6 +109,7 @@ impl Conductor {
                 self.audio_lap = 0;
                 self.origin_exit = None;
                 self.music = music::Music::default();
+                self.calls = calls::Guide::default();
             }
             self.invalidate();
         }
@@ -374,6 +378,9 @@ impl Conductor {
         }
         let pan = |n: f64| (-n as f32 * 0.15).clamp(-0.8, 0.8);
         for event in race.events() {
+            if let Some((when, cue)) = self.calls.select(event.kind, self.time) {
+                self.scheduled(when, Command::Call(cue), None);
+            }
             match event.kind {
                 EventKind::Gate(p) => self.gate(race, p, 0),
                 EventKind::NitroFired => self.hit(HitKind::Nitro, 0.),

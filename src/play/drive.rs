@@ -1,6 +1,6 @@
 //! 描く速さと走る速さを切り離す。機器や画面の時刻は rally に渡さない。
 use super::input::Input;
-use crate::buddy::{Heard, Show};
+use crate::buddy::Show;
 use crate::conductor::{COUNT_SECONDS, Conductor};
 use crate::{scene::car::Ride, start::Start};
 use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
@@ -215,16 +215,8 @@ impl Drive {
             }
         }
         if self.count == 0 {
-            let (links, live, _, _) = self.audio.music_view();
-            let (serial, phase, mouth) = self.audio.passenger();
-            let heard = Heard {
-                links,
-                live,
-                serial,
-                phase,
-                mouth,
-            };
-            self.show.advance(dt, heard, &self.race);
+            let paper = self.show.advance(dt, self.audio.passenger(), &self.race);
+            self.audio.movement(self.show.pose.lean, paper);
         }
         self.audio.engine(&self.race, self.throttle);
     }

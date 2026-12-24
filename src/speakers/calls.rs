@@ -10,6 +10,16 @@ fn decode(bytes: &[u8]) -> Result<Arc<CallBank>, String> {
         return Err("companion pack exceeds its budget".into());
     }
     let pak = pak::Pak::parse(bytes)?;
+    if pak.entries().is_empty()
+        || pak.entries().iter().any(|e| {
+            e.len() > 2 * 1024 * 1024
+                || !sound::Call::ALL
+                    .iter()
+                    .any(|cue| e.name == format!("voice/{}/01.ogg", cue.name()))
+        })
+    {
+        return Err("companion pack must contain known clips only".into());
+    }
     CallBank::read(|name| pak.find(name).map(|entry| pak.read(entry)).transpose()).map(Arc::new)
 }
 
@@ -72,6 +82,8 @@ mod tests {
     #[test]
     fn malformed_and_oversized_banks_fail() {
         assert!(decode(b"broken").is_err());
+        let unrelated = pak::build(&[("misc.ogg", b"other".as_slice())], 0).unwrap();
+        assert!(decode(&unrelated).is_err());
         assert!(decode(&vec![0; LIMIT + 1]).is_err());
     }
 }

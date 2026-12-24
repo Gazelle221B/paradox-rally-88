@@ -229,7 +229,7 @@ fn state(order: &ScheduledCommand) -> Option<u8> {
 }
 
 fn is_hit(order: &ScheduledCommand) -> bool {
-    matches!(order.command, Command::Hit { .. })
+    matches!(order.command, Command::Hit { .. } | Command::Call(_))
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -255,6 +255,22 @@ mod tests {
         pan: 0.0,
         gain: 1.0,
     };
+
+    #[test]
+    fn stalled_device_forgets_old_directions_and_paper() {
+        let mut backlog = Backlog(Vec::with_capacity(ORDERS));
+        for command in [
+            START,
+            Command::Call(sound::Call::Left),
+            Command::Call(sound::Call::Paper),
+            HIT,
+        ] {
+            backlog.add(order(None, command));
+        }
+        backlog.forget_hits();
+        assert_eq!(backlog.0.len(), 1);
+        assert_eq!(backlog.0[0].command, START);
+    }
 
     /// 試験が動かす機器。取った音を、取った数の位置に並べる。
     struct Device {

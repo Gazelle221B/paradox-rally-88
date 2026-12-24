@@ -129,7 +129,9 @@ impl Show {
         p.beat = music.phase;
         p.blink = (self.clock + 0.4) % 3.7 < 0.10;
         p.startled = self.startled > 0.;
-        p.mouth += (music.mouth - p.mouth) * (1. - (-dt / 0.04).exp());
+        // 歌の弱い母音も 256px の枠で読めるよう、静かな部分を持ち上げる。
+        let opening = (music.mouth * 2.).sqrt().min(1.);
+        p.mouth += (opening - p.mouth) * (1. - (-dt / 0.04).exp());
         let full = reach && music.links == 4 && p.lean > 0.5;
         let new_page = full
             && self
