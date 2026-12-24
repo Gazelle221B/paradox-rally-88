@@ -43,7 +43,10 @@ impl Running {
             .map_err(|e| e.to_string())?;
         let ctx = block(Context::request(&instance, Some(&surface)))?;
         let mut models = Models::default();
-        let play = Play::new(&mut models, options.start.clone())?;
+        let mut play = Play::new(&mut models, options.start.clone())?;
+        if options.start.pilot.is_some() || options.start.gate_entry.is_some() {
+            play.begin();
+        }
         let screen = Screen::new(ctx, surface, models, window.inner_size().into())?;
         let (w, h) = screen.size();
         println!("{w}x{h} adapter=\"{}\"", screen.adapter());

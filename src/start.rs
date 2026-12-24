@@ -1,11 +1,19 @@
 //! 窓とブラウザから同じ条件で試走するための設定。
-use rally::{track::Era, tuning::Table};
+#[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+use rally::pilot::{Pilot, Skill};
+use rally::{assist::Assist, track::Era, tuning::Table};
 
 #[derive(Clone)]
 pub struct Start {
     pub table: Table,
     pub era: Era,
     pub mute: bool,
+    pub assist: Assist,
+    pub first88: bool,
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub pilot: Option<Skill>,
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub seed: u64,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub gate_entry: Option<GateEntry>,
 }
@@ -23,6 +31,12 @@ impl Start {
             table: Table::load()?,
             era: Era::Y1980,
             mute: false,
+            assist: Assist::Easy,
+            first88: true,
+            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+            pilot: None,
+            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+            seed: 88,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             gate_entry: None,
         })
@@ -45,7 +59,14 @@ impl Start {
                 entry.mph * rally::tuning::MPH,
             );
         }
-        rally::Race::new(tuning, self.era)
+        let mut race = rally::Race::new(tuning, self.era)?;
+        race.set_assist(self.assist, self.first88);
+        Ok(race)
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pub fn driver(&self) -> Option<Pilot> {
+        self.pilot.map(|skill| Pilot::new(skill, self.seed))
     }
 
     /// S-3 と同じ、最終直線に入ってからのアクセルとニトロだけを操作する。
@@ -91,6 +112,34 @@ impl Start {
                 self.table.set("周回", f64::from(n))?;
             }
             "car" if value == "2" => {}
+            "assist" => {
+                self.assist = match value {
+                    "easy" => Assist::Easy,
+                    "normal" => Assist::Normal,
+                    "off" => Assist::Off,
+                    _ => return Err(format!("補助は easy、normal、off のいずれかです ({value})")),
+                }
+            }
+            "first88" => {
+                self.first88 = match value {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(format!("初回の補助は on または off です ({value})")),
+                }
+            }
+            "pilot" => {
+                self.pilot = Some(match value {
+                    "ideal" => Skill::Ideal,
+                    // 腕前の幅の中央。実際の人の記録には数えない。
+                    "human" => Skill::Human(0.5),
+                    _ => return Err(format!("自動運転は ideal または human です ({value})")),
+                })
+            }
+            "seed" => {
+                self.seed = value
+                    .parse()
+                    .map_err(|_| format!("種は0以上の整数です ({value})"))?
+            }
             "scene" => {
                 self.gate_entry = Some(match value {
                     "gate-40" => GateEntry {
@@ -117,7 +166,9 @@ impl Start {
         let mut start = Self::load()?;
         start.mute = values.contains_key("mute");
         #[cfg(feature = "dev")]
-        for key in ["era", "car", "laps", "scene"] {
+        for key in [
+            "era", "car", "laps", "scene", "assist", "first88", "pilot", "seed",
+        ] {
             if let Some(value) = values.get(key).and_then(|v| v.as_str()) {
                 start.set(key, value)?;
             }
@@ -133,14 +184,21 @@ mod tests {
     #[test]
     fn 配布版ではレースの設定を上書きできない() {
         let test =
-            Start::web(r#"{"era":"ancient","laps":"1","mute":"","instrument":"on"}"#).unwrap();
+            Start::web(r#"{"era":"ancient","laps":"1","mute":"","instrument":"on","assist":"off","pilot":"ideal","first88":"off","seed":"42"}"#).unwrap();
         assert!(test.mute);
         let tuning = test.table.tuning().unwrap();
         if cfg!(feature = "dev") {
             assert_eq!(test.era, Era::Ancient);
+            assert_eq!(test.pilot, Some(Skill::Ideal));
+            assert_eq!(test.assist, Assist::Off);
+            assert!(!test.first88);
+            assert_eq!(test.seed, 42);
             assert_eq!(tuning.laps, 1);
         } else {
             assert_eq!(test.era, Era::Y1980);
+            assert!(test.pilot.is_none());
+            assert_eq!(test.assist, Assist::Easy);
+            assert!(test.first88);
             assert_eq!(
                 tuning.laps,
                 Start::load().unwrap().table.tuning().unwrap().laps

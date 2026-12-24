@@ -15,7 +15,7 @@ use crate::mishap::Cause;
 use crate::sweep;
 use crate::track::{Drift, Edge, Era, Road, Track};
 use crate::tuning::{MPH, Tuning};
-use libm::{cos, sin, tan};
+use libm::{atan, cos, sin, tan};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Car {
@@ -354,6 +354,16 @@ fn approach(from: f64, to: f64, step: f64) -> f64 {
 /// 止まっているときの 1 から、88 mph での値まで、速さに比例して狭まる。その先は狭まらない。
 pub fn steer_range(tuning: &Tuning, v: f64) -> f64 {
     1.0 - (1.0 - tuning.steer_at_88) * (v / (88.0 * MPH)).min(1.0)
+}
+
+/// 速さ `v` で、曲率 `curvature`(1/m。左が正)の線を描く舵。切り切っても足りなければ、端。
+pub fn wheel_for(tuning: &Tuning, v: f64, curvature: f64) -> f64 {
+    let angle = atan(curvature * tuning.wheelbase);
+    bounded(
+        angle / (steer_range(tuning, v) * tuning.steer_angle),
+        -1.0,
+        1.0,
+    )
 }
 
 /// ドリフト中に、曲がる力の上限に掛ける倍率。限界速度は力の平方根に比例するので、2乗する。

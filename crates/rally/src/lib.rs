@@ -6,15 +6,19 @@
 pub mod track;
 pub mod tuning;
 
+pub mod assist;
 pub mod car;
 pub mod envelope;
 pub mod lap;
 pub mod mishap;
 pub mod nitro;
+pub mod pilot;
 pub mod rail;
+pub mod rng;
 pub mod sweep;
 
-use car::{Car, bounded};
+use assist::{Assist, Help};
+use car::{Boost, Car, bounded};
 use lap::{Laps, Passage};
 use mishap::{Cause, Mishap};
 use track::{Era, Track};
@@ -115,6 +119,7 @@ pub struct Race {
     tuning: Tuning,
     track: Track,
     first: Era,
+    help: Help,
     car: Car,
     laps: Laps,
     phase: Phase,
@@ -139,6 +144,7 @@ impl Race {
             tuning,
             track,
             first,
+            help: Help::OFF,
             laps: Laps::default(),
             phase: Phase::Countdown,
             tunnel_angle: 0.0,
@@ -165,6 +171,21 @@ impl Race {
         Ok(race)
     }
 
+    /// 補助を選ぶ。`first88` は、最初のレースなら `true`(初回の88アシスト。「やさしい」だけに効く)。
+    /// 選ばなければ、補助なし。カウントを出たあとは、何も変えずに `false` を返す。
+    pub fn set_assist(&mut self, assist: Assist, first88: bool) -> bool {
+        if self.phase != Phase::Countdown {
+            return false;
+        }
+        let eras = [self.first, self.second()];
+        self.help = Help::new(assist, first88, &self.tuning, &self.track, eras);
+        true
+    }
+
+    pub fn assist(&self) -> Assist {
+        self.help.level
+    }
+
     pub fn car(&self) -> &Car {
         &self.car
     }
@@ -181,7 +202,14 @@ impl Race {
     pub fn era(&self) -> Era {
         if self.laps.number() % 2 == 1 {
             self.first
-        } else if self.first == Era::Y1980 {
+        } else {
+            self.second()
+        }
+    }
+
+    /// 1周目の時代と交互に走る、もう1つの時代。
+    fn second(&self) -> Era {
+        if self.first == Era::Y1980 {
             Era::Ancient
         } else {
             Era::Y1980
@@ -279,10 +307,12 @@ impl Race {
         // 2. 自車を動かす
         let before = self.car;
         let era = self.era();
-        let boost = nitro::burn(&mut self.car, &self.tuning);
-        let struck = self
-            .car
-            .advance(&self.tuning, &self.track, era, controls, boost);
+        let boost = nitro::burn(&mut self.car, &self.tuning).and(self.first_boost());
+        let (tuning, track) = (&self.tuning, &self.track);
+        let helped = self
+            .help
+            .controls(tuning, track, era, &self.car, *controls, boost);
+        let struck = self.car.advance(tuning, track, era, &helped, boost);
         self.stuck = if self.car.dist > before.dist {
             0
         } else {
@@ -312,6 +342,12 @@ impl Race {
         if before.nitro_left > 0 && self.car.nitro_left == 0 {
             self.emit(EventKind::NitroEnded);
         }
+    }
+
+    /// 初回の88アシストの、この回の倍率。
+    pub(crate) fn first_boost(&self) -> Boost {
+        let lap = self.laps.number();
+        self.help.boost(&self.tuning, &self.track, lap, &self.car)
     }
 
     fn settle(&mut self, cause: Cause) {

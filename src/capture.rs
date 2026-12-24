@@ -88,7 +88,7 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
     let view = texture.create_view(&Default::default());
     let mut models = Models::default();
     let mut play = Play::new(&mut models, options.start.clone())?;
-    if options.start.gate_entry.is_some() {
+    if options.start.gate_entry.is_some() || options.start.pilot.is_some() {
         play.begin();
     }
     let mut renderer = Renderer::new(&ctx, format, w, h, models);

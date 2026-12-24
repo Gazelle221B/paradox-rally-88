@@ -43,9 +43,8 @@ impl Options {
                 "--width" => options.width = number(8192)?,
                 "--height" => options.height = number(8192)?,
                 "--frames" => options.frames = Some(number(1_000_000)?),
-                "--era" | "--laps" | "--car" | "--scene" => {
-                    options.start.set(&name[2..], &value?)?
-                }
+                "--era" | "--laps" | "--car" | "--scene" | "--assist" | "--first88" | "--pilot"
+                | "--seed" => options.start.set(&name[2..], &value?)?,
                 "--tune" => {
                     let path = value?;
                     let json = std::fs::read_to_string(&path)

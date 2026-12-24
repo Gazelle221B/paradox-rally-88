@@ -18,6 +18,8 @@ pub(super) struct Drive {
     pub practice: bool,
     pub elapsed: f32,
     start: Start,
+    #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+    pilot: Option<rally::pilot::Pilot>,
     previous: Car,
     sub_tick: f64,
     tunnel: u16,
@@ -44,6 +46,8 @@ impl Drive {
             ready: true,
             paused: false,
             practice: false,
+            #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+            pilot: start.driver(),
             race,
             start,
         })
@@ -52,6 +56,7 @@ impl Drive {
     /// キー、クリック、またはパッドの Start。リトライでも調整値を引き継ぐ。
     pub fn begin(&mut self) {
         if self.race.phase() == Phase::Finished {
+            self.start.first88 = false;
             *self = Self::new(self.start.clone()).expect("受け付けた開始条件");
         }
         if self.ready || self.paused {
@@ -151,7 +156,11 @@ impl Drive {
         self.previous = *self.race.car();
         let before = self.race.phase();
         #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
-        let controls = self.start.scene_input(&self.race).unwrap_or(controls);
+        let controls = self
+            .start
+            .scene_input(&self.race)
+            .or_else(|| self.pilot.as_mut().map(|p| p.controls(&self.race)))
+            .unwrap_or(controls);
         self.race.step(controls);
         if before == Phase::Running
             && matches!(self.race.phase(), Phase::Tunnel | Phase::Finished)
@@ -206,10 +215,20 @@ impl Drive {
 
     pub fn observe(&self) -> Value {
         let c = self.race.car();
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        let pilot = self.pilot.is_some();
+        #[cfg(all(target_arch = "wasm32", not(feature = "dev")))]
+        let pilot = false;
         let laps = self.race.laps();
         let road = self.race.track().road(self.race.era(), c.s);
         json!({
             "phase": self.state(), "lap": laps.number(),
+            "pilot": pilot, "assist": match self.race.assist() {
+                rally::assist::Assist::Easy => "easy",
+                rally::assist::Assist::Normal => "normal",
+                rally::assist::Assist::Off => "off",
+            },
+            "first88": self.start.first88 && self.race.assist() == rally::assist::Assist::Easy && laps.number() == 1,
             "warped": self.warped, "tunnelTurn": self.race.tunnel_angle(),
             "length": self.race.track().length(),
             "result": self.finish_time >= 2., "clockMillis": self.hud().total_millis,
@@ -248,6 +267,27 @@ mod tests {
         assert_eq!(drive.state(), "running");
         assert_eq!(drive.race.laps().ticks(), 0);
         drive
+    }
+
+    #[test]
+    fn 自動運転も入力だけで五周通り_やり直しに初回の上乗せは無い() {
+        let mut start = Start::load().unwrap();
+        start.set("pilot", "ideal").unwrap();
+        let mut d = Drive::new(start).unwrap();
+        assert_eq!(d.observe()["first88"], true);
+        d.begin();
+        for _ in 0..30000 {
+            d.advance(DT);
+            if d.race.phase() == Phase::Finished {
+                break;
+            }
+        }
+        assert_eq!(d.race.phase(), Phase::Finished);
+        assert!(d.race.last_mishap().is_none());
+        assert_eq!(d.warped, 31);
+        d.begin();
+        assert_eq!(d.race.laps().number(), 1);
+        assert_eq!(d.observe()["first88"], false);
     }
 
     #[test]
