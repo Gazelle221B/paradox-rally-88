@@ -112,24 +112,25 @@ impl Notes {
     }
 }
 
-/// 車と障害物を読み取るだけ。現在の速度を保ち、現在の舵を固定してなぞる。
-pub fn peril(t: &Tuning, track: &Track, era: Era, car: &Car, field: &Field) -> bool {
+/// 実車の舵角とペダルを保って、車のコピーだけを進める。これから押すキーは使わない。
+pub fn peril(
+    t: &Tuning,
+    track: &Track,
+    era: Era,
+    car: &Car,
+    field: &Field,
+    mut held: Controls,
+    boost: Boost,
+) -> bool {
     if car.blackout > 0 {
         return false;
     }
+    held.steer = car.steer;
+    held.analog = true;
     let mut future = *car;
     for _ in 0..t.peril_ticks {
-        let road = track.road(era, future.s);
-        let pedals = future.pedals_for(t, &road, Boost::NONE, car.v);
-        let controls = Controls {
-            throttle: pedals.throttle(),
-            brake: pedals.brake(),
-            steer: car.steer,
-            analog: true,
-            drift: car.slip != 0.,
-            ..Controls::default()
-        };
-        let step = future.steer_for(t, track, era, &controls, Boost::NONE);
+        let extra = crate::nitro::burn(&mut future, t).and(boost);
+        let step = future.steer_for(t, track, era, &held, extra);
         if sweep::trace(t, track, era, &future, &step).is_some()
             || field.trace(t, &future, &step).is_some()
         {
@@ -145,7 +146,9 @@ pub fn peril(t: &Tuning, track: &Track, era: Era, car: &Car, field: &Field) -> b
         {
             return true;
         }
-        future.apply(track, &step);
+        let road = track.road(era, future.s);
+        future.move_along(track, &step);
+        sweep::limit_verge(&mut future, t, &road);
     }
     false
 }
@@ -158,6 +161,9 @@ mod tests {
         let track = Track::new(&t).unwrap();
         let f = Field::new(&t, &track, Era::Y1980);
         (t, track, f)
+    }
+    fn coasting(t: &Tuning, track: &Track, era: Era, car: &Car, f: &Field) -> bool {
+        peril(t, track, era, car, f, Controls::default(), Boost::NONE)
     }
     fn single(s: f64) -> Notes {
         Notes {
@@ -247,10 +253,10 @@ mod tests {
             ..Car::at(&track, o.s - 5., 20., 0.)
         };
         let original = c;
-        assert!(peril(&t, &track, Era::Y1980, &c, &f));
+        assert!(coasting(&t, &track, Era::Y1980, &c, &f));
         assert_eq!(c, original);
         let safe = Car::at(&track, 0., 0., 0.);
-        assert!(!peril(&t, &track, Era::Y1980, &safe, &f));
+        assert!(!coasting(&t, &track, Era::Y1980, &safe, &f));
     }
 
     #[test]
@@ -260,9 +266,44 @@ mod tests {
         let mut c = Car::at(&track, 10., 10., 0.);
         c.psi = std::f64::consts::FRAC_PI_2;
         c.n = edge - 1.;
-        assert!(peril(&t, &track, Era::Y1980, &c, &f));
+        assert!(coasting(&t, &track, Era::Y1980, &c, &f));
         c.n = edge - 4.;
-        assert!(!peril(&t, &track, Era::Y1980, &c, &f));
+        assert!(!coasting(&t, &track, Era::Y1980, &c, &f));
+    }
+
+    #[test]
+    fn held_pedals_and_remaining_nitro_change_only_the_forecast() {
+        let (t, track, f) = setup();
+        let era = Era::Y1980;
+        let edge = track.road(era, 10.).half_width - t.car_width / 2.;
+        let mut c = Car::at(&track, 10., 10., 0.);
+        c.psi = std::f64::consts::FRAC_PI_2;
+        // 等速ならちょうど予測の終わりに壁に届く。踏み続けた場合だけ届くこと。
+        c.n = edge - c.v * f64::from(t.peril_ticks) / t.hz;
+        let gas = Controls {
+            throttle: 1.,
+            steer: 1.,
+            ..Controls::default()
+        };
+        let brake = Controls { brake: 1., ..gas };
+        let predicted = |car: &Car, held| peril(&t, &track, era, car, &f, held, Boost::NONE);
+        assert!(predicted(&c, gas));
+        assert!(!predicted(&c, brake));
+        // 実車の舵角は0のまま。コピーのニトロは残り回数を超えて効かない。
+        let mut sustained = false;
+        for _ in 0..200 {
+            c.n -= 0.01;
+            c.nitro_left = 1;
+            if predicted(&c, gas) {
+                continue;
+            }
+            c.nitro_left = t.peril_ticks;
+            let before = c;
+            sustained = predicted(&c, gas);
+            assert_eq!(c, before);
+            break;
+        }
+        assert!(sustained);
     }
 
     #[test]
@@ -279,7 +320,7 @@ mod tests {
         t.narrow_width = track.road(era, start + pair[1].length / 2.).half_width * 2.;
         let near = Car::at(&track, start - 2., 10., 0.);
         let far = Car::at(&track, start - 5., 10., 0.);
-        assert!(peril(&t, &track, era, &near, &f));
-        assert!(!peril(&t, &track, era, &far, &f));
+        assert!(coasting(&t, &track, era, &near, &f));
+        assert!(!coasting(&t, &track, era, &far, &f));
     }
 }

@@ -460,6 +460,9 @@ impl Race {
         {
             self.emit(EventKind::Speed80);
         }
+        if self.arcade.is_some() && self.phase == Phase::Running && passage.is_none() {
+            self.forecast(helped);
+        }
     }
 
     /// 初回の88アシストの、この回の倍率。
