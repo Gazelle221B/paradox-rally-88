@@ -116,7 +116,7 @@ pub struct Blend {
     first_beat: Option<f64>,
     low: [Frame; 2],
     mid: [Frame; 2],
-    failure_low: Frame,
+    withdrawing: bool,
     echo: Vec<Frame>,
     echo_head: usize,
 }
@@ -145,7 +145,7 @@ impl Blend {
             first_beat: None,
             low: [[0.0; 2]; 2],
             mid: [[0.0; 2]; 2],
-            failure_low: [0.0; 2],
+            withdrawing: false,
             echo: vec![[0.0; 2]; rate as usize * 2],
             echo_head: 0,
         }
@@ -185,6 +185,13 @@ impl Blend {
     }
 
     pub fn begin(&mut self, kind: BlendKind) {
+        self.withdrawing = kind == BlendKind::Failure;
+        self.first_beat = None;
+        if self.withdrawing {
+            // Keep the real outgoing mix (including FFT overlap and filter
+            // history). Fade its contribution out before changing decks at Exit.
+            return;
+        }
         self.kind = Some(kind);
         self.lab_warm = false;
         self.output.fill([0.0; 2]);
@@ -192,14 +199,17 @@ impl Blend {
         self.spin_position = 0.0;
         self.spin_low = [0.0; 2];
         self.elapsed = 0;
-        self.first_beat = None;
         self.echo.fill([0.0; 2]);
         self.echo_head = 0;
-        self.failure_low = [0.0; 2];
+    }
+
+    pub(crate) fn lab_active(&self) -> bool {
+        self.kind == Some(BlendKind::Lab)
     }
 
     /// Return to current-PCM bypass. Continue feeding the newly active deck.
     pub fn finish(&mut self) {
+        self.withdrawing = false;
         self.kind = None;
         self.output.fill([0.0; 2]);
         self.lab_warm = false;
@@ -207,6 +217,7 @@ impl Blend {
 
     /// Clear history after a seek.
     pub fn reset(&mut self) {
+        self.withdrawing = false;
         self.kind = None;
         self.frame = 0;
         self.output.fill([0.0; 2]);
@@ -293,20 +304,7 @@ impl Blend {
                 self.echo[self.echo_head] = mixed;
                 self.echo_head = (self.echo_head + 1) % self.echo.len();
             }
-            Some(BlendKind::Failure) => {
-                let opening = ((beats - 4.0) / 16.0).clamp(0.0, 1.0) as f32;
-                let alpha =
-                    1.0 - (-2.0 * PI * (250.0 * 80.0_f32.powf(opening)) / self.rate as f32).exp();
-                for c in 0..2 {
-                    self.failure_low[c] += alpha * (b[c] - self.failure_low[c]);
-                    mixed[c] = if beats < 4.0 {
-                        a[c] + (b[c] - a[c]) * p * (1.0 - beats as f32 / 4.0)
-                    } else {
-                        self.failure_low[c]
-                    };
-                }
-            }
-            None => {}
+            Some(BlendKind::Failure) | None => {}
         }
         if self.kind.is_some() && p >= 1.0 {
             mixed = b;
@@ -319,11 +317,20 @@ impl Blend {
         self.remember(a);
         self.elapsed = self.elapsed.saturating_add(1);
         self.frame = self.frame.wrapping_add(1);
-        if p <= 0.0 || p >= 1.0 || self.kind != Some(BlendKind::Lab) {
+        let wet = if p <= 0.0 || p >= 1.0 || self.kind != Some(BlendKind::Lab) {
             result
         } else {
             [result[0] + correction[0], result[1] + correction[1]]
+        };
+        if !self.withdrawing {
+            return wet;
         }
+        if beats >= 4.0 {
+            self.finish();
+            return a;
+        }
+        let t = (beats / 4.) as f32;
+        std::array::from_fn(|c| wet[c] + (a[c] - wet[c]) * t)
     }
 
     fn history_at(&self, offset: f64) -> Frame {
@@ -422,6 +429,24 @@ mod tests {
                     [0.0; 2]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn miss_retires_the_existing_mix_without_a_step_at_gate_or_fourth_beat() {
+        for p in [0., 0.5] {
+            let mut x = Blend::new(48000);
+            let a = [0.5, -0.25];
+            let b = [0.; 2];
+            x.begin(BlendKind::CutIn);
+            x.process(a, b, p, 0.124999);
+            let before = x.process(a, b, p, 0.125);
+            x.begin(BlendKind::Failure);
+            assert_eq!(x.process(a, b, p, 0.125001), before);
+            let last = x.process(a, b, p, 4.125);
+            assert_eq!(x.process(a, b, p, 4.125001), a);
+            assert!((last[0] - a[0]).abs() < 0.00001);
+            assert_eq!(x.process(a, b, p, 4.5), a);
         }
     }
 

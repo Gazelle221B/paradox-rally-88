@@ -38,6 +38,10 @@ pub enum MarkKind {
     },
     /// Links a device frame to the 48 kHz song sample position.
     Anchor { song_sample: u64 },
+    /// The vocal envelope starts moving at this frame, on the beat grid.
+    Stage { links: u8 },
+    /// Instant loss cue, independent of the next vocal change.
+    Break,
     /// Announces a start/resume/tunnel plan. `exit_frame` is `None` while waiting for `Release`.
     Plan {
         kind: ExitKind,

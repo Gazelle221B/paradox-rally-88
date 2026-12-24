@@ -11,6 +11,7 @@ use std::{
 
 type Result<T> = std::result::Result<T, String>;
 const MAX_PAK: u64 = 48 * 1024 * 1024;
+const MAX_SONG: usize = 12_000_000;
 const MAX_FRAMES: u64 = 270 * 48_000;
 const MAX_META: u64 = 2 * 1024 * 1024;
 
@@ -196,7 +197,12 @@ fn song(folder: &Path, output: &Path) -> Result<()> {
                     "-c:a",
                     "libvorbis",
                     "-b:a",
-                    if role == "bass" { "64k" } else { "128k" },
+                    match (sources.len(), role.as_str()) {
+                        (2, "vocals") => "192k",
+                        (2, "backing") => "256k",
+                        (_, "bass") => "64k",
+                        _ => "128k",
+                    },
                 ])
                 .arg(&encoded),
         )?;
@@ -254,6 +260,9 @@ fn validate(bytes: &[u8]) -> Result<()> {
         pak.read(entry)?;
     }
     if pak.find("song.json").is_some() {
+        if bytes.len() > MAX_SONG {
+            return Err("song exceeds the 12 MB loading budget".into());
+        }
         sound::deck::Track::read(|name| {
             pak.read(pak.find(name).ok_or_else(|| format!("missing {name}"))?)
         })?;

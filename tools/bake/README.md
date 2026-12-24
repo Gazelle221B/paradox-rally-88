@@ -11,7 +11,9 @@ cargo run --release -p bake -- check G:\AssetBankWork\pr88\packs\song-eighties.p
 
 `song.json` の `stems` は `vocals` と `backing`、または `vocals`、`bass`、`drums`、`other` の組です。ファイル名は同じフォルダ内の `.flac` を指定します。形式の詳細は [音の技術設計](../../docs/tech/audio.md#曲のデータ)にあります。
 
-歌・太鼓・その他・伴奏はステレオ128 kbps、低音はモノラル64 kbpsの48 kHz Ogg Vorbisへ変換します。pakには元の `song.json`、`<役割>.ogg`、歌の大きさを20 msずつ測ったJSON配列 `vocal-level` を入れます。大きさはモノラルにまとめた歌のRMSを255倍して整数に丸め、0〜255に収めた値です。
+48 kHz の Ogg Vorbis に変換します。2本のときは歌を 192 kbps、伴奏を 256 kbps にします。4本のときは歌・太鼓・その他を各 128 kbps、低音だけをモノラル 64 kbps にします。合計はどちらも 448 kbps です。曲の pak が 12 MB を超えたら書き出しを止めます。
+
+pak には元の `song.json`、`<役割>.ogg`、歌の大きさを20 msずつ測ったJSON配列 `vocal-level` を入れます。大きさはモノラルにまとめた歌のRMSを255倍して整数に丸め、0〜255に収めた値です。
 
 `bake check` は48 MiBの予算、項目ごとの展開とCRC32、曲のメタデータ、Oggの復号と音源間のフレーム数を検査します。他の種類の pak は項目の一覧とCRC32まで検査します。
 
