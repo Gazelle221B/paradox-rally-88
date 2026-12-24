@@ -39,6 +39,15 @@ const PLATE: Paint = Paint::matte([240, 236, 220]);
 const LIFT: f32 = 0.012;
 
 pub fn mesh() -> Mesh {
+    build(None)
+}
+
+/// 自車の窓だけを材質で開ける。形と索引は過去車と同じ。
+pub fn passenger(open: bool) -> Mesh {
+    build(Some(open))
+}
+
+fn build(passenger: Option<bool>) -> Mesh {
     let mut mesh = Mesh::default();
     let at = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z));
     let size = Vec2::new;
@@ -71,6 +80,7 @@ pub fn mesh() -> Mesh {
     }
 
     // 屋根へすぼまる客室。窓は、面に貼る。
+    let cabin_start = mesh.vertices.len();
     let cabin = mesh.taper(
         &at(0., 0.77, 0.3),
         size(0.75, 1.12),
@@ -79,15 +89,31 @@ pub fn mesh() -> Mesh {
         0.1,
         BODY,
     );
-    for (face, u, v) in [
+    if passenger.is_some() {
+        // taper の順は前、後、左、右、上、底。後窓と助手席の側窓を抜く。
+        for (face, material) in [(1, 2), (3, 3)] {
+            window_material(&mut mesh, cabin_start + face * 4, material);
+        }
+    }
+    for (i, (face, u, v)) in [
         (&cabin.back, [0.09, 0.91], [0.14, 0.86]),
         (&cabin.front, [0.06, 0.94], [0.08, 0.9]),
         (&cabin.left, [0.1, 0.53], [0.12, 0.86]),
         (&cabin.left, [0.57, 0.88], [0.12, 0.86]),
         (&cabin.right, [0.12, 0.43], [0.12, 0.86]),
         (&cabin.right, [0.47, 0.9], [0.12, 0.86]),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let first = mesh.vertices.len();
         mesh.face(face.patch(u, v, LIFT), GLASS);
+        if let Some(open) = passenger {
+            // right の2枚目が前側の助手席窓。後窓は常に透ける。
+            if i == 0 || i == 5 {
+                window_material(&mut mesh, first, if i == 5 && open { 5 } else { 4 });
+            }
+        }
     }
 
     // 縞は、前の蓋と後ろの蓋に2本ずつ。屋根には、後ろから読めるゼッケン。
@@ -136,6 +162,18 @@ pub fn mesh() -> Mesh {
     mesh
 }
 
+fn window_material(mesh: &mut Mesh, first: usize, material: u8) {
+    for (vertex, uv) in
+        mesh.vertices[first..first + 4]
+            .iter_mut()
+            .zip([[0., 0.], [1., 0.], [1., 1.], [0., 1.]])
+    {
+        vertex.rgba[3] = material;
+        vertex.attr[0] = uv[0];
+        vertex.attr[1] = uv[1];
+    }
+}
+
 fn number(mesh: &mut Mesh, face: &Face, u: [f32; 2], v: [f32; 2]) {
     let plate = face.patch(u, v, 2. * LIFT);
     mesh.face(plate, PLATE);
@@ -147,6 +185,29 @@ mod tests {
     use super::*;
     use crate::scene::vec3;
     use rally::tuning::Tuning;
+
+    #[test]
+    fn passenger_windows_keep_all_original_geometry() {
+        let original = mesh();
+        for open in [false, true] {
+            let player = passenger(open);
+            assert_eq!(original.indices, player.indices);
+            assert_eq!(original.vertices.len(), player.vertices.len());
+            for (a, b) in original.vertices.iter().zip(&player.vertices) {
+                assert_eq!(a.pos, b.pos);
+                assert_eq!(a.normal, b.normal);
+                assert_eq!(a.rgba[..3], b.rgba[..3]);
+                assert_eq!(a.attr[2], b.attr[2]);
+            }
+            for tag in [2, 3, 4] {
+                assert!(player.vertices.iter().any(|v| v.rgba[3] == tag));
+            }
+            assert_eq!(
+                player.vertices.iter().filter(|v| v.rgba[3] == 5).count(),
+                if open { 4 } else { 0 }
+            );
+        }
+    }
 
     #[test]
     fn 車は路面に載り_左へ向けると左を向く() {

@@ -19,6 +19,7 @@ struct Surface{
     @location(3) @interpolate(flat) mat:u32,
     @location(4) emission:f32,
     @location(5) effect:vec4f,
+    @location(6) uv:vec2f,
 }
 fn place(v:ModelVertex)->vec4f{
     return mat4x4f(v.a,v.b,v.c,v.origin)*vec4f(v.p,1.);
@@ -27,11 +28,20 @@ fn place(v:ModelVertex)->vec4f{
     let p=place(v);
     let n=mat3x3f(v.a.xyz,v.b.xyz,v.c.xyz)*v.n.xyz;
     let rgb=vec3f(v.paint.rgb)/255.;
-    return Surface(g.vp*p,p.xyz,n,rgb*(rgb*0.93+0.07),v.paint.a,v.attr.z*v.props.x,v.props);
+    return Surface(g.vp*p,p.xyz,n,rgb*(rgb*0.93+0.07),v.paint.a,v.attr.z*v.props.x,v.props,v.attr.xy);
 }
 @vertex fn shade_vs(v:ModelVertex)->@builtin(position) vec4f{return g.shade*place(v);}
 
 @fragment fn object_fs(v:Surface)->@location(0) vec4f{
+    // 仮の自車だけの窓。元の頂点を動かさず、窓枠を残して裏の車体も抜く。
+    if(v.mat==2u && all(v.uv>vec2f(0.09,0.14)) && all(v.uv<vec2f(0.91,0.86))){discard;}
+    if(v.mat==3u && all(v.uv>vec2f(0.47,0.12)) && all(v.uv<vec2f(0.90,0.86))){discard;}
+    if(v.mat==5u){discard;}
+    if(v.mat==4u){
+        // 閉じたガラスの細い反射だけを残す。人物の顔を覆わない。
+        let edge=min(min(v.uv.x,1.-v.uv.x),min(v.uv.y,1.-v.uv.y));
+        if(edge>0.012 && abs(v.uv.x+v.uv.y*0.2-0.95)>0.012){discard;}
+    }
     let sun=g.sun.xyz;
     let d=distance(v.world,g.eye.xyz);
     let dir=(v.world-g.eye.xyz)/d;
