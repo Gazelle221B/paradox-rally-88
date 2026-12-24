@@ -23,6 +23,7 @@ pub struct Screen {
     suspended: bool,
     stale: bool,
     presented: u64,
+    stats: crate::gpu::Stats,
 }
 impl Screen {
     pub fn new(
@@ -41,11 +42,24 @@ impl Screen {
             suspended: w == 0 || h == 0,
             stale: false,
             presented: 0,
+            stats: crate::gpu::Stats::default(),
         })
     }
     /// 画面に出したフレームの数。
     pub fn presented(&self) -> u64 {
         self.presented
+    }
+    /// 開発用パネルと試走に同じ数を渡す。時刻の処理は走行計算の外に置く。
+    pub fn observe(&self, play: &Play) -> serde_json::Value {
+        let mut state = play.observe();
+        self.stats.append(&mut state);
+        state["frame"] = self.presented().into();
+        state["width"] = self.config.width.into();
+        state["height"] = self.config.height.into();
+        state
+    }
+    pub fn replace_models(&mut self, models: Models) {
+        self.gpu.replace_models(&self.ctx.device, models);
     }
     pub fn size(&self) -> (u32, u32) {
         (self.config.width, self.config.height)
@@ -72,7 +86,10 @@ impl Screen {
         self.surface.configure(&self.ctx.device, &self.config);
         self.stale = false;
     }
-    pub fn frame(&mut self, play: &mut Play) -> Result<Shown, String> {
+    pub fn frame(&mut self, play: &mut Play, dt: f32) -> Result<Shown, String> {
+        let start = cpu_time();
+        play.advance(dt);
+        let update = (cpu_time() - start).max(0.);
         if self.suspended {
             return Ok(Shown::Skipped);
         }
@@ -95,9 +112,35 @@ impl Screen {
         };
         let view = target.texture.create_view(&Default::default());
         let aspect = self.config.width as f32 / self.config.height as f32;
-        self.gpu.render(&self.ctx, &view, &play.picture(aspect));
+        let begin = cpu_time();
+        let picture = play.picture(aspect);
+        let selected = cpu_time();
+        self.stats = self.gpu.render(&self.ctx, &view, &picture);
+        self.stats.interval_ms = f64::from(dt) * 1000.;
+        self.stats.update_ms = update;
+        self.stats.picture_ms = (selected - begin).max(0.);
+        self.stats.commands_ms = (cpu_time() - selected).max(0.);
         target.present();
         self.presented += 1;
         Ok(Shown::Presented)
+    }
+}
+
+/// ミリ秒の単調時計。Web で Instant は使わない。
+pub fn cpu_time() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|w| w.performance())
+            .map_or(0., |p| p.now())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static BEGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        BEGIN
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            * 1000.
     }
 }

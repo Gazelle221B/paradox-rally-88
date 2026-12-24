@@ -14,6 +14,7 @@ struct Options {
     height: u32,
     /// この回数だけ描いて終わる。窓は見せない。
     frames: Option<u32>,
+    stats: bool,
 }
 #[cfg(not(target_arch = "wasm32"))]
 impl Options {
@@ -24,8 +25,13 @@ impl Options {
             width: 1600,
             height: 900,
             frames: None,
+            stats: false,
         };
         while let Some(name) = args.next() {
+            if name == "--stats" {
+                options.stats = true;
+                continue;
+            }
             if name == "--mute" {
                 options.start.mute = true;
                 continue;
@@ -53,6 +59,7 @@ impl Options {
                         .start
                         .table
                         .apply(json.trim_start_matches('\u{feff}'))?;
+                    options.start.adjusted |= options.start.table.changes() != "{}";
                 }
                 _ => return Err(format!("知らない引数: {name}")),
             }

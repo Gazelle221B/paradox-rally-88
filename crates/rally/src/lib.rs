@@ -186,6 +186,46 @@ impl Race {
         self.help.level
     }
 
+    /// 開発用。道と補助を両方作れたときにだけ入れ替える。時計、周、走行位置は引き継ぐ。
+    /// 戻り値は、描く道も作り直す必要があるか。
+    pub fn retune(&mut self, tuning: Tuning) -> Result<bool, String> {
+        let old = &self.tuning;
+        if old == &tuning {
+            return Ok(false);
+        }
+        if tuning.laps < self.laps.number() {
+            return Err(format!(
+                "周回は今の{}周目以上にしてください",
+                self.laps.number()
+            ));
+        }
+        let geometry = old.width_join != tuning.width_join
+            || old.bank_join != tuning.bank_join
+            || old.ancient_width != tuning.ancient_width
+            || old.verge_width != tuning.verge_width;
+        let track = Track::new(&tuning)?;
+        let help = self
+            .help
+            .retune(&tuning, &track, [self.first, self.second()]);
+        let road = track.road(self.era(), self.car.s);
+        // 調整で狭くなった分を、走行中の衝突として数えない。
+        self.car.n = self.car.n.clamp(
+            -sweep::reach(&tuning, &road, -1.),
+            sweep::reach(&tuning, &road, 1.),
+        );
+        if self.phase == Phase::Countdown {
+            self.car.gauge = tuning.gauge_start;
+            if self.car.dist == 0. {
+                self.car.v = tuning.exit_speed;
+            }
+        }
+        self.car.gauge = self.car.gauge.min(tuning.gauge_max);
+        self.track = track;
+        self.tuning = tuning;
+        self.help = help;
+        Ok(geometry)
+    }
+
     pub fn car(&self) -> &Car {
         &self.car
     }

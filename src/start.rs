@@ -6,6 +6,8 @@ use rally::{assist::Assist, track::Era, tuning::Table};
 #[derive(Clone)]
 pub struct Start {
     pub table: Table,
+    /// 手元で調整した起動。既定へ戻した後やリトライでも記録には数えない。
+    pub adjusted: bool,
     pub era: Era,
     pub mute: bool,
     pub assist: Assist,
@@ -30,6 +32,7 @@ impl Start {
     pub fn load() -> Result<Self, String> {
         Ok(Self {
             table: Table::load()?,
+            adjusted: false,
             era: Era::Y1980,
             mute: false,
             assist: Assist::Easy,

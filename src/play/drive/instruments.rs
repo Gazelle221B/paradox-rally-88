@@ -78,6 +78,7 @@ impl Drive {
             mph: shown_mph(c.v),
             target_mph: shown_mph(t.warp_speed),
             nitro: c.gauge as f32,
+            tanks: t.gauge_max as u8,
             burn: f32::from(c.nitro_left) / f32::from(t.nitro_ticks.max(1)),
             lap: laps.number(),
             laps: t.laps,

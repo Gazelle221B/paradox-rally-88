@@ -6,8 +6,6 @@ use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
 use serde_json::{Value, json};
 mod instruments;
 
-const CATCH_UP: u32 = 4;
-
 pub(super) struct Drive {
     audio: Conductor,
     throttle: f64,
@@ -18,7 +16,7 @@ pub(super) struct Drive {
     pub count: u16,
     pub practice: bool,
     pub elapsed: f32,
-    start: Start,
+    pub(super) start: Start,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pilot: Option<rally::pilot::Pilot>,
     previous: Car,
@@ -53,7 +51,7 @@ impl Drive {
             resuming: false,
             ready: true,
             paused: false,
-            practice: false,
+            practice: start.adjusted,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             pilot: start.driver(),
             race,
@@ -161,10 +159,11 @@ impl Drive {
         self.sub_tick += dt as f64 * self.race.tuning().hz;
         let steps = self.sub_tick.floor() as u32;
         self.sub_tick -= f64::from(steps);
-        if steps > CATCH_UP {
+        let limit = u32::from(self.race.tuning().max_steps);
+        if steps > limit {
             self.practice = true;
         }
-        for _ in 0..steps.min(CATCH_UP) {
+        for _ in 0..steps.min(limit) {
             self.tick();
             if self.race.phase() == Phase::Finished {
                 break;
@@ -262,6 +261,8 @@ impl Drive {
             },
             "first88": self.start.first88 && self.race.assist() == rally::assist::Assist::Easy && laps.number() == 1,
             "warped": self.warped, "tunnelTurn": self.race.tunnel_angle(),
+            // M0 に過去車はまだ出ない。
+            "links": 0, "overdrive": false,
             "length": self.race.track().length(),
             "result": self.finish_time >= 2., "clockMillis": self.hud().total_millis,
             "laps": self.race.tuning().laps, "era": self.race.era().id(),
