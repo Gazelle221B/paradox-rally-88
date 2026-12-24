@@ -4,6 +4,26 @@
 
 `cargo run --locked -p bake -- course G:\AssetBankWork\pr88\course.glb` で、走行に使う道の形を Blender に渡せます。路面と左右の縁、ゲート、50 m ごとの目盛りが入ります。単位はメートルです。区間の名前と開始位置は各ノードの追加情報にも入れています。出力先のフォルダは先に作ります。既存のファイルには上書きしません。
 
+## 車と街を変換する
+
+入力、指示書、出力はすべて手元の作業場に置きます。指示書の中の相対パスは指示書を置いた場所が起点です。使ってよい素材だけを用意してください。
+
+`cargo run --locked -p bake -- inspect model.glb` は、埋め込み画像と三角形の数などを表示します。相棒は M3.5 ではこの確認までです。
+
+`cargo run --locked -p bake -- car car.json` は、2番の車の全段階を、車体、車輪、ハンドル、窓、灯りに分けます。部品の対応は [車の表](../../data/cars/car-2.json) を使います。描く頂点の位置と三角形は変えません。
+
+```json
+{"model":"car.glb","out":"assets"}
+```
+
+`cargo run --locked -p bake -- era era.json` は、建物と路面、夜景をまとめます。最終直線の店は奥行きが −X、正面が +X、道路に沿って −Z へ30 m の単位です。質感は赤が陰、緑が粗さ、青が金属です。法線は OpenGL の向きです。
+
+```json
+{"model":"boulevard.glb","color":"asphalt.jpg","normal":"normal.jpg","arm":"arm.jpg","sky":"night.hdr","out":"assets"}
+```
+
+車は `car-2.pak`、街は `era-1980.pak` と、それぞれの `-hi.pak` ができます。512角を超える段だけを追加のファイルに入れます。既存のファイルには上書きしません。`bake check` は基本のファイルごとの予算、描画範囲、画像の長さと検査値も調べます。
+
 ## 曲の pak を作る
 
 Windows の手元の ffmpeg と ffprobe を使います。既存の曲から分離した FLAC と `song.json` を同じフォルダに用意します。入力は48 kHz、モノラルまたはステレオ、長さ270秒以内で、全部の音源のフレーム数がそろっている必要があります。

@@ -1,7 +1,10 @@
-//! Offline packaging of authorized, existing song stems. Requires ffmpeg and ffprobe.
+//! 手元の素材をゲーム用に変換する。音源の変換には ffmpeg と ffprobe を使う。
 #![forbid(unsafe_code)]
+mod art;
 mod course;
-pub mod tex;
+mod geometry;
+mod surfaces;
+mod tex;
 mod voice;
 
 use serde_json::Value;
@@ -29,10 +32,13 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<()> {
     match args.as_slice() {
         [cmd, folder] if cmd == "song" => song(Path::new(folder), Path::new(folder)),
         [cmd, folder, output] if cmd == "song" => song(Path::new(folder), Path::new(output)),
+        [cmd, input] if cmd == "inspect" => art::inspect(Path::new(input)),
+        [cmd, input] if cmd == "car" => art::bake(Path::new(input),pak::art::CAR),
+        [cmd, input] if cmd == "era" => art::bake(Path::new(input),pak::art::ERA),
         [cmd, input] if cmd == "check" => check(Path::new(input)),
         [cmd, output] if cmd == "course" => course::write(Path::new(output)),
         [cmd, folder, output] if cmd == "voice" => voice::pack(Path::new(folder), Path::new(output)),
-        _ => Err("usage: bake song <folder> [output-directory] | bake voice <folder> <companion.pak> | bake course <course.glb> | bake check <pak>".into()),
+        _ => Err("usage: bake car|era <recipe.json> | bake inspect <model.glb> | bake song <folder> [output-directory] | bake voice <folder> <companion.pak> | bake course <course.glb> | bake check <pak>".into()),
     }
 }
 
@@ -261,6 +267,11 @@ fn validate(bytes: &[u8]) -> Result<()> {
         return Err("pak exceeds 48 MiB budget".into());
     }
     let pak = pak::Pak::parse(bytes)?;
+    if pak.find(pak::art::HEADER).is_some() {
+        pak::art::Art::read(bytes)?;
+    } else if pak.find(pak::art::DETAIL).is_some() {
+        pak::art::check_detail(&pak)?;
+    }
     for entry in pak.entries() {
         pak.read(entry)?;
     }
