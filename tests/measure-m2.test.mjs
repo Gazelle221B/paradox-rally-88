@@ -41,6 +41,27 @@ test('95 percent of included beats must fit the inclusive frame boundary', () =>
   r.beats[60].presentedAt=r.beats[60].audibleAt+20;
   assert.equal(analyzeM2(r).L2.passed,false);
 });
+test('unknown times cannot turn a borderline run into a pass', () => {
+  const r=report();
+  for (let i=0;i<60;i++) r.beats[i].presentedAt=r.beats[i].audibleAt+20;
+  r.beats[0].audibleAt=null;
+  const atLimit=analyzeM2(r).L2;
+  assert.equal(atLimit.eligible,1200);
+  assert.equal(atLimit.within,1140);
+  assert.equal(atLimit.confirmedFraction,.95);
+  assert.equal(atLimit.passed,true);
+  r.beats[60].exclude='stale-clock';
+  const below=analyzeM2(r).L2;
+  assert.ok(below.withinFrameFraction>.95);
+  assert.equal(below.passed,false);
+  r.beats[0].exclude='pause';
+  r.beats[60].exclude='gap';
+  r.beats[61].exclude='device';
+  const interrupted=analyzeM2(r).L2;
+  assert.equal(interrupted.eligible,1197);
+  assert.equal(interrupted.within,1138);
+  assert.equal(interrupted.passed,true);
+});
 test('short, empty, sparse and gapped-in-time runs cannot pass ten-minute criterion', () => {
   const r=report();r.seconds=10;assert.equal(analyzeM2(r).L2.passed,null);
   r.seconds=600;r.beats=[];assert.equal(analyzeM2(r).L2.passed,null);

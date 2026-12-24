@@ -50,6 +50,11 @@ export function analyzeM2(report) {
   const excluded = Object.values(exclusions).reduce((a,b) => a + b, 0);
   const within = beats.filter(b => Math.abs(b.errorMs) <= 16.7).length;
   const fraction = beats.length ? within / beats.length : null;
+  // Only the three interruptions in the GDD can reduce the denominator.
+  // An unavailable or stale clock gives no evidence that the beat was on time.
+  const interruptedBeats = (exclusions.gap || 0) + (exclusions.pause || 0) + (exclusions.device || 0);
+  const eligible = seen.size - interruptedBeats;
+  const confirmedFraction = eligible ? within / eligible : null;
   const minutes = [];
   for (let minute = 0; minute < Math.ceil((report.seconds - .1) / 60); minute++) {
     const errors = beats.filter(b => b.elapsed >= minute * 60 && b.elapsed < (minute + 1) * 60).map(b => b.errorMs);
@@ -95,8 +100,9 @@ export function analyzeM2(report) {
       nearestPictureDelayMs: distribution(drawnMs),
       pictureMinusAudioMs: distribution(complete.filter(e => finite(e.heardAt) && finite(e.audibleAt)).map(e => e.heardAt-e.audibleAt)) },
     L2: { passed: report.seconds < 600 || !seen.size || missingCoverage ? null :
-      excluded / seen.size > .01 ? false : fraction >= .95,
+      excluded / seen.size > .01 ? false : confirmedFraction >= .95,
       beats: seen.size, included: beats.length, excluded, exclusions,
+      eligible, within, confirmedFraction,
       withinFrameFraction: fraction, absoluteErrorMs: distribution(beats.map(b => Math.abs(b.errorMs))), minutes,
       missingCoverage, longestUnobservedSeconds: longestUnobserved },
     L4: { passed: !producer.normal || !producer.lab || !finite(gapCount) ? null :
@@ -146,7 +152,7 @@ export async function measure(options) {
       await page.keyboard.press('Enter');
       report = await page.evaluate(seconds => new Promise(resolve => {
         const began = performance.now();
-        const out = { v: 1, seconds: 0, beats: [], links: [], producer: null, gaps: 0, rate: 0, retries: 0 };
+        const out = { v: 1, seconds: 0, beats: [], links: [], producer: null, gaps: 0, gapEvents: [], rate: 0, retries: 0 };
         const beatSeen = new Set(), linkRows = new Map();
         let lastTiming, lastDevice, oldGaps = 0, lastProducer, retry = false;
         const totals = { normal: { frames: 0, computeMs: 0, maxChunkMs: 0, audioSeconds: 0 }, lab: { frames: 0, computeMs: 0, maxChunkMs: 0, audioSeconds: 0 } };
@@ -155,7 +161,11 @@ export async function measure(options) {
           const t = s.audioTiming;
           const device = s.audioGeneration, generation = s.marksGeneration;
           const changed = lastDevice !== undefined && lastDevice !== device;
-          const gap = changed ? 0 : Math.max(0, (s.gaps || 0) - oldGaps);
+          // A newly opened device can already have run out of frames when
+          // its counter is first seen. Record where, even before the first beat.
+          const gap = Math.max(0, (s.gaps || 0) - (changed ? 0 : oldGaps));
+          if (gap) out.gapEvents.push({ elapsed: (now - began) / 1000, count: gap, device, generation,
+            phase: s.phase, lap: s.lap, taken: s.taken, written: s.written, bandPosition: s.bandPosition });
           out.gaps += gap; oldGaps = s.gaps || 0;
           out.rate = s.rate || t?.rate || out.rate;
           const rows = s.musicBeats || (s.beatFrame != null ? [{ frame: s.beatFrame }] : []);
@@ -213,6 +223,7 @@ export async function measure(options) {
       }), options.seconds);
       report.slow = options.slow;
       report.songs = initial.songs;
+      report.audioSyncMs = initial.audioSyncMs;
       report.wasmBytes = initial.wasmBytes;
       report.adapter = await page.evaluate(() => window.observePr88().adapter);
     });
