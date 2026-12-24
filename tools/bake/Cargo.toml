@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+pr88-import = { path = "../../crates/import" }
+bytemuck = { version = "1.25", features = ["derive"] }
+meshopt = "=0.7.0"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "hdr", "exr"] }
 intel_tex_2 = "=0.5.0"
 glam = "=0.30.10"
