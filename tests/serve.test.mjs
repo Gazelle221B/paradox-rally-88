@@ -89,3 +89,21 @@ test('手元の2曲は指定したときだけ応答に入り、元のページ�
   assert.equal(await (await fetch(plain.url)).text(), '<head></head>');
   assert.equal((await plain.ask('/assets/song-eighties.pak')).status, 404);
 });
+
+test('手元の相棒だけでも開け、通常のサーバーからは見えない', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pr88-calls-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const songs = join(root, 'songs'), site = join(root, 'site');
+  await mkdir(songs);
+  await mkdir(site);
+  await writeFile(join(site, 'index.html'), '<head></head>');
+  await writeFile(join(songs, 'companion.pak'), 'private companion');
+  const { url } = await start(t, () => serve({ folder: site, songs }));
+  const page = await (await fetch(url)).text();
+  assert.match(page, /pr88-local-calls/);
+  assert.doesNotMatch(page, /pr88-local-songs/);
+  assert.equal(await (await fetch(url + 'assets/companion.pak')).text(), 'private companion');
+  const plain = await start(t, () => serve({ folder: site }));
+  assert.equal((await plain.ask('/assets/companion.pak')).status, 404);
+  assert.equal(await readFile(join(site, 'index.html'), 'utf8'), '<head></head>');
+});

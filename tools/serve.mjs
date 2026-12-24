@@ -33,13 +33,26 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
     if (!index.includes('</head>') || index.includes('name="pr88-manifest"')) {
       throw Error('手元でビルドした dist を指定してください');
     }
-    local.set('index.html', Buffer.from(index.replace('</head>', '<meta name="pr88-local-songs" content="1"></head>')));
+    let tags = '';
     for (const file of ['song-eighties.pak', 'song-ancient.pak']) {
       const input = join(songs, file);
-      const stat = await lstat(input);
+      const stat = await lstat(input).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+      if (!stat) continue;
       if (!stat.isFile() || stat.size > 12_000_000 || stat.size === 0) throw Error('曲のファイルを確認してください ' + file);
       local.set('assets/' + file, await readFile(input));
     }
+    const songCount = ['song-eighties.pak', 'song-ancient.pak'].filter(file => local.has('assets/' + file)).length;
+    if (songCount === 1) throw Error('曲は2曲とも指定してください');
+    if (songCount === 2) tags += '<meta name="pr88-local-songs" content="1">';
+    // 声は手元だけ。配布用の一覧には加えない。
+    const companion = join(songs, 'companion.pak');
+    const stat = await lstat(companion).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    if (stat) {
+      if (!stat.isFile() || stat.size > 12_000_000 || stat.size === 0) throw Error('相棒のファイルを確認してください');
+      local.set('assets/companion.pak', await readFile(companion));
+      tags += '<meta name="pr88-local-calls" content="1">';
+    }
+    local.set('index.html', Buffer.from(index.replace('</head>', tags + '</head>')));
   }
   const server = createServer(async (request, response) => {
     const refuse = status => response.writeHead(status).end();
