@@ -1262,6 +1262,10 @@ impl Mixer {
             p.beat(&self.clock, beat, frame, next_frame, self.tunnel);
         }
         self.vocal_grid(frame, beat, false);
+        if is_warp_exit && self.player.is_some() {
+            self.voice
+                .enter_song(frame, u64::from(self.rate).div_ceil(50));
+        }
         if self.beat_click_enabled {
             if is_start_drop || is_warp_drop {
                 self.beat_synth.trigger_drop();

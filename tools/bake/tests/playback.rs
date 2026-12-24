@@ -376,9 +376,28 @@ fn transition_output_matches_the_original_songs_outside_the_blend() {
             let start = rate as usize * 2;
             let end = rate as usize * 3 * 2;
             let at = exit as usize * 2;
+            let song = &tracks()[1];
+            let peak = song.grid().peak_sample(0).unwrap() as f64;
+            let a = song
+                .sample(peak - 48_000. / f64::from(rate))
+                .accompaniment();
+            let b = song.sample(peak).accompaniment();
+            // At Exit, the next accompaniment continues through its peak. The
+            // vocal starts from silence, even if we already had two links.
+            // Compare the actual sample step to the recorded step, allowing
+            // for the 5 ms crossfade tail and the output high-pass filter.
+            let seam = (0..2)
+                .map(|ch| ((pcm[at + ch] - pcm[at - 2 + ch]) - (b[ch] - a[ch])).abs())
+                .fold(0_f32, f32::max);
+            assert!(
+                seam < 0.003,
+                "{rate} {kind:?} unexpected step at exit: {seam}"
+            );
             let after_db = relative_error_db(&pcm[at + start..at + end], &reference[start..end]);
             assert!(after_db < -60., "{rate} {kind:?} after={after_db:.2}dB");
-            eprintln!("A7 {rate} {kind:?} before={before_db:.2}dB after={after_db:.2}dB");
+            eprintln!(
+                "A7 {rate} {kind:?} before={before_db:.2}dB step_error={seam:.6} after={after_db:.2}dB"
+            );
         }
     }
 }
