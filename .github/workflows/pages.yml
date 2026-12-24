@@ -1,11 +1,13 @@
-# 配布物のリポジトリに置く。元は、コードのリポジトリの tools/pages.yml。
+# 配布物は非公開リポジトリ Gazelle221B/pr88 に置き、ここから GitHub Pages へ配信する(D-068 / T-027)。
+# 購入素材・VRM・音源を変換した pak を、この公開リポジトリの履歴に入れないための構成。
 name: pages
 on:
   workflow_dispatch:
     inputs:
       sha:
-        description: 配るコミット(40文字)
+        description: 配る Gazelle221B/pr88 のコミット(40文字)
         required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -28,10 +30,14 @@ jobs:
         run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]]'
       - uses: actions/checkout@v4
         with:
+          repository: Gazelle221B/pr88
           ref: ${{ inputs.sha }}
-          path: repo
+          ssh-key: ${{ secrets.SITE_DEPLOY_KEY }}
           persist-credentials: false
-      - run: test -f repo/site/index.html && test -f repo/site/pr88-sw.js
+          path: repo
+      - run: |
+          rm -rf repo/.git
+          test -s repo/site/index.html && test -s repo/site/pr88-sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

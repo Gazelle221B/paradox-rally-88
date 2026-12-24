@@ -442,18 +442,16 @@ Service Worker が動かない設定のブラウザでは、分離ができず�
 
 **リポジトリは2つ。コードは公開、配布物は非公開**
 
-2026-12-24 のユーザー指示で、`Gazelle221B/paradox-rally-88` のコードだけを公開へ変更しました(T-025)。未認証の API でも公開と Pages 無効を確認しています。配布物、購入素材、試作曲の音源・動画・試聴ページは引き続き非公開です。ゲームの配布承認は、この変更に含みません。
+2026-12-24 のユーザー指示で、`Gazelle221B/paradox-rally-88` のコードだけを公開へ変更しました(T-025)。2026-12-25 には非公開リポジトリ側の GitHub Actions が支払状況または利用上限で拒否されたため、Yoibi と同じ配信構成へ切り替えました(D-068 / T-027)。配布物、購入素材、試作曲の音源・動画・試聴ページは引き続き非公開です。ゲームの配布承認は、この変更に含みません。
 
 | リポジトリ | 中身 | Pages |
 |---|---|---|
-| コード(`paradox-rally-88`、公開) | コード、文書、指示書 | 有効にしない |
-| 配布物(非公開。名前が、URL の一部になる) | 組み立てた配布物(ページ、wasm、pak)と、配るワークフロー1つ | ワークフロー方式で出す |
+| コード(`paradox-rally-88`、公開) | コード、文書、指示書、`.github/workflows/pages.yml` | ワークフロー方式で出す(読み取り専用の `SITE_DEPLOY_KEY` で `pr88` から指定 SHA を取得) |
+| 配布物(`pr88`、非公開) | 組み立てた配布物(ページ、wasm、pak)のみ(`site/` の下) | 有効にしない |
 
-- いまの契約では、非公開のリポジトリから Pages を出せます(上の「実物で確かめたこと」)。Pages のためだけの公開リポジトリは、作りません。
-- 配布物は、コードのリポジトリの履歴に入りません。コードは、配布物のリポジトリに入りません。**Pages を有効にするのは、配ってよい物しか置かないほうだけ**です。コード側の公開設定と、ゲームを配る操作を分けて管理します。
+- 配布物と `.pak` は、コードのリポジトリの履歴に入りません。コードは、配布物のリポジトリに入りません。
 - **ブラウザに配ったファイルは、誰でも取れます。** 買った素材は、元の形式のまま置かず、ゲーム用の形(pak)に変えた物だけを置きます。配ってよいかどうかは、素材ごとの規約で決まります。
-- URL は `https://gazelle221b.github.io/<配布物のリポジトリの名前>/` です。2026-12-25 のユーザー決定(D-067)により、非公開の配布リポジトリの名前を `pr88`(`https://gazelle221b.github.io/pr88/`)とし、公開のコードリポジトリ `paradox-rally-88` の名前は変えません。このリポジトリには `data/release.json` に載せた変換済みの `.pak` と Web ランタイムだけを例外として置きます(元の購入素材、VRM、音源元データは置きません)。
-- 当初却下した形(T-023): コードのリポジトリにワークフローを置き、鍵で配布物を取り出して配る(Yoibi の形)。コードを公開に変えた後も、鍵を増やさず、配布物側から出す構成を維持します。
+- URL は `https://gazelle221b.github.io/paradox-rally-88/` です(2026-12-25 のユーザー決定 D-068。遊ぶ人にとってゲーム名がそのまま分かり、手元の `serve-pages.mjs` のパスとも一致する)。非公開の配布リポジトリ `Gazelle221B/pr88` には `data/release.json` に載せた変換済みの `.pak` と Web ランタイムだけを例外として置きます(元の購入素材、VRM、音源元データは置きません)。
 
 **流れ**(Yoibi の道具を移す)
 
@@ -463,10 +461,10 @@ Service Worker が動かない設定のブラウザでは、分離ができず�
 | 2 | 配布物を組み立てる。入れてよいファイルの一覧だけを写し、名前にハッシュを入れ、一覧とライセンスの表記を作る。大きさの予算を確かめる | `tools/package-pages.mjs <新しい出力先>` |
 | 3 | 組み立てた物を、配布版を確かめるためのサーバーで開いて、起動試験(W-1 の (b)) | `npm run serve:pages`、`tools/smoke-pages.mjs` |
 | 4 | **ユーザーの承認** | |
-| 5 | 配布物のリポジトリへ積み、そのリポジトリのワークフローを、コミットの SHA を指定して起動し、終わるまで待つ | `tools/deploy-pages.mjs <フォルダ> --repo <所有者/名前>`(確かめるだけ)。配るときだけ `--publish` を足す |
+| 5 | 配布物のリポジトリ(`Gazelle221B/pr88`)へ積み、公開リポジトリ(`paradox-rally-88`)の `.github/workflows/pages.yml` を、コミットの SHA を指定して起動し、終わるまで待つ | `tools/deploy-pages.mjs <フォルダ> --repo <所有者/名前>`(確かめるだけ)。配るときだけ `--publish` を足す |
 | 6 | 公開された URL で、起動試験(W-16) | `tools/smoke-pages.mjs <URL>` |
 
-- 組み立てた物は、配布物のリポジトリの `site/` に入ります。ワークフローは、指定されたコミットを取り出し、`site/` に `index.html` と `pr88-sw.js` があることを確かめてから、`site/` だけを Pages へ配ります(配布物でないコミットを、配らないため)。ワークフローのファイルの元は、コードのリポジトリに置き(`tools/pages.yml`)、配る道具が、配布物と一緒に積みます。配布物のリポジトリを、手では直しません。
+- 組み立てた物は、配布物のリポジトリ(`Gazelle221B/pr88`)の `site/` に入ります。公開リポジトリ側の `.github/workflows/pages.yml` は、読み取り専用の Deploy Key(`SITE_DEPLOY_KEY`)で指定されたコミットを取り出し、`site/` に `index.html` と `pr88-sw.js` があることを確かめてから、`site/` だけを Pages へ配ります(配布物でないコミットを、配らないため)。配布物のリポジトリを、手では直しません。
 - **戻し方**: 前のコミットの SHA を指定して、ワークフローを起動し直します。
 - **配ってよい pak の一覧**: `data/release.json` に、pak の名前、権利を確かめた日、根拠(Issue の番号)を書きます。ここに無い pak があると、2 の組み立てが失敗します。権利の確認が済んでいない素材を、うっかり配らないためです([範囲](../scope.md#公開版-10)の完了条件)。
 - 配る道具は、main に入った `data/release.json` と pak を比べ、確認の済んでいない pak、一覧に無いファイル、公開のリポジトリ、コードのリポジトリのどれかなら止まります。
@@ -591,7 +589,7 @@ Service Worker が動かない設定のブラウザでは、分離ができず�
 | `tools/package.ps1`、`tools/package/*`(6 ファイル) | 94 | 使わない | 冒頭 | Windows 版と ZIP 版の配布。Windows 版は配らない |
 | `tests/checkpoint.test.mjs`、`pages-start.test.mjs`、`pages-worker.test.mjs`、`package-pages.test.mjs`、`browser-bundles.test.mjs`、`harbour.test.mjs` | 30、61、97、128、35、61 | 直して使う | 名前だけ | W-7、W-11、W-13 と、束の検査、手元のサーバーの試験の形 |
 | `tests/companion.test.mjs`、`connection-options.test.mjs`、`crew.test.mjs`、`fleet.test.mjs`、`harbour-relay.test.mjs`、`harbour-socket.test.mjs`、`logbook.test.mjs`、`manifest.test.mjs`、`relay.test.mjs`、`showroom-records.test.mjs`、`voyage-night.test.mjs` | 計 1,933 | 使わない | 名前だけ | 通信、僚船、台帳、展示 |
-| `.github/workflows/pages.yml` | — | 直して使う | 全文 | 配布物のリポジトリに置く(元は、コードのリポジトリの `tools/pages.yml`)。自分のリポジトリの、指定されたコミットを取り出す形にし、鍵を使う所を外す。確かめるファイルの名前を直す |
+| `.github/workflows/pages.yml` | — | 直して使う | 全文 | 公開のコードリポジトリに置く(Yoibi と同じ形、D-068 / T-027)。読み取り専用の `SITE_DEPLOY_KEY` で非公開 `Gazelle221B/pr88` の指定されたコミットを取り出し、`site/` だけを Pages へ配る |
 | `package.json` | — | 直して使う | 全文 | 命令の形。依存から、mistlib、mistlib-web、mistsign、mistvault、ws を外す。mistseed は、1.0 で入れる |
 | `Cargo.toml` | — | 直して使う | 全文 | 版の固定、Web 用の設定(`[profile.web]`)、wasm の側の依存。rapier3d、hecs、rkyv を外す |
 | `Cargo.lock`、`package-lock.json` | — | 使わない | `Cargo.lock` の版の行だけ | 依存が変わるので、作り直す。版は、Yoibi の値から始める([技術設計書](../TDD.md#版)) |
