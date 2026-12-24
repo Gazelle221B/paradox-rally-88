@@ -140,7 +140,20 @@ pub fn bake(recipe: &Path, kind: u32) -> Result<()> {
     let load = |key: &str| bounded(&path(key)?, 256 << 20);
     let output = path("out")?;
     let car = kind == art::CAR;
-    let id = if car { "car-2" } else { "era-1980" };
+    let palette = !settings["roles"].is_null();
+    let id = if car {
+        "car-2"
+    } else if palette {
+        if settings["id"].as_str() != Some("era-ancient") {
+            return Err("palette recipe requires id era-ancient".into());
+        }
+        "era-ancient"
+    } else {
+        "era-1980"
+    };
+    if car && palette {
+        return Err("palette roles are only for scenery".into());
+    }
     let files = [
         output.join(format!("{id}.pak")),
         output.join(format!("{id}-hi.pak")),
@@ -157,7 +170,11 @@ pub fn bake(recipe: &Path, kind: u32) -> Result<()> {
     } else {
         None
     };
-    let mesh = geometry::convert(&model, map.as_ref())?;
+    let mesh = if palette {
+        geometry::palette(&model, &settings["roles"])?
+    } else {
+        geometry::convert(&model, map.as_ref())?
+    };
     let features = map.as_ref().map_or(&Value::Null, |m| &m["materials"]);
     let mut pair = Pair::default();
     pair.set(surfaces::model(

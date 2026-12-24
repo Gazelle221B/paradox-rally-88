@@ -227,6 +227,9 @@ impl Art {
             groups: unpack(&read(&pak, "groups.mesh", 256 * size_of::<Group>())?)?,
         };
         geometry.validate(tables[0].len())?;
+        if kind == CAR && geometry.groups.iter().any(|g| g.role >= 8) {
+            return Err("invalid car part".into());
+        }
         let images = images(&pak, &arrays, false)?;
         Ok(Self {
             kind,
@@ -259,7 +262,7 @@ impl Geometry {
                 || g.count == 0
                 || !g.count.is_multiple_of(3)
                 || !(1..=15).contains(&g.lod_mask)
-                || g.role > 7
+                || g.role > 8
                 || g.alpha > 2
                 || (0..3)
                     .any(|i| !g.min[i].is_finite() || !g.max[i].is_finite() || g.min[i] > g.max[i])
