@@ -73,6 +73,8 @@ impl Drive {
             }
         };
         Hud {
+            live: self.on_air(),
+            scatter: self.show.scatter(),
             traffic: {
                 let (stage, live, pulse, band) = self.audio.music_view();
                 crate::hud::Traffic::new(&self.race).music(stage, live, pulse, band)

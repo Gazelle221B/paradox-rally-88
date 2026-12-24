@@ -1,5 +1,6 @@
 //! 描く速さと走る速さを切り離す。機器や画面の時刻は rally に渡さない。
 use super::input::Input;
+use crate::buddy::{Heard, Show};
 use crate::conductor::{COUNT_SECONDS, Conductor};
 use crate::{scene::car::Ride, start::Start};
 use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
@@ -7,6 +8,8 @@ use serde_json::{Value, json};
 #[cfg(test)]
 mod endurance;
 mod instruments;
+#[cfg(test)]
+mod passenger;
 mod records;
 
 pub(super) struct Drive {
@@ -18,6 +21,7 @@ pub(super) struct Drive {
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub(super) report: Option<String>,
     audio: Conductor,
+    pub(super) show: Show,
     throttle: f64,
     pub race: Race,
     pub input: Input,
@@ -59,6 +63,7 @@ impl Drive {
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             report: None,
             audio,
+            show: Show::default(),
             throttle: 0.,
             previous: *race.car(),
             input: Input::default(),
@@ -209,6 +214,18 @@ impl Drive {
                 break;
             }
         }
+        if self.count == 0 {
+            let (links, live, _, _) = self.audio.music_view();
+            let (serial, phase, mouth) = self.audio.passenger();
+            let heard = Heard {
+                links,
+                live,
+                serial,
+                phase,
+                mouth,
+            };
+            self.show.advance(dt, heard, &self.race);
+        }
         self.audio.engine(&self.race, self.throttle);
     }
 
@@ -231,6 +248,7 @@ impl Drive {
             .or_else(|| self.pilot.as_mut().map(|p| p.controls(&self.race)))
             .unwrap_or(controls);
         self.race.step(controls);
+        self.show.events(&self.race);
         self.flash.events(self.elapsed, self.race.events());
         #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
         if let Some(measure) = &mut self.measure {
@@ -265,6 +283,18 @@ impl Drive {
             0.
         };
         self.nitro += (target - self.nitro) * 0.15;
+    }
+
+    pub(super) fn on_air(&self) -> bool {
+        self.show.live && self.state() == "running"
+    }
+
+    pub(super) fn zoom(&self) -> f32 {
+        if self.start.gentle {
+            0.
+        } else {
+            self.show.zoom()
+        }
     }
 
     pub fn ride(&self) -> Ride {
@@ -345,6 +375,14 @@ impl Drive {
         result["newBest"] = json!(self.best);
         result["gentle"] = json!(self.start.gentle);
         result["audioSyncMs"] = json!(self.start.audio_sync_ms);
+        let show = &self.show;
+        result["companion"] = json!({
+            "lean": show.pose.lean, "links": show.pose.links,
+            "window": show.window(), "turn": show.pose.turn,
+            "mouth": show.pose.mouth, "startled": show.pose.startled,
+            "live": self.on_air(), "zoom": self.zoom(),
+            "sheets": show.sheets.len(), "scatter": show.scatter_left,
+        });
         self.audio.observe(&mut result);
         result
     }

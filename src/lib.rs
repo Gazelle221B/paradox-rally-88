@@ -1,4 +1,5 @@
 //! 本体。走りの計算と音をつなぎ、描き、ブラウザと Windows の入口を持つ。
+mod buddy;
 mod conductor;
 pub mod gpu;
 mod hud;

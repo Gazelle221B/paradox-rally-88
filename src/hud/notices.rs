@@ -197,8 +197,11 @@ fn words(dark: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-pub fn fall(ink: &mut Ink, colors: &Palette, why: Fall, dark: f32) {
+pub fn fall(ink: &mut Ink, colors: &Palette, why: Fall, dark: f32, scatter: f32, gentle: bool) {
     cover(ink, fade(colors.ink, dark));
+    if why == Fall::Crash && scatter > 0. {
+        super::companion::scatter(ink, colors, scatter, gentle);
+    }
     let text = match why {
         Fall::Crash => "CRASH",
         Fall::Drop => "FALL",

@@ -40,7 +40,7 @@ fn place(v:ModelVertex)->vec4f{
     if(v.mat==4u){
         // 閉じたガラスの細い反射だけを残す。人物の顔を覆わない。
         let edge=min(min(v.uv.x,1.-v.uv.x),min(v.uv.y,1.-v.uv.y));
-        if(edge>0.012 && abs(v.uv.x+v.uv.y*0.2-0.95)>0.012){discard;}
+        if(edge>0.012 && abs(v.uv.x+v.uv.y*0.15-1.04)>0.012){discard;}
     }
     let sun=g.sun.xyz;
     let d=distance(v.world,g.eye.xyz);

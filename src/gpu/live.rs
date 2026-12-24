@@ -251,10 +251,7 @@ impl Inset {
 
 fn rectangle((w, h): (u32, u32)) -> [f32; 3] {
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
-    let right = (w - h * 0.035).max(w * 0.5);
-    let bottom = h * 0.955;
-    let edge = (h * 0.22).min(right).min(bottom);
-    [right - edge, bottom - edge, edge]
+    crate::scene::live_rect(w, h)
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 use crate::ink::{Color, Ink, Point};
 use wgpu::{Buffer, BufferUsages, Device, TextureFormat, TextureView};
 
+mod companion;
 mod icons;
 mod letters;
 mod meters;
@@ -77,6 +78,8 @@ pub enum Scene {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hud {
     pub traffic: Traffic,
+    pub live: bool,
+    pub scatter: f32,
     pub gentle: bool,
     pub audio_sync_ms: i16,
     pub assist_mode: u8,
@@ -159,6 +162,9 @@ fn compose(ink: &mut Ink, hud: &Hud) {
             traffic::draw(ink, colors, &hud.traffic);
             meters::clock(ink, colors, hud);
             meters::dash(ink, colors, hud);
+            if hud.live {
+                companion::frame(ink, colors);
+            }
             if hud.return_hint {
                 notices::return_hint(ink, colors);
             }
@@ -168,7 +174,7 @@ fn compose(ink: &mut Ink, hud: &Hud) {
             ink.alpha = 1. - dark;
             meters::dash(ink, colors, hud);
             ink.alpha = 1.;
-            notices::fall(ink, colors, why, dark);
+            notices::fall(ink, colors, why, dark, hud.scatter, hud.gentle);
             // 暗い間も時計は進むので、隠さない。
             meters::clock(ink, colors, hud);
         }
