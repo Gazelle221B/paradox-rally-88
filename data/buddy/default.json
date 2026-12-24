@@ -1,0 +1,9 @@
+{
+  "model": "Ailis_to_VRM_2.0.vrm",
+  "out": "assets",
+  "credit": "Fan creation of Ailis by IZUMO.com",
+  "triangle_limit": 50000,
+  "texture_layers": 8,
+  "texture_size": 1024,
+  "expressions": ["aa", "ih", "ou", "ee", "oh", "blink", "happy", "angry", "sad", "relaxed", "surprised"]
+}

@@ -74,6 +74,36 @@ fn checked(path: &Path) -> Result<(u64, bool)> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("invalid filename")?;
+    let p = pak::Pak::parse(&data)?;
+    let basic_buddy = p.find(pak::buddy::HEADER).is_some();
+    let extra_buddy = p.find(pak::buddy::DETAIL).is_some();
+    if basic_buddy || extra_buddy || name.starts_with("buddy-default") {
+        let high = name == "buddy-default-hi.pak";
+        if basic_buddy == extra_buddy
+            || high != extra_buddy
+            || (!high && name != "buddy-default.pak")
+        {
+            return Err(format!("{name}: wrong buddy file or header"));
+        }
+        let base = if high {
+            bytes(&path.with_file_name("buddy-default.pak"))?
+        } else {
+            data
+        };
+        let avatar = pak::buddy::Buddy::read(&base)?;
+        let full = path.with_file_name("buddy-default-hi.pak");
+        if full.exists() {
+            avatar.detail(&bytes(&full)?)?;
+        }
+        println!(
+            "{name}: {n} bytes, {} triangles, {} joint pairs, {} layers, {} expressions",
+            avatar.indices.len() / 3,
+            avatar.rig.joints.len(),
+            avatar.layers,
+            avatar.rig.expressions.len()
+        );
+        return Ok((n, high));
+    }
     let kind = kind(&data)?;
     let expected = if name.starts_with("car-") {
         Some(pak::art::CAR)

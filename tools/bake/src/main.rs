@@ -1,6 +1,7 @@
 //! 手元の素材をゲーム用に変換する。音源の変換には ffmpeg と ffprobe を使う。
 #![forbid(unsafe_code)]
 mod art;
+mod buddy;
 mod budget;
 mod course;
 mod geometry;
@@ -33,6 +34,8 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<()> {
     match args.as_slice() {
         [cmd, folder] if cmd == "song" => song(Path::new(folder), Path::new(folder)),
         [cmd, folder, output] if cmd == "song" => song(Path::new(folder), Path::new(output)),
+        [cmd, input] if cmd == "buddy" => buddy::run(Path::new(input), false),
+        [cmd, input, flag] if cmd == "buddy" && flag == "--list" => buddy::run(Path::new(input), true),
         [cmd, input] if cmd == "inspect" => art::inspect(Path::new(input)),
         [cmd, input] if cmd == "car" => art::bake(Path::new(input),pak::art::CAR),
         [cmd, input] if cmd == "era" => art::bake(Path::new(input),pak::art::ERA),
@@ -40,7 +43,7 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<()> {
         [cmd, input, web] if cmd == "check" => budget::check(Path::new(input),Some(Path::new(web))),
         [cmd, output] if cmd == "course" => course::write(Path::new(output)),
         [cmd, folder, output] if cmd == "voice" => voice::pack(Path::new(folder), Path::new(output)),
-        _ => Err("usage: bake car|era <recipe.json> | bake inspect <model.glb> | bake song <folder> [output-directory] | bake voice <folder> <companion.pak> | bake course <course.glb> | bake check <pak-or-assets> [web-dist]".into()),
+        _ => Err("usage: bake car|era <recipe.json> | bake buddy <recipe.json> [--list] | bake inspect <model.glb> | bake song <folder> [output-directory] | bake voice <folder> <companion.pak> | bake course <course.glb> | bake check <pak-or-assets> [web-dist]".into()),
     }
 }
 
@@ -269,7 +272,9 @@ fn validate(bytes: &[u8]) -> Result<()> {
         return Err("pak exceeds 48 MB budget".into());
     }
     let pak = pak::Pak::parse(bytes)?;
-    if pak.find(pak::art::HEADER).is_some() {
+    if pak.find(pak::buddy::HEADER).is_some() {
+        pak::buddy::Buddy::read(bytes)?;
+    } else if pak.find(pak::art::HEADER).is_some() {
         pak::art::Art::read(bytes)?;
     } else if pak.find(pak::art::DETAIL).is_some() {
         pak::art::check_detail(&pak)?;
