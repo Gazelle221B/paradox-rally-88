@@ -504,6 +504,21 @@ mod tests {
         SongMeta::parse(&serde_json::to_vec(&raw).unwrap()).unwrap()
     }
     #[test]
+    fn passenger_uses_the_recorded_level_table_at_both_device_rates() {
+        for rate in [44_100, 48_000] {
+            let mut track = Track::fixture(metadata(false), 700_000);
+            track.levels[0] = 204;
+            let track = Arc::new(track);
+            let player = crate::player::Player::new(rate, [track.clone(), track]);
+            assert_eq!(player.mouth(0, [0.; 4]), 0);
+            assert_eq!(player.mouth(0, [1., 0., 0., 0.]), 204);
+            let boundary = rate / 50;
+            assert_eq!(player.mouth(u64::from(boundary - 1), [1., 0., 0., 0.]), 204);
+            assert_eq!(player.mouth(u64::from(boundary), [1., 0., 0., 0.]), 0);
+        }
+    }
+
+    #[test]
     fn metadata_rejects_invalid_grids_and_roles() {
         let m = metadata(false);
         for (key, value) in [

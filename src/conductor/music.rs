@@ -23,6 +23,9 @@ fn now() -> f64 {
 pub(super) struct Music {
     pub sent: Option<(u8, bool, u8, u8)>,
     stage: u8,
+    mouth: u8,
+    phase: f32,
+    silent_seconds: f64,
     live: bool,
     pulse: f32,
     band: f32,
@@ -42,6 +45,7 @@ pub(super) struct Music {
 impl Music {
     pub fn invalidate(&mut self) {
         self.pending.clear();
+        self.mouth = 0;
         self.last_break = None;
         self.band = 0.;
         self.sent = None;
@@ -52,11 +56,28 @@ impl Music {
             }
         }
     }
-    pub fn fallback(&mut self, race: &Race) {
-        self.pulse = 0.;
+    pub fn fallback(&mut self, race: &Race, dt: f32, active: bool) {
+        let links = race.fleet().map_or(0, |f| f.train.links.len() as u8);
+        let live = race.fleet().is_some_and(|f| f.train.overdrive);
+        self.silent_step(links, live, dt, active);
+    }
+    fn silent_step(&mut self, links: u8, live: bool, dt: f32, active: bool) {
+        self.mouth = 0;
         self.band = 0.;
-        self.stage = race.fleet().map_or(0, |f| f.train.links.len() as u8);
-        self.live = race.fleet().is_some_and(|f| f.train.overdrive);
+        if !active {
+            return;
+        }
+        let period = 60. / f64::from(sound::M0_BPM);
+        let before = (self.silent_seconds / period).floor() as u64;
+        self.silent_seconds += f64::from(dt.max(0.));
+        let after = (self.silent_seconds / period).floor() as u64;
+        if after > before {
+            self.serial += after - before;
+            self.stage = links;
+            self.live = live;
+        }
+        self.phase = (self.silent_seconds / period).fract() as f32;
+        self.pulse = (1. - self.phase * 4.).clamp(0., 1.);
     }
     pub fn receive(&mut self, m: Mark, rate: u32) {
         match m.kind {
@@ -64,7 +85,9 @@ impl Music {
                 self.length = next_len;
                 self.pending.push(m);
             }
-            MarkKind::Stage { .. } | MarkKind::BandStep { .. } => self.pending.push(m),
+            MarkKind::Stage { .. } | MarkKind::BandStep { .. } | MarkKind::Mouth { .. } => {
+                self.pending.push(m)
+            }
             MarkKind::Done { id } if id & LIVE_ID != 0 && id & LINK_ID == 0 => self.pending.push(m),
             _ => {}
         }
@@ -121,6 +144,7 @@ impl Music {
                     }
                 }
                 MarkKind::Stage { links } => self.stage = links,
+                MarkKind::Mouth { level } => self.mouth = level,
                 MarkKind::BandStep { position } => {
                     self.band = f32::from(position) / f32::from(u16::MAX)
                 }
@@ -135,6 +159,11 @@ impl Music {
                 r["heardAt"] = json!(at);
             }
         }
+        self.phase = if self.length == 0 {
+            0.
+        } else {
+            (nearest.saturating_sub(self.frame) as f32 / self.length as f32).clamp(0., 1.)
+        };
         self.pulse = if self.length == 0 {
             0.
         } else {
@@ -143,6 +172,8 @@ impl Music {
         };
     }
     pub fn observe(&self, v: &mut Value) {
+        v["mouth"] = json!(f32::from(self.mouth) / 255.);
+        v["beatPhase"] = json!(self.phase);
         v["vocalStage"] = json!(self.stage);
         v["liveOverdrive"] = json!(self.live);
         v["beatFrame"] = json!(self.frame);
@@ -178,6 +209,17 @@ impl Conductor {
                 1 - first
             },
         ];
+    }
+    pub(crate) fn passenger(&self) -> (u64, f32, f32) {
+        (
+            self.music.serial,
+            self.music.phase,
+            if self.paused || !self.playing {
+                0.
+            } else {
+                f32::from(self.music.mouth) / 255.
+            },
+        )
     }
     pub fn music_view(&self) -> (u8, bool, f32, f32) {
         (
@@ -333,6 +375,58 @@ mod tests {
         assert_eq!(music.stage, 3);
         assert!(!music.live);
     }
+    #[test]
+    fn silent_passenger_quantizes_edges_and_cancels_within_a_beat() {
+        let mut music = Music::default();
+        music.silent_step(3, true, 0.1, true);
+        assert!(!music.live);
+        music.silent_step(2, false, 0.1, true);
+        music.silent_step(2, false, 0.25, true);
+        assert!(!music.live);
+        assert_eq!(music.stage, 2);
+        let serial = music.serial;
+        music.silent_step(3, true, 0.1, true);
+        assert_eq!(music.serial, serial);
+        music.silent_step(3, true, 0.4, true);
+        assert!(music.live);
+        assert_eq!(music.stage, 3);
+        music.silent_step(2, false, 0.1, true);
+        assert!(music.live);
+        music.silent_step(2, false, 0.4, true);
+        assert!(!music.live);
+        assert_eq!(music.mouth, 0);
+    }
+
+    #[test]
+    fn silent_passenger_clock_freezes_during_pause_and_count() {
+        let mut music = Music::default();
+        music.silent_step(3, true, 0.2, true);
+        let state = (music.serial, music.phase, music.silent_seconds);
+        music.silent_step(0, false, 20., false);
+        assert_eq!(state, (music.serial, music.phase, music.silent_seconds));
+        music.silent_step(3, true, 0.25, true);
+        assert_eq!(music.serial, state.0 + 1);
+        assert!(music.live);
+    }
+
+    #[test]
+    fn vocal_amplitude_is_applied_only_at_its_heard_position_and_cleared_on_pause() {
+        let mut music = Music::default();
+        music.receive(mark(100, MarkKind::Mouth { level: 204 }), 48000);
+        music.hear(99, 0);
+        assert_eq!(music.mouth, 0);
+        music.hear(100, 0);
+        assert_eq!(music.mouth, 204);
+        music.receive(mark(200, MarkKind::Mouth { level: 0 }), 48000);
+        music.hear(200, 0);
+        assert_eq!(music.mouth, 0);
+        music.mouth = 204;
+        music.receive(mark(300, MarkKind::Mouth { level: 255 }), 48000);
+        music.invalidate();
+        music.hear(400, 0);
+        assert_eq!(music.mouth, 0);
+    }
+
     #[test]
     fn crossing_position_follows_the_heard_half_beat_and_clears_at_exit() {
         let mut music = Music::default();

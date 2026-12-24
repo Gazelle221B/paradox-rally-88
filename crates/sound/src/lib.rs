@@ -672,10 +672,19 @@ impl Mixer {
             if let Some(player) = &mut self.player
                 && (matches!(self.play, PlayState::Playing { .. }) || self.pause_step < 0.)
             {
-                let music = player.sample(self.frame, self.voice.weights(self.frame));
+                let weights = self.voice.weights(self.frame);
+                let mouth = self
+                    .frame
+                    .is_multiple_of(u64::from(self.rate / 50).max(1))
+                    .then(|| player.mouth(self.frame, weights));
+                let music = player.sample(self.frame, weights);
                 song_l += music[0];
                 song_r += music[1];
-                if let Some(position) = player.take_band_step() {
+                let band = player.take_band_step();
+                if let Some(level) = mouth {
+                    self.emit(self.frame, MarkKind::Mouth { level });
+                }
+                if let Some(position) = band {
                     self.emit(self.frame, MarkKind::BandStep { position });
                 }
             }
