@@ -81,11 +81,48 @@ fn panorama(direction:vec3f,lod:f32)->vec3f{
     let env=textureSampleLevel(city,linear_sampler,direction,lod).rgb;
     return min(env,vec3f(6.))*night.moon.w;
 }
+// 方角だけで決まる遠景。街路で撮った環境画像は、空には雲の明暗だけを薄く使う。
+fn district(q:vec2f)->f32{
+    var v=fract(vec3f(q.xyx)*vec3f(0.1031,0.1030,0.0973));
+    v+=dot(v,v.yzx+33.33);
+    return fract((v.x+v.y)*v.z);
+}
+fn blocks(c:vec3f,turn:f32,elevation:f32,count:f32,layer:f32,pixel:f32)->vec3f{
+    let x=turn*count;
+    let k=floor(x)%count;
+    let a=district(vec2f(k,3.+layer));
+    let b=district(vec2f(k,11.+layer));
+    let height=(0.035+0.138*a*a+0.045*b)*(1.-0.32*layer);
+    let u=abs(fract(x)-0.5);
+    let roof=height-select(0.,0.012,u>0.32 && b>0.65);
+    let width=0.30+0.19*b;
+    let aa=pixel*count*0.159;
+    let body=(1.-smoothstep(roof-pixel,roof+pixel,elevation))*(1.-smoothstep(width-aa,width+aa,u));
+    let mast=select(0.,1.,a>0.63)*(1.-smoothstep(0.009,0.009+aa,u))*(1.-smoothstep(height+0.016,height+0.016+pixel,elevation));
+    let spot=vec2f(u*6.283/count,elevation-height-0.016);
+    let beacon=smoothstep(0.63,0.74,a)*exp(-390000.*dot(spot,spot));
+    let grid=vec2f(fract(x)*7.,elevation*166.);
+    let on=district(floor(grid)+vec2f(k*7.,layer*10.));
+    let center=abs(fract(grid)-0.5);
+    let windows=(1.-smoothstep(0.20,0.42,center.x))*(1.-smoothstep(0.10,0.36,center.y))*step(0.62,on);
+    let tint=mix(vec3f(0.35,0.72,1.),vec3f(1.,0.56,0.24),b);
+    let city=vec3f(0.019,0.023,0.062)*(1.42-0.7*layer)+tint*windows*on*0.63;
+    return mix(c,city,max(body,mast))+vec3f(2.2,0.07,0.04)*beacon;
+}
 @fragment fn night_sky(q:Quad)->@location(0) vec4f{
     let dir=ray(q.uv);
-    let horizon_glow=exp(-abs(dir.y)*4.);
-    let sky=mix(vec3f(0.006,0.012,0.043),night.mist.rgb,horizon_glow);
-    return vec4f(sky+panorama(dir,0.)*mix(0.62,0.22,horizon_glow),0.);
+    let horizon=exp(-abs(dir.y)*4.6);
+    let clouds=panorama(normalize(vec3f(dir.x,abs(dir.y)+0.93,dir.z)),3.2);
+    let turn=atan2(dir.x,dir.z)*0.15915494+0.5;
+    let y=dir.y/max(0.05,length(dir.xz));
+    var sky=mix(vec3f(0.003,0.009,0.036),vec3f(0.050,0.083,0.175),horizon);
+    sky+=vec3f(0.098,0.018,0.041)*exp(-abs(y-0.052)*9.)+min(clouds,vec3f(0.32))*0.085;
+    if(y<0.26){
+        let pixel=1.2*g.size.w;
+        sky=blocks(sky,turn,y,142.,0.,pixel);
+        sky=blocks(sky,fract(turn+0.27),y,91.,1.,pixel);
+    }
+    return vec4f(mix(sky,night.mist.rgb,0.49*(1.-smoothstep(0.,0.095,y))),0.);
 }
 fn fifth(x:f32)->f32{let t=x*x;return t*t*x;}
 fn fresnel(f0:vec3f,cosine:f32)->vec3f{return f0+(1.-f0)*fifth(1.-sat(cosine));}
@@ -155,14 +192,27 @@ fn map_normal(n:vec3f,t:vec4f,xy:vec2f)->vec3f{
     let metal=select(arm.b*mat.params.y,mat.params.y,clearcoat||glass||(flags&64u)!=0u);
     let rough=clamp(sqrt(pow(arm.g*mat.params.x,2.)+min(0.14,variance*0.16)),0.096,0.98);
     var color=albedo.rgb*s.rgb;
-    if(clearcoat){color=mix(color,color*vec3f(1.24,0.82,0.78),0.32);}
+    if(clearcoat){color=max(color,vec3f(0.010,0.012,0.018));}
     var c=illuminate(s.world,n,v,d,color,rough,metal,arm.r);
     if((flags&32u)!=0u){c=color;}
     let emission=bitcast<f32>(mat.packed.w);
     let tint=unpack4x8unorm(mat.packed.z).rgb;
     c+=tint*arm.a*emission*select(1.7,3.2,car);
-    if(clearcoat){
-        c+=panorama(reflect(-v,n),1.)*(0.16+0.56*fifth(1.-sat(dot(v,n))));
+    if(clearcoat||glass){
+        let r=reflect(-v,n);
+        let grazing=fifth(1.-sat(dot(v,n)));
+        if(clearcoat){c+=panorama(r,1.)*(0.23+0.59*grazing);}
+        // 看板の縦長の像。近い灯りを使い、車の位置・向きと一緒に塗装の上を流す。
+        for(var i=0u;i<u32(night.options.x);i++){
+            let lamp=night.lamps[i];
+            if(lamp.color.w>0.){continue;}
+            let delta=lamp.position.xyz-s.world;
+            let t=dot(delta,r);
+            let offset=delta-r*t;
+            let dist=dot(offset.xz,offset.xz)*1.9+offset.y*offset.y*0.27;
+            let shine=exp(-dist)*smoothstep(0.,1.5,t)*(1.-smoothstep(9.,16.,t));
+            c+=lamp.color.rgb*shine*(0.065+0.18*grazing);
+        }
     }
     var alpha=select(0.,1.,car);
     if(mat.params.w<0.){
@@ -178,7 +228,7 @@ fn map_normal(n:vec3f,t:vec4f,xy:vec2f)->vec3f{
 
 fn puddle(p:vec3f,n:vec3f,v:vec3f,wet:f32,rough:f32)->vec3f{
     let far=panorama(reflect(-v,n),rough*6.)*0.84+night.mist.rgb*0.25;
-    if(night.options.z<0.5 || abs(dot(night.plane,vec4f(p,1.)))>0.43){return far;}
+    if(night.options.z<=0. || abs(dot(night.plane,vec4f(p,1.)))>0.43){return far;}
     let h=night.reflection*vec4f(p,1.);
     if(h.w<=0.){return far;}
     let uv=screen(h)+n.xz*(0.026-0.015*wet);
@@ -190,7 +240,20 @@ fn puddle(p:vec3f,n:vec3f,v:vec3f,wet:f32,rough:f32)->vec3f{
     let b=textureSampleLevel(reflected,linear_sampler,uv-s,0.).rgb;
     let c=textureSampleLevel(reflected,linear_sampler,uv+s*2.6,0.).rgb;
     let e=textureSampleLevel(reflected,linear_sampler,uv-s*2.6,0.).rgb;
-    return mix(far,center*0.34+(a+b)*0.21+(c+e)*0.12,visible);
+    return mix(far,center*0.34+(a+b)*0.21+(c+e)*0.12,visible*night.options.z);
+}
+// 雨があがった後の水滴。円を路面に固定し、近くの水たまりだけに小さな波紋を残す。
+fn drips(p:vec2f,d:f32)->vec2f{
+    if (d>22.) {return vec2f(0.);}
+    let tile=p*1.6;
+    let key=floor(tile);
+    let seed=district(key);
+    let offset=fract(tile)-0.5-vec2f(seed-0.5,district(key+39.)-0.5)*0.42;
+    let age=fract(g.eye.w*0.82+seed);
+    let t=length(offset);
+    let edge=abs(t-0.48*age);
+    let amount=(1.-smoothstep(0.002,0.042,edge))*(1.-smoothstep(0.05,0.55,age));
+    return offset/max(0.001,t)*amount*step(0.51,district(key-17.))*(1.-smoothstep(9.,22.,d));
 }
 fn road(s:Surface,v:vec3f,d:f32,dx:vec2f,dy:vec2f)->vec3f{
     let surface=textureSampleGrad(paint,tiled,s.uv,0,dx,dy).rgb;
@@ -199,18 +262,24 @@ fn road(s:Surface,v:vec3f,d:f32,dx:vec2f,dy:vec2f)->vec3f{
     let pools=textureSampleGrad(finish,tiled,s.uv*0.36,0,dx*0.36,dy*0.36).a;
     let wet=night.car.w*(0.41+0.59*smoothstep(0.02,0.5,pools*0.65+arm.a*0.35));
     let rough=clamp(arm.g*(1.-wet)+0.12,0.13,0.82);
-    let n=map_normal(normalize(s.normal),s.t,xy*(0.30-0.21*wet));
+    let ripple=drips(s.world.xz,d)*smoothstep(0.61,0.9,wet);
+    let n=map_normal(normalize(s.normal),s.t,xy*(0.30-0.21*wet)+ripple*0.041);
     let lines=s.id==7u;
     let rgb=select(surface*0.68,s.rgb*(surface+0.54),lines);
     let pos=s.world;
     let base=illuminate(pos,n,v,d,rgb,rough,0.,arm.r);
     let water=puddle(pos,n,v,wet,rough);
-    let amount=wet*select(1.,0.48,lines)*(0.24+0.64*fifth(1.-sat(dot(v,n))));
+    let amount=wet*select(1.,0.48,lines)*(0.28+0.68*fifth(1.-sat(dot(v,n))));
     // 車体の下の接地影。路面の上で車輪の外へなだらかに薄くする。
     let delta=pos-night.car.xyz;
     let q=vec2f(dot(delta,cross(night.forward.xyz,n)),dot(delta,night.forward.xyz));
     let occlusion=1.-0.86*(1.-smoothstep(0.72,1.31,length(max(abs(q)-vec2f(0.3,1.46),vec2f(0.)))));
-    return mix(base,water,amount)*occlusion;
+    // 後部灯の赤が車の後ろの水膜を照らす。進行方向は車の向きに従う。
+    let back=max(-q.y-2.04,0.);
+    let lateral=(abs(q.x)-0.65)/(0.17+0.078*back);
+    let tail=exp(-lateral*lateral-back*0.88)*smoothstep(1.97,2.38,-q.y);
+    let wash=vec3f(0.56,0.010,0.006)*tail*wet*(0.52+0.48*arm.r);
+    return mix(base,water,amount)*occlusion+wash;
 }
 fn windows(p:vec3f,n:vec3f)->vec3f{
     let grid=vec2f(select(p.z,p.x,abs(n.z)>0.65)*0.57,p.y*0.33);
@@ -222,7 +291,7 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
 @fragment fn street_fs(s:Surface)->@location(0) vec4f{
     let dx=dpdx(s.uv);
     let dy=dpdy(s.uv);
-    if(on_mirror_back(s.world)){discard;}
+    if(s.id==11u || on_mirror_back(s.world)){discard;}
     let to_eye=g.eye.xyz-s.world;
     let v=normalize(to_eye);
     let d=length(to_eye);
@@ -231,12 +300,24 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
     var rgb=vec3f(0.);
     if(s.id==6u || s.id==7u){
         rgb=road(s,v,d,dx,dy);
+    }else if(s.id==9u || s.id==10u){
+        // プレキャストの防護壁。継ぎ目と金具は壁に固定し、遠くでは滑らかに消す。
+        let u=select(s.world.x,s.world.z,abs(n.x)>abs(n.z));
+        let face=abs(fract((u+0.12)/3.4)-0.5)*3.4;
+        let ground=s.world.y;
+        let joint=(1.-smoothstep(0.012,0.032,face))*(1.-smoothstep(12.,38.,d));
+        let bolt=1.-smoothstep(0.018,0.04,length(vec2f(face-0.11,ground-0.43)));
+        let grime=0.78+0.22*district(floor(vec2f(u,ground)*14.3));
+        let paint=s.rgb*vec3f(0.40,0.43,0.54)*grime;
+        let cap=s.id==10u;
+        rgb=illuminate(s.world,n,v,d,paint,select(0.58,0.23,cap),0.13,1.);
+        rgb=rgb*(1.-0.72*joint)+bolt*vec3f(0.055,0.063,0.084);
     }else if(s.kind==4.){
         rgb=s.rgb*0.085+windows(s.world,n)*0.6;
     }else{
         rgb=illuminate(s.world,n,v,d,s.rgb,select(0.78,0.29,s.id==1u),0.02,1.);
         if(s.id==8u){rgb+=windows(s.world,n);}
-        if(rider){rgb+=s.rgb*(0.44+0.45*sat(n.y));}
+        if(rider){rgb+=s.rgb*(0.25+0.27*sat(n.y));}
         rgb+=s.rgb*s.light*1.7;
     }
     return vec4f(mist(rgb,s.world,d),select(0.,1.,rider));

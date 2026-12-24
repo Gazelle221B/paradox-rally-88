@@ -206,7 +206,7 @@ impl Night {
     ) -> Stats {
         let frame = picture.night.as_ref().unwrap();
         let t = &gpu.targets;
-        let mirror = frame.reflect && self.settings.mirror;
+        let mirror = frame.mirror_weight > 0. && self.settings.mirror;
         let blur = self.settings.blur;
         let mut stats = Stats {
             night: frame.straight,

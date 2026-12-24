@@ -263,14 +263,28 @@ fn borders(
         let inner = |k: usize| [from, to].map(|s| vec3(s.points[k].position));
         let (tops, bases) = (inner(top), inner(base));
         let caps = [0, 1].map(|k| outer[k] + tops[k] - bases[k]);
-        upright(bases, tops, true, look.wall[i / 4 % 2]);
+        upright(
+            bases,
+            tops,
+            true,
+            Paint {
+                material: 9,
+                ..look.wall[i / 4 % 2]
+            },
+        );
         upright(below, caps, false, look.deck);
         let cap = if side == 0 {
             upward(caps, tops)
         } else {
             upward(tops, caps)
         };
-        mesh.face(cap, look.wall_top);
+        mesh.face(
+            cap,
+            Paint {
+                material: 10,
+                ..look.wall_top
+            },
+        );
     }
     if !filled {
         let [p, q] = floors;

@@ -8,13 +8,22 @@ const PINK: Paint = Paint::light([255, 72, 135], 4.2);
 const CYAN: Paint = Paint::light([66, 219, 244], 3.8);
 const AMBER: Paint = Paint::light([255, 178, 77], 3.);
 const CREAM: Paint = Paint::light([255, 228, 173], 1.8);
-const SIGN_POSITIONS: [(f64, f64, f32, &str, Paint); 9] = [
-    (34., 1., 5.2, "月光", PINK),
+const VIOLET: Paint = Paint::light([121, 68, 255], 3.25);
+const RED: Paint = Paint::light([255, 39, 54], 3.15);
+const SIGN_POSITIONS: [(f64, f64, f32, &str, Paint); 16] = [
+    (32., 1., 5.2, "月光", PINK),
+    (42., -1., 6.2, "ラジオ", AMBER),
+    (54., 1., 7.8, "ホテル", VIOLET),
     (58., -1., 4.6, "サクラ", CYAN),
+    (68., -1., 8.7, "月光", PINK),
     (82., 1., 6.6, "ラジオ", AMBER),
-    (106., -1., 7.0, "月光", PINK),
-    (130., 1., 5.0, "サクラ", CYAN),
-    (156., -1., 5.8, "ラジオ", AMBER),
+    (91., -1., 5.6, "レコード", CYAN),
+    (102., 1., 8.5, "サクラ", CYAN),
+    (112., -1., 7.0, "月光", PINK),
+    (130., 1., 5.0, "ホテル", RED),
+    (142., -1., 5.9, "ラジオ", AMBER),
+    (153., 1., 7.5, "レコード", VIOLET),
+    (163., -1., 8.1, "サクラ", CYAN),
     (190., 1., 5.3, "月光", PINK),
     (218., -1., 4.5, "サクラ", CYAN),
     (242., 1., 6.0, "ラジオ", AMBER),
@@ -101,6 +110,43 @@ fn glyph(c: char) -> &'static [[f32; 4]] {
             [0.64, 0.66, 0.39, 0.36],
             [0.39, 0.36, 0.08, 0.2],
         ],
+        'ホ' => &[
+            [0.07, 0.68, 0.93, 0.68],
+            [0.5, 0.91, 0.5, 0.1],
+            [0.5, 0.1, 0.33, 0.16],
+            [0.26, 0.52, 0.09, 0.22],
+            [0.73, 0.5, 0.91, 0.22],
+        ],
+        'テ' => &[
+            [0.2, 0.86, 0.8, 0.86],
+            [0.08, 0.59, 0.92, 0.59],
+            [0.53, 0.58, 0.51, 0.28],
+            [0.51, 0.28, 0.25, 0.08],
+        ],
+        'ル' => &[
+            [0.32, 0.78, 0.28, 0.35],
+            [0.28, 0.35, 0.1, 0.1],
+            [0.56, 0.9, 0.56, 0.11],
+            [0.56, 0.11, 0.78, 0.24],
+            [0.78, 0.24, 0.92, 0.45],
+        ],
+        'レ' => &[
+            [0.22, 0.88, 0.22, 0.11],
+            [0.22, 0.11, 0.61, 0.26],
+            [0.61, 0.26, 0.91, 0.58],
+        ],
+        'コ' => &[
+            [0.15, 0.82, 0.83, 0.82],
+            [0.83, 0.82, 0.83, 0.13],
+            [0.13, 0.19, 0.83, 0.19],
+        ],
+        'ー' => &[[0.48, 0.88, 0.48, 0.12]],
+        'ド' => &[
+            [0.29, 0.9, 0.29, 0.09],
+            [0.29, 0.62, 0.83, 0.39],
+            [0.62, 0.9, 0.72, 0.77],
+            [0.82, 0.93, 0.92, 0.8],
+        ],
         _ => &[],
     }
 }
@@ -114,33 +160,35 @@ fn sign(mesh: &mut Mesh, track: &Track, s: f64, side: f64, height: f32, text: &s
         Vec3::new(0.76, count * 0.67 + 0.24, 0.11),
         Paint::gloss([20, 24, 38]),
     );
-    let h = count * 0.67 + 0.14;
-    for (a, b) in [
-        ([-0.68, -h], [0.68, -h]),
-        ([0.68, -h], [0.68, h]),
-        ([0.68, h], [-0.68, h]),
-        ([-0.68, h], [-0.68, -h]),
-    ] {
-        bar(
-            mesh,
-            f * Mat4::from_translation(Vec3::Z * 0.14),
-            a,
-            b,
-            0.019,
-            color,
-        );
-    }
-    for (i, c) in text.chars().enumerate() {
-        let origin = Vec3::new(-0.56, (count / 2. - 1. - i as f32) * 1.34, 0.15);
-        for &[x, y, u, v] in glyph(c) {
+    for panel in [f, f * Mat4::from_rotation_y(std::f32::consts::PI)] {
+        let h = count * 0.67 + 0.14;
+        for (a, b) in [
+            ([-0.68, -h], [0.68, -h]),
+            ([0.68, -h], [0.68, h]),
+            ([0.68, h], [-0.68, h]),
+            ([-0.68, h], [-0.68, -h]),
+        ] {
             bar(
                 mesh,
-                f * Mat4::from_translation(origin),
-                [x * 1.12, y * 1.12],
-                [u * 1.12, v * 1.12],
-                0.025,
+                panel * Mat4::from_translation(Vec3::Z * 0.14),
+                a,
+                b,
+                0.019,
                 color,
             );
+        }
+        for (i, c) in text.chars().enumerate() {
+            let origin = Vec3::new(-0.56, (count / 2. - 1. - i as f32) * 1.34, 0.15);
+            for &[x, y, u, v] in glyph(c) {
+                bar(
+                    mesh,
+                    panel * Mat4::from_translation(origin),
+                    [x * 1.12, y * 1.12],
+                    [u * 1.12, v * 1.12],
+                    0.025,
+                    color,
+                );
+            }
         }
     }
     // 建物へ戻る金具。
@@ -208,6 +256,45 @@ fn person(mesh: &mut Mesh, track: &Track, s: f64, n: f64, index: usize) {
         mesh.beam(arm, hand, Vec2::splat(0.065), coat);
     }
 }
+// 軒先の照明。窓を残してひさしと蛍光管を付け、アーケードの切れ目を作る。
+fn shop_lights(mesh: &mut Mesh, track: &Track, s: f64, side: f64, i: usize) {
+    let color = [PINK, CYAN, AMBER, CYAN, RED, VIOLET, CREAM][i % 7];
+    let width = if i.is_multiple_of(4) { 2.1 } else { 2.66 };
+    let h = 3.05 + 0.24 * ((i * 5) % 3) as f32;
+    mesh.cuboid(
+        &frame(track, s, side * 11.23, h),
+        Vec3::new(0.67, 0.11, width + 0.06),
+        METAL,
+    );
+    for (dy, z_span, paint) in [
+        (0.07, width, color),
+        (-0.07, width * 0.98, color),
+        (-0.15, width * 0.66, CREAM),
+    ] {
+        let n = if dy < -0.1 { 10.98 } else { 10.54 };
+        mesh.cuboid(
+            &frame(track, s, side * n, h + dy),
+            Vec3::new(0.033, 0.027, z_span),
+            paint,
+        );
+    }
+    if i.is_multiple_of(3) {
+        for d in [-2.3, 2.3] {
+            let t = s + d;
+            mesh.cuboid(
+                &frame(track, t, side * 11.39, 1.52),
+                Vec3::new(0.15, 1.39, 0.135),
+                METAL,
+            );
+            mesh.cuboid(
+                &frame(track, t, side * 11.21, 1.55),
+                Vec3::new(0.037, 1.17, 0.043),
+                color,
+            );
+        }
+    }
+}
+
 pub(super) fn street(track: &Track) -> Vec<Mesh> {
     let base = start(track);
     let mut meshes = vec![Mesh::default(); 6];
@@ -221,6 +308,17 @@ pub(super) fn street(track: &Track) -> Vec<Mesh> {
             label,
             color,
         );
+    }
+    for side in [-1., 1.] {
+        for j in 0..29 {
+            let i = j + if side > 0. { 2 } else { 0 };
+            if i % 5 == 2 {
+                continue;
+            }
+            let d =
+                32. + (j / 4) as f64 * 31.6 + (j % 4) as f64 * 8. + if side < 0. { 3. } else { 0. };
+            shop_lights(&mut meshes[(d / 50.) as usize], track, base + d, side, i);
+        }
     }
     for (i, d) in LAMP_DISTANCES.into_iter().enumerate() {
         let side = if i % 2 == 0 { 1. } else { -1. };
@@ -300,18 +398,18 @@ pub(super) fn street(track: &Track) -> Vec<Mesh> {
 }
 pub(crate) fn lights(track: &Track) -> Vec<(Vec3, Vec3, f32)> {
     let base = start(track);
-    let mut result = Vec::with_capacity(18);
+    let mut result = Vec::with_capacity(SIGN_POSITIONS.len() + LAMP_DISTANCES.len());
     for (i, d) in LAMP_DISTANCES.into_iter().enumerate() {
         let side = if i % 2 == 0 { 1. } else { -1. };
         result.push((
             at(track, base + d, side * 7.8, 6.35),
-            Vec3::new(7., 4.1, 1.8),
+            Vec3::new(5.5, 3.7, 2.2),
             16.,
         ));
     }
     for (d, side, y, _, paint) in SIGN_POSITIONS {
-        let rgb = Vec3::from_array(paint.rgb.map(|v| (f32::from(v) / 255.).powf(2.2))) * 3.8;
-        result.push((at(track, base + d, side * 9.9, y), rgb, 9.));
+        let rgb = Vec3::from_array(paint.rgb.map(|v| (f32::from(v) / 255.).powf(2.2))) * 11.;
+        result.push((at(track, base + d, side * 9.3, y), rgb, 15.));
     }
     result
 }
@@ -342,7 +440,12 @@ mod tests {
             assert!(x.indices.iter().all(|i| (*i as usize) < x.vertices.len()));
         }
         let lights = lights(&track);
-        assert_eq!(lights.len(), 18);
+        assert_eq!(lights.len(), SIGN_POSITIONS.len() + LAMP_DISTANCES.len());
+        assert!(
+            SIGN_POSITIONS
+                .iter()
+                .all(|p| p.3.chars().all(|c| !glyph(c).is_empty()))
+        );
         assert!(
             lights
                 .iter()

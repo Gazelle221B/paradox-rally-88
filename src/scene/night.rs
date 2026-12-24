@@ -16,7 +16,7 @@ pub(crate) struct Frame<'a> {
     pub spin: f32,
     pub open: bool,
     pub straight: bool,
-    pub reflect: bool,
+    pub mirror_weight: f32,
     pub plane: Vec4,
     pub sky: f32,
 }
@@ -102,6 +102,15 @@ impl Street {
         let at = track.place(s + 6., 0.);
         let up = vec3(at.up).normalize();
         let plane = up.extend(-up.dot(vec3(at.position)));
+        // コーナーから入るときに環境画像から切り替え、下り坂では反射が急に消えないようにする。
+        let approach = if distance > track.length() * 0.5 {
+            distance - track.length()
+        } else {
+            distance
+        };
+        let entry = ((approach + 28.) / 28.).clamp(0., 1.) as f32;
+        let exit = ((340. - approach) / 30.).clamp(0., 1.) as f32;
+        let flat = ((up.y - 0.997) / 0.0025).clamp(0., 1.);
         let under = (1. - ((distance as f32 - 12.).abs() - 4.).max(0.) / 7.).clamp(0., 1.);
         Frame {
             street: self,
@@ -112,7 +121,7 @@ impl Street {
             straight,
             plane,
             sky: 1. - under * 0.66,
-            reflect: up.y > 0.997 && distance < 340.,
+            mirror_weight: entry * exit * flat,
         }
     }
 }
@@ -127,7 +136,7 @@ mod tests {
         let race = crate::start::Start::load().unwrap().race().unwrap();
         let s = street.start + 65.;
         let frame = street.frame(&track, s, Mat4::IDENTITY, race.car(), false);
-        assert!(frame.straight && frame.reflect);
+        assert!(frame.straight && frame.mirror_weight == 1.);
         assert!(
             frame
                 .plane
@@ -136,9 +145,10 @@ mod tests {
                 < 0.001
         );
         assert!(
-            !street
+            street
                 .frame(&track, 500., Mat4::IDENTITY, race.car(), false)
-                .reflect
+                .mirror_weight
+                == 0.
         );
     }
 }
