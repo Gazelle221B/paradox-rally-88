@@ -8,7 +8,8 @@ const sources = {
   '/menu.css': await readFile(new URL('../web/menu.css', import.meta.url))
 };
 const text = JSON.parse(await readFile(new URL('../data/text/ja.json', import.meta.url)));
-const html = '<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="/menu.css"><body><script type="module">import {mountMenu} from "/menu.js";window.actions=[];window.menu=mountMenu({text:' + JSON.stringify(text) + ',action:(...args)=>actions.push(args)});menu.update({phase:"ready"});</script></body></html>';
+const credits = JSON.parse(await readFile(new URL('../data/credits.json', import.meta.url), 'utf8'));
+const html = '<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="/menu.css"><body><script type="module">import {mountMenu} from "/menu.js";window.actions=[];window.menu=mountMenu({credits:' + JSON.stringify(credits) + ',text:' + JSON.stringify(text) + ',action:(...args)=>actions.push(args)});menu.update({phase:"ready"});</script></body></html>';
 const server = createServer((req,res) => { const body = req.url === '/' ? html : sources[req.url]; res.writeHead(body ? 200 : 404, {'Content-Type':req.url.endsWith('.js') ? 'text/javascript' : req.url.endsWith('.css') ? 'text/css' : 'text/html'});res.end(body); });
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
 const browser = await chromium.launch({channel:'chrome',args:['--no-proxy-server']});
@@ -41,7 +42,8 @@ try {
   await page.keyboard.press('KeyR');
   assert.deepEqual(await page.evaluate(()=>actions.pop()),['retry',undefined]);
   await page.getByRole('button',{name:'クレジット',exact:true}).click();
-  assert.equal(await page.locator('.menu-credit').textContent(),'Fan creation of Ailis by IZUMO.com');
+  if (process.env.PR88_EVIDENCE) await page.screenshot({ path: process.env.PR88_EVIDENCE + '/credits.png' });
+  assert.equal(await page.locator('.menu-credits dd').first().textContent(),'Fan creation of Ailis by IZUMO.com');
   await page.evaluate(()=>menu.poll({buttons:Array(16).fill(0)}));
   await page.evaluate(()=>menu.poll({buttons:[0,1]}));
   assert.equal(await page.locator('#race-menu').getAttribute('data-sheet'),'');

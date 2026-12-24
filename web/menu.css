@@ -27,7 +27,11 @@
 #race-menu .menu-stats{display:grid;grid-template-columns:1fr auto;gap:10px;margin:10px 0 6px;padding:15px 0;border-top:1px solid #d6dfdf36;border-bottom:1px solid #d6dfdf36;font-size:13px}
 #race-menu .menu-stats dt,#race-menu .menu-stats dd{margin:0}
 #race-menu .menu-stats dd{font-variant-numeric:tabular-nums;font-weight:800;color:var(--menu-mint)}
-#race-menu .menu-credit{line-height:1.9;font-size:16px;margin:20px 0;color:var(--menu-paper)}
+#race-menu .menu-credits{margin:8px 0;font-size:13px;line-height:1.7}
+#race-menu .menu-credits dt{color:var(--menu-mint);font-size:11px}
+#race-menu .menu-credits dd{margin:0 0 8px;overflow-wrap:anywhere}
+#race-menu .menu-link{color:var(--menu-paper);font-size:12px;margin-bottom:6px}
+#race-menu .menu-link:focus-visible{outline:3px solid var(--menu-mint);outline-offset:3px}
 @media(max-height:760px){#race-menu{padding:22px 4vw}#race-menu .menu-panel{max-height:calc(100dvh - 44px);gap:8px;padding:21px}#race-menu .menu-mark{margin:-21px -21px 10px;grid-template-columns:1fr 90px}#race-menu .menu-name{font-size:29px}#race-menu .menu-number{font-size:75px}#race-menu .menu-detail{margin-bottom:3px}#race-menu button{padding:9px 12px}#race-menu button.menu-primary{padding:11px}#race-menu .menu-setting{gap:3px;padding:4px 0}}
 @media(max-width:740px){#race-menu{align-items:flex-end;background:linear-gradient(0deg,#101519dc,transparent 90%);padding:18px}#race-menu .menu-panel,#race-menu .menu-sheet{width:min(100%,360px);max-height:76dvh}#race-menu .menu-detail{font-size:12px}#race-menu .menu-name{font-size:28px}#race-menu .menu-panel{padding:19px}#race-menu .menu-mark{margin:-19px -19px 9px}}
 @media(prefers-reduced-motion:reduce){#race-menu button{transition:none}}

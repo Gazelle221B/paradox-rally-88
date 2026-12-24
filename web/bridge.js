@@ -8,6 +8,7 @@ import { readPad } from './pad.js';
 import { openSave } from './save.js';
 import { mountMenu } from './menu.js';
 import text from '../data/text/ja.json';
+import credits from '../data/credits.json';
 
 const canvas = document.getElementById('game');
 
@@ -72,7 +73,7 @@ export async function play(fail) {
   const menusEnabled = !photo && (params.get('menu') === '1' || (!params.has('instrument') && !params.has('dev') && !params.has('scene') && !params.has('pilot') && !params.has('measure')));
   if (menusEnabled) {
     game.use_menu();
-    menu = mountMenu({ text, initialSettings: JSON.parse(game.menu_view()), action: (name, value) => {
+    menu = mountMenu({ text, credits, initialSettings: JSON.parse(game.menu_view()), action: (name, value) => {
       try {
         if (['begin', 'resume', 'retry'].includes(name)) wake();
         for (const code of held) game.key(code, false);

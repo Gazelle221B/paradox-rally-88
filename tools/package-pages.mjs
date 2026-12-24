@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { PAIRS } from '../web/shelf.js';
 
 const root = resolve(import.meta.dirname, '..');
 const MB = 1_000_000;
@@ -36,7 +37,7 @@ async function bytesAt(base, name, limit) {
 function assetBudget(name) {
   if (name === 'core.pak') return 2 * MB;
   if (name.endsWith('-hi.pak')) return 48 * MB;
-  if (name.startsWith('song-')) return 12 * MB;
+  if (name === 'companion.pak' || name.startsWith('song-')) return 12 * MB;
   if (name.startsWith('era-')) return 24 * MB;
   if (name.startsWith('car-')) return 10 * MB;
   if (name.startsWith('buddy-')) return 5 * MB;
@@ -70,7 +71,7 @@ export async function packagePages({ dist = join(root, 'dist'), assets = join(ro
   };
   const approved = new Set();
   for (const row of rules.assets) {
-    if (!/^(core|(?:song|era|car|buddy)-[a-z0-9-]+)\.pak$/.test(row.name) || approved.has(row.name) ||
+    if (!/^(core|companion|(?:song|era|car|buddy)-[a-z0-9-]+)\.pak$/.test(row.name) || approved.has(row.name) ||
         !/^[a-f0-9]{64}$/.test(row.sha256) || !Number.isSafeInteger(row.bytes) || row.bytes <= 0 ||
         !/^\d{4}-\d{2}-\d{2}$/.test(row.checked) || !/^#[1-9]\d*$/.test(row.issue) || typeof row.initial !== 'boolean') {
       throw Error('権利の確認・ハッシュ・大きさの記入が不正です');
@@ -81,6 +82,15 @@ export async function packagePages({ dist = join(root, 'dist'), assets = join(ro
     const record = add('assets/' + row.name, bytes);
     records.push({ ...record, name: row.name.slice(0, -4), source: row.name, initial: row.initial });
   }
+  // 本体は、この組でしか読まない。片方だけだと、配ったのに画面に出ない。
+  const listed = name => approved.has(name + '.pak');
+  for (const [a, b] of [...PAIRS, ...PAIRS.map(pair => pair.map(id => id + '-hi')), ['song-eighties', 'song-ancient']]) {
+    if (listed(a) !== listed(b)) throw Error(`2つで1組の pak が片方しかありません ${a}, ${b}`);
+  }
+  for (const name of approved) {
+    if (name.endsWith('-hi.pak') && !approved.has(name.replace('-hi.pak', '.pak'))) throw Error('詳細な pak の基本の pak がありません ' + name);
+  }
+  if (listed('era-ancient') && !listed('car-2')) throw Error('古代と相棒には、車と街の pak も要ります');
   // A stray pak is an error even though it would not be copied.
   const assetStat = await lstat(assets).catch(e => { if (e.code !== 'ENOENT') throw e; });
   if (assetStat) {
@@ -117,6 +127,7 @@ export async function packagePages({ dist = join(root, 'dist'), assets = join(ro
   await emit('bridge.js', true);
   await emit('pages-start.js', true);
   await emit('pr88-sw.js', true, true);
+  await emit('notices.txt', false, true);
   const manifest = { v: 1, files: records, runtime };
   const manifestRecord = add('manifest.json', Buffer.from(JSON.stringify(manifest) + '\n'));
   let html = (await bytesAt(dist, 'index.html', 7 * MB)).toString('utf8');

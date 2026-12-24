@@ -95,7 +95,7 @@ test('local companion loads independently and does not change song byte count', 
   assert.equal(f.calls.length, 1);
 });
 
-test('broken or oversized companion does not stop songs, release never fetches companion', async () => {
+test('broken or oversized companion does not stop songs, an unlisted release companion is never fetched', async () => {
   const f = fixture({ local: true });
   f.meta.companion = '1';
   f.files.set('assets/companion.pak', Buffer.from([1]));
@@ -171,4 +171,16 @@ test('a release checks the later songs against its manifest', async () => {
   const bad = await loadMoreSongs(f.wasm, f.options);
   assert.deepEqual(bad.ids, []); assert.equal(bad.errors.length, 1);
   assert.equal(added.length, 1);
+});
+
+test('a release loads the companion only from its manifest', async () => {
+  const f = fixture(), data = Buffer.from([5, 6]), sha256 = hash(data);
+  const row = { name: 'companion', file: `assets/companion.${sha256}.pak`, bytes: 2, sha256 };
+  const list = Buffer.from(JSON.stringify({ v: 1, files: [row] })), name = `manifest.${hash(list)}.json`;
+  f.files.set(name, list); f.files.set(row.file, data); f.meta.manifest = './' + name;
+  const got = [];
+  f.wasm.speakersCalls = bytes => got.push([...bytes]);
+  assert.equal((await loadSongs(f.wasm, f.options)).calls.loaded, true);
+  assert.deepEqual(got, [[5, 6]]);
+  assert.equal(f.calls.filter(url => url.includes('manifest')).length, 1, '一覧は1回だけ取る');
 });

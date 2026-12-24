@@ -1,10 +1,11 @@
-// 起動試験 W-1 の (b) と W-9。 node tools/smoke-pages.mjs [URL]
-// URL が無ければ、dist/ を、配布版と同じ条件(サブパス、分離の見出しなし)で開く。
+// 起動試験 W-1 の (b) と W-9。 node tools/smoke-pages.mjs [URL か、組み立てたフォルダ]
+// URL でなければ、そのフォルダ(無ければ dist/)を、配布版と同じ条件(サブパス、分離の見出しなし)で開く。
 import assert from 'node:assert/strict';
 import { smoke } from './browser-fixture.mjs';
 import { servePages } from './serve-pages.mjs';
 
-const app = process.argv[2] ? { url: process.argv[2], close() {} } : await servePages();
+const target = process.argv[2];
+const app = /^https?:/.test(target) ? { url: target, close() {} } : await servePages({ folder: target });
 try {
   assert.match(app.url, /^https?:\/\/[^?#]+\/$/, 'URL は、/ で終わるページのフォルダを渡す');
   const state = await smoke(app.url, async ({ open, ready, shot, query }) => {
@@ -42,6 +43,25 @@ try {
     assert.ok(page.workers().length >= audio.workers + 1, '音のワーカーが無い');
     await page.waitForFunction(before => window.observePr88().heard > before + 4096, audio.heard);
     console.log('W-1 (b) 音の進行を確認', audio.rate, 'Hz', audio.heard);
+    // 配布一覧にある pak が、最後まで届いて使われるかを見る。
+    const listed = await page.evaluate(async () => {
+      const meta = document.querySelector('meta[name="pr88-manifest"]');
+      return meta ? (await (await fetch(meta.content)).json()).files.map(row => row.name) : [];
+    });
+    if (listed.length) {
+      await page.waitForFunction(names => {
+        const s = window.observePr88(), more = names.filter(n => n.startsWith('song-')).length - s.songs.ids.length;
+        return (!names.includes('car-2-hi') || s.visualLoad.hi) && (more < 1 || s.songs.more?.done);
+      }, listed, { timeout: 120000 });
+      const got = await page.evaluate(() => window.observePr88());
+      assert.equal(got.visualLoad.loaded, listed.includes('car-2'), '車と街');
+      assert.equal(Boolean(got.visualLoad.expedition), listed.includes('era-ancient'), '古代と相棒');
+      assert.equal(got.songs.calls.loaded, listed.includes('companion'), '相棒の声');
+      assert.equal(got.songs.error, null);
+      assert.deepEqual(got.songs.more?.errors ?? [], []);
+      assert.equal(got.songs.ids.length + (got.songs.more?.ids.length ?? 0), listed.filter(n => n.startsWith('song-')).length, '曲の数');
+      console.log('配布一覧の pak', listed.length, '個を確認', JSON.stringify(got.visualLoad));
+    }
     return state;
   });
   console.log('W-1 (b) の起動と W-9 合格', JSON.stringify(state));

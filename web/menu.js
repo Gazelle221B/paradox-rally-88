@@ -23,7 +23,7 @@ export function padIntent(pad, previous = {}) {
   const intent = ['back', 'accept', 'up', 'down', 'left', 'right'].find(k => state[k] && !previous[k]) ?? null;
   return { intent, state };
 }
-export function mountMenu({ root = document.body, action, initialSettings = {}, text = {} }) {
+export function mountMenu({ root = document.body, action, initialSettings = {}, text = {}, credits = [] }) {
   const t = text.menu ?? text;
   const words = (key, fallback) => t[key] ?? fallback;
   const doc = root.ownerDocument, win = doc.defaultView;
@@ -45,7 +45,7 @@ export function mountMenu({ root = document.body, action, initialSettings = {}, 
   function button(label, callback, cls = '') {
     const b = el('button', cls, label); b.type = 'button'; b.onclick = callback; return b;
   }
-  function controls() { return [...host.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not(:disabled)')]; }
+  function controls() { return [...host.querySelectorAll('a[href],button:not(:disabled),select:not(:disabled),input:not(:disabled)')]; }
   function focus(index = 0) { const a = controls(); a[Math.max(0, Math.min(index, a.length - 1))]?.focus({ preventScroll: true }); }
   function closeSheet() { sheet = null; render(true); }
   function openSheet(name) { sheet = name; render(true); }
@@ -91,8 +91,11 @@ export function mountMenu({ root = document.body, action, initialSettings = {}, 
         panel.append(el('p', 'menu-note', words('syncHelp', '光が音より先なら＋、音より遅いなら−へ調整します。')));
       } else {
         heading(panel, 'CREDITS', words('credits', 'クレジット'));
-        panel.append(el('p', 'menu-credit', 'Fan creation of Ailis by IZUMO.com'));
-        panel.append(el('p', 'menu-detail', words('creditsDetail', '手元の素材と音源を使った開発中のゲームです。')));
+        const list = el('dl', 'menu-credits');
+        for (const { role, text } of credits) list.append(el('dt', '', role), el('dd', '', text));
+        const link = el('a', 'menu-link', words('notices', '使用ソフトウェアのライセンス'));
+        link.href = './notices.txt'; link.target = '_blank'; link.rel = 'noopener';
+        panel.append(list, el('p', 'menu-detail', words('creditsDetail', '開発中の試遊版です。')), link);
       }
       panel.append(button(words('back', '戻る'), closeSheet, 'menu-primary'));
     } else if (phase === 'ready') {

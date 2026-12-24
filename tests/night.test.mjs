@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { loadNight, renderSize } from '../web/night.js';
 test('render resolution respects the quality ceiling without stretching the view', () => {
   assert.deepEqual(renderSize(3840, 2160, 1, false), [2560, 1440]);
@@ -54,4 +55,43 @@ test('unsupported BC stops before fetch and failure does not partially install',
   const failed = fixture({ bad: true });
   await assert.rejects(loadNight(failed.game, failed.options), /読み込み/);
   assert.deepEqual(failed.calls, []);
+});
+
+function release(names, damage) {
+  const hash = data => createHash('sha256').update(data).digest('hex');
+  const files = new Map(), requests = [], calls = [];
+  const rows = names.map((name, i) => {
+    const data = Buffer.from([i + 1]), sha256 = hash(data), file = `assets/${name}.${sha256}.pak`;
+    files.set(file, name === damage ? Buffer.from([99]) : data);
+    return { name, file, bytes: 1, sha256 };
+  });
+  const list = Buffer.from(JSON.stringify({ v: 1, files: rows })), manifest = `manifest.${hash(list)}.json`;
+  files.set(manifest, list);
+  const document = { baseURI: 'https://example.test/pr88/', querySelector: s => s.includes('pr88-manifest') ? { content: './' + manifest } : null };
+  const note = name => (...packs) => calls.push([name, packs.map(p => p[0])]);
+  const game = { supports_bc: () => true, wants_hi: () => true, load_night: note('night'), load_expedition: note('trip'),
+    upgrade_night: note('night-hi'), upgrade_expedition: note('trip-hi') };
+  const fetch = async url => {
+    const name = new URL(url).pathname.replace('/pr88/', ''), data = files.get(name);
+    requests.push(name);
+    return { ok: !!data, headers: { get: () => data?.length }, arrayBuffer: async () => data };
+  };
+  return { game, calls, requests, options: { document, fetch } };
+}
+const all = ['car-2', 'era-1980', 'era-ancient', 'buddy-default'];
+test('a release loads every listed scene pack through the manifest', async () => {
+  const f = release([...all, ...all.map(id => id + '-hi')]);
+  const result = await loadNight(f.game, f.options);
+  assert.deepEqual(f.calls, [['night', [1, 2]], ['trip', [3, 4]]]);
+  await result.upgrade();
+  assert.deepEqual(f.calls.slice(2), [['night-hi', [5, 6]], ['trip-hi', [7, 8]]]);
+  assert.ok(f.requests.slice(1).every(name => /^assets\/[a-z0-9-]+\.[a-f0-9]{64}\.pak$/.test(name)));
+});
+test('a release without scene packs stays on the plain scene, and damage installs nothing', async () => {
+  const plain = release(['companion']);
+  assert.equal((await loadNight(plain.game, plain.options)).state.loaded, false);
+  assert.equal(plain.requests.length, 1);
+  const bad = release(all, 'era-1980');
+  await assert.rejects(loadNight(bad.game, bad.options), /一致/);
+  assert.deepEqual(bad.calls, []);
 });

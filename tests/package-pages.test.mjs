@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { packagePages, pathsOverlap } from '../tools/package-pages.mjs';
+import { checkSite } from '../tools/deploy-pages.mjs';
 const digest = b => createHash('sha256').update(b).digest('hex');
 const worker = 'snippets/wasm-bindgen-rayon-0123456789abcdef/src/workerHelpers.no-bundler.js';
 async function fixture(t) {
@@ -15,7 +16,7 @@ async function fixture(t) {
   const dist = join(root,'dist'), assets = join(root,'pak'), release = join(root,'release.json'), output = join(root,'site');
   const put = async (name,b='fixture') => { const p=join(dist,name);await mkdir(dirname(p),{recursive:true});await writeFile(p,b); };
   await mkdir(assets);
-  for (const name of ['style.css','menu.css','icon.svg','audio-worklet.js','pr88-sw.js']) await put(name);
+  for (const name of ['style.css','menu.css','icon.svg','audio-worklet.js','pr88-sw.js','notices.txt']) await put(name);
   await put('index.html','<head><link href="./style.css"><link href="./menu.css"><script src="./pages-start.js"></script></head>');
   await put('pages-start.js',"import('./bridge.js'); new URL('pr88-sw.js', location.href)");
   await put('bridge.js',"import './pkg/pr88.js'; new URL('./audio-worklet.js', location.href)");
@@ -33,8 +34,8 @@ test('only runtime files are included with hashes and rewritten references',asyn
   const html=await readFile(join(f.output,'index.html'),'utf8');
   assert.ok(html.includes(result.manifestFile));
   const m=JSON.parse(await readFile(join(f.output,result.manifestFile),'utf8'));
-  assert.equal(m.runtime.length,10);
-  for(const row of m.runtime){const bytes=await readFile(join(f.output,row.file));assert.equal(digest(bytes),row.sha256);assert.equal(bytes.length,row.bytes);if(!['index.html','pr88-sw.js'].includes(row.name))assert.ok(row.file.includes(row.sha256));}
+  assert.equal(m.runtime.length,11);
+  for(const row of m.runtime){const bytes=await readFile(join(f.output,row.file));assert.equal(digest(bytes),row.sha256);assert.equal(bytes.length,row.bytes);if(!['index.html','pr88-sw.js','notices.txt'].includes(row.name))assert.ok(row.file.includes(row.sha256));}
   const find=n=>m.runtime.find(r=>r.name===n).file;
   assert.ok((await readFile(join(f.output,'index.html'),'utf8')).includes(find('menu.css')));
   const glue=await readFile(join(f.output,find('pkg/pr88.js')),'utf8');
@@ -118,4 +119,36 @@ test('CLI creates a release and emits its manifest summary', async t => {
   const result = JSON.parse(child.stdout);
   assert.equal(result.output, f.output);
   assert.ok((await lstat(join(f.output, result.manifestFile))).isFile());
+});
+
+test('packs that the game reads together must be released together', async t => {
+  const f = await fixture(t);
+  const add = async name => {
+    const bytes = Buffer.from(name);
+    await writeFile(join(f.assets, name + '.pak'), bytes);
+    f.rules.assets.push({ name: name + '.pak', sha256: digest(bytes), bytes: bytes.length, checked: '2026-12-25', issue: '#6', initial: true });
+    await f.save();
+  };
+  await add('car-2'); await assert.rejects(packagePages(f), /片方/);
+  f.rules.assets = []; await rm(join(f.assets, 'car-2.pak'));
+  await add('era-ancient'); await add('buddy-default'); await assert.rejects(packagePages(f), /車と街/);
+  await add('car-2'); await add('era-1980'); await add('companion');
+  assert.equal((await packagePages(f)).manifest.files.length, 5);
+  await rm(f.output, { recursive: true });
+  await add('song-ancient'); await assert.rejects(packagePages(f), /片方/);
+});
+
+test('deployment accepts only a complete site whose packs are approved', async t => {
+  const f = await fixture(t), bytes = Buffer.from('voice');
+  await writeFile(join(f.assets, 'companion.pak'), bytes);
+  f.rules.assets.push({ name: 'companion.pak', sha256: digest(bytes), bytes: bytes.length, checked: '2026-12-25', issue: '#6', initial: true });
+  await f.save();
+  const { manifest } = await packagePages(f);
+  assert.equal((await checkSite(f.output, f.rules)).assets, 1);
+  await assert.rejects(checkSite(f.output, { assets: [] }), /権利/);
+  await writeFile(join(f.output, 'extra.txt'), 'x');
+  await assert.rejects(checkSite(f.output, f.rules), /一覧に無い/);
+  await rm(join(f.output, 'extra.txt'));
+  await writeFile(join(f.output, manifest.files[0].file), 'other');
+  await assert.rejects(checkSite(f.output, f.rules), /一致しません/);
 });

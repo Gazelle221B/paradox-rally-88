@@ -1,0 +1,40 @@
+# 配布物のリポジトリに置く。元は、コードのリポジトリの tools/pages.yml。
+name: pages
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 配るコミット(40文字)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - env:
+          SHA: ${{ inputs.sha }}
+        run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          path: repo
+          persist-credentials: false
+      - run: test -f repo/site/index.html && test -f repo/site/pr88-sw.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: repo/site
+      - id: deploy
+        uses: actions/deploy-pages@v4
