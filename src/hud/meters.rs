@@ -14,8 +14,6 @@ const REACH: f32 = 940.;
 /// 数字の色が変わる速さ(mph)と、目盛りの右の端(mph)。
 const HOT: u32 = 80;
 const DIAL: f32 = 100.;
-/// ニトロの本数。
-const TANKS: usize = 3;
 
 /// 計器を置く、左と右の端。
 fn sides(ink: &Ink) -> (f32, f32) {
@@ -152,10 +150,11 @@ fn nitro(ink: &mut Ink, colors: &Palette, hud: &Hud) {
         if active { colors.hot } else { colors.paper },
         (4., colors.ink),
     );
-    let whole = TANKS as f32 * (cell.x + gap) - gap;
+    let tanks = hud.tanks.clamp(1, 5);
+    let whole = tanks as f32 * (cell.x + gap) - gap;
     let back = vec2(whole, cell.y) + 8.;
     slab(ink, vec2(left, top) - 4., back, fade(colors.ink, 0.86));
-    for i in 0..TANKS {
+    for i in 0..tanks {
         let from = vec2(left + i as f32 * (cell.x + gap), top);
         let amount = share(level - i as f32);
         slab(ink, from, cell, fade(colors.paper, 0.16));

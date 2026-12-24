@@ -95,11 +95,27 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
     }
     let mut renderer = Renderer::new(&ctx, format, w, h, models);
     let mut stats = gpu::Stats::default();
-    for _ in 0..options.frames.unwrap_or(1) {
+    let frames = options.frames.unwrap_or(1);
+    for _ in 0..frames {
+        let begin = pr88::screen::cpu_time();
         play.advance(1. / 60.);
-        stats = renderer.render(&ctx, &view, &play.picture(w as f32 / h as f32));
+        let advanced = pr88::screen::cpu_time();
+        let picture = play.picture(w as f32 / h as f32);
+        let selected = pr88::screen::cpu_time();
+        stats = renderer.render(&ctx, &view, &picture);
+        stats.update_ms = advanced - begin;
+        stats.picture_ms = selected - advanced;
+        stats.commands_ms = pr88::screen::cpu_time() - selected;
     }
     save(&ctx, &texture, path)?;
+    if options.stats {
+        let mut state = play.observe();
+        stats.append(&mut state);
+        state["frame"] = frames.into();
+        // 窓を出さず、表示を待たずに描くので、画面の間隔は測れない。
+        state["intervalMs"] = serde_json::Value::Null;
+        println!("{state}");
+    }
     println!(
         "{} {w}x{h} adapter=\"{}\" gpu_timing={} draws={} triangles={}",
         path.display(),

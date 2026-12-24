@@ -58,6 +58,10 @@ impl Help {
         }
     }
 
+    pub fn retune(&self, tuning: &Tuning, track: &Track, eras: [Era; 2]) -> Self {
+        Self::new(self.level, self.first88, tuning, track, eras)
+    }
+
     /// 初回の88アシストの倍率。最初の周の、最終直線だけ。
     pub fn boost(&self, tuning: &Tuning, track: &Track, lap: u16, car: &Car) -> Boost {
         if !(self.first88 && lap == 1 && track.section(car.s).zone.final_straight) {

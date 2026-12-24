@@ -82,6 +82,7 @@ pub struct Hud {
     pub target_mph: u32,
     /// ニトロの残り(本)。0〜3。
     pub nitro: f32,
+    pub tanks: u8,
     /// 効いているニトロの、残り時間の割合。0 なら、効いていない。
     pub burn: f32,
     /// いまの周。1 から。
@@ -234,6 +235,10 @@ impl Overlay {
 
     /// `output` に描いてある絵の上へ重ね、描いた三角形の数を返す。`size` は `output` の大きさ。
     /// 頂点は1つのバッファで送るので、1回の `submit` につき、呼ぶのは1度だけ。
+    pub(crate) fn allocated_bytes(&self) -> u64 {
+        self.points.size()
+    }
+
     pub fn draw(
         &mut self,
         queue: &wgpu::Queue,

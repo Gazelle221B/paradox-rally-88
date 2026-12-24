@@ -117,8 +117,7 @@ impl Game {
     }
     /// 1フレーム進めて描く。`dt` は秒。走行中は外枠にカーソルを隠すよう知らせる。
     pub fn frame(&mut self, dt: f32) -> Result<u32, JsError> {
-        self.play.advance(dt);
-        if self.screen.frame(&mut self.play).map_err(fail)? == Shown::Lost {
+        if self.screen.frame(&mut self.play, dt).map_err(fail)? == Shown::Lost {
             let target = wgpu::SurfaceTarget::Canvas(self.canvas.clone());
             self.screen
                 .replace_surface(self.instance.create_surface(target)?);
@@ -133,13 +132,45 @@ impl Game {
     }
     /// 試験と測定のための、読むだけの値。
     pub fn observe(&self) -> String {
-        let (width, height) = self.screen.size();
-        let mut state = self.play.observe();
-        state["frame"] = self.screen.presented().into();
+        let mut state = self.screen.observe(&self.play);
         state["workers"] = self.awake.load(Ordering::Relaxed).into();
         state["adapter"] = self.adapter.as_str().into();
-        state["width"] = width.into();
-        state["height"] = height.into();
         state.to_string()
+    }
+}
+
+#[cfg(feature = "dev")]
+#[wasm_bindgen]
+impl Game {
+    pub fn tuning(&self) -> Result<String, JsError> {
+        serde_json::to_string(self.play.table().entries()).map_err(fail)
+    }
+
+    pub fn changes(&self) -> String {
+        self.play.table().changes()
+    }
+
+    pub fn tune(&mut self, name: &str, value: f64) -> Result<(), JsError> {
+        let mut table = self.play.table().clone();
+        table.set(name, value).map_err(fail)?;
+        self.install(table)
+    }
+
+    pub fn apply_tuning(&mut self, json: &str) -> Result<(), JsError> {
+        let mut table = rally::tuning::Table::load().map_err(fail)?;
+        table
+            .apply(json.trim_start_matches('\u{feff}'))
+            .map_err(fail)?;
+        self.install(table)
+    }
+}
+
+#[cfg(feature = "dev")]
+impl Game {
+    fn install(&mut self, table: rally::tuning::Table) -> Result<(), JsError> {
+        if let Some(models) = self.play.retune(table).map_err(fail)? {
+            self.screen.replace_models(models);
+        }
+        Ok(())
     }
 }

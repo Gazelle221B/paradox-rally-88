@@ -28,7 +28,12 @@ test('dist/ には、一覧のファイルだけが入り、前の残りは消�
   await put(join(pkg, 'car.pak'), '素材');
   await put(join(dist, 'old.js'), '古い');
 
-  await packageWeb({ pkg, dist });
+  const dev = await packageWeb({ pkg, dist });
+  assert.equal(dev.size, 13);
+  assert.ok(dev.has('dev.js') && dev.has('dev.css'));
+  assert.match(new TextDecoder().decode(dev.get('bridge.js')), /dev\.js/);
+  const release = await packageWeb({ pkg, dist, dev: false });
+  assert.doesNotMatch(new TextDecoder().decode(release.get('bridge.js')), /dev\.(js|css)|mountDev/);
 
   const files = (await readdir(dist, { recursive: true, withFileTypes: true }))
     .filter(entry => entry.isFile())
@@ -37,4 +42,6 @@ test('dist/ には、一覧のファイルだけが入り、前の残りは消�
     'audio-worklet.js', 'bridge.js', 'icon.svg', 'index.html', 'manifest.json', 'pages-start.js',
     'pkg/pr88.js', 'pkg/pr88_bg.wasm', 'pkg/' + threads, 'pr88-sw.js', 'style.css',
   ]);
+  await put(join(pkg, 'pr88.js'), 'export class Game { apply_tuning() {} }');
+  await assert.rejects(packageWeb({ pkg, dist, dev: false }), /開発用 wasm/);
 });

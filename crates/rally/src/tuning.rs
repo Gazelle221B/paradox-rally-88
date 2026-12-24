@@ -286,6 +286,9 @@ impl Table {
 
 impl Entry {
     fn check(&self, value: f64) -> Result<(), String> {
+        if self.unit == "本" && value.fract() != 0. {
+            return Err(format!("調整値「{}」は整数の本数です", self.name));
+        }
         if (self.min..=self.max).contains(&value) {
             return Ok(());
         }

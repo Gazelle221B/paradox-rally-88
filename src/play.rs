@@ -63,6 +63,30 @@ impl Play {
         self.drive.observe()
     }
 
+    #[cfg(any(feature = "dev", test))]
+    pub fn table(&self) -> &rally::tuning::Table {
+        &self.drive.start.table
+    }
+
+    /// 設定の差分を保存するのは、ファイルへ書き出す操作をしたときだけ。
+    #[cfg(any(feature = "dev", test))]
+    pub fn retune(&mut self, table: rally::tuning::Table) -> Result<Option<Models>, String> {
+        if self.table() == &table {
+            return Ok(None);
+        }
+        let redraw = self.drive.race.retune(table.tuning()?)?;
+        self.drive.start.table = table;
+        self.drive.start.adjusted = true;
+        self.drive.practice = true;
+        if !redraw {
+            return Ok(None);
+        }
+        let mut models = Models::default();
+        self.course = Course::new(self.drive.race.track(), &mut models);
+        self.car_model = models.add(&car::mesh(), true);
+        Ok(Some(models))
+    }
+
     pub fn picture(&mut self, aspect: f32) -> Picture<'_> {
         let track = self.drive.race.track();
         let mut ride = self.drive.ride();
@@ -89,6 +113,64 @@ impl Play {
 mod tests {
     use super::*;
     use rally::track::Era;
+
+    #[test]
+    fn 走行中の調整は時計を巻き戻さず次の計算で効く() {
+        let mut start = Start::load().unwrap();
+        start.first88 = false;
+        start.assist = rally::assist::Assist::Off;
+        let mut play = Play::new(&mut Models::default(), start).unwrap();
+        let mut table = play.table().clone();
+        table
+            .apply(r#"{"成功の出口の速度":50, "ゲージ・開始時":0, "加速":4}"#)
+            .unwrap();
+        assert!(play.retune(table.clone()).unwrap().is_none());
+        assert_eq!(play.observe()["gauge"], 0.);
+        assert!((play.observe()["mph"].as_f64().unwrap() - 50.).abs() < 1e-8);
+        play.key("KeyW", true);
+        for _ in 0..110 {
+            play.advance(1. / 60.);
+        }
+        assert!(play.running());
+        let speed = |p: &Play| p.drive.race.car().v;
+        let before = speed(&play);
+        play.advance(1. / 60.);
+        let slow = speed(&play) - before;
+        let current = play.observe();
+        table.set("加速", 12.).unwrap();
+        assert!(play.retune(table.clone()).unwrap().is_none());
+        assert_eq!(play.observe(), current);
+        let before = speed(&play);
+        play.advance(1. / 60.);
+        assert!(slow > 0. && speed(&play) - before > slow * 1.5);
+        table.set("幅をつなぐ距離", 5.).unwrap();
+        let car = play.observe();
+        assert!(play.retune(table).unwrap().is_some());
+        assert_eq!(play.observe(), car);
+        assert!(play.picture(16. / 9.).camera.view.is_finite());
+    }
+
+    #[test]
+    fn 既定に戻して再挑戦しても調整した起動として扱う() {
+        let mut start = Start::load().unwrap();
+        start.set("scene", "gate-40").unwrap();
+        let mut play = Play::new(&mut Models::default(), start).unwrap();
+        let default = play.table().clone();
+        play.retune(default.clone()).unwrap();
+        assert!(!play.drive.practice);
+        let mut table = default.clone();
+        table.set("周回", 1.).unwrap();
+        play.retune(table).unwrap();
+        play.begin();
+        for _ in 0..800 {
+            play.advance(1. / 60.);
+        }
+        assert_eq!(play.observe()["phase"], "finished");
+        play.retune(default).unwrap();
+        play.begin();
+        assert!(play.drive.practice);
+        assert_eq!(play.table().changes(), "{}");
+    }
 
     #[test]
     fn 両時代でカウント後の車を描ける() {

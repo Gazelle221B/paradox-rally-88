@@ -8,6 +8,7 @@ use wgpu::{
     TextureFormat as Format, TextureUsages as Usage, TextureView as View, util::DeviceExt,
 };
 mod layout;
+mod timing;
 use layout::{Layouts, Pipelines, bind};
 
 const HDR: Format = Format::Rgba16Float;
@@ -163,9 +164,33 @@ impl Targets {
 pub struct Stats {
     pub draws: u32,
     pub triangles: u32,
+    /// 影、本描画、明るい所、横ぼかし、縦ぼかし、仕上げの順。ミリ秒。
+    pub gpu_pass_ms: Option<[f64; 6]>,
+    /// 本体が確保した画像とバッファの概算。ドライバーの管理領域は含まない。
+    pub gpu_bytes: u64,
+    pub interval_ms: f64,
+    pub update_ms: f64,
+    pub picture_ms: f64,
+    pub commands_ms: f64,
+}
+
+impl Stats {
+    pub fn append(&self, state: &mut serde_json::Value) {
+        state["intervalMs"] = self.interval_ms.into();
+        state["updateMs"] = self.update_ms.into();
+        state["pictureMs"] = self.picture_ms.into();
+        state["commandsMs"] = self.commands_ms.into();
+        state["cpuMs"] = (self.update_ms + self.picture_ms + self.commands_ms).into();
+        state["gpuPassMs"] = self.gpu_pass_ms.into();
+        state["gpuMs"] = self.gpu_pass_ms.map(|p| p.iter().sum::<f64>()).into();
+        state["gpuBytes"] = self.gpu_bytes.into();
+        state["draws"] = self.draws.into();
+        state["triangles"] = self.triangles.into();
+    }
 }
 
 pub struct Renderer {
+    timing: timing::Timing,
     overlay: crate::hud::Overlay,
     layouts: Layouts,
     pipes: Pipelines,
@@ -225,6 +250,7 @@ impl Renderer {
             })
         };
         Self {
+            timing: timing::Timing::new(ctx),
             overlay: crate::hud::Overlay::new(d, output),
             pipes: Pipelines::new(d, &layouts, output),
             targets: Targets::new(d, &layouts, (w, h)),
@@ -251,6 +277,35 @@ impl Renderer {
             self.targets = Targets::new(d, &self.layouts, (w, h));
         }
     }
+    /// 形の一覧だけを入れ替える。パイプライン、画面、計測は使い続ける。
+    pub fn replace_models(&mut self, d: &Device, models: Models) {
+        let filled = |label, usage, contents| {
+            d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                usage,
+                contents,
+            })
+        };
+        self.vertices = filled(
+            "vertices",
+            Use::VERTEX,
+            bytemuck::cast_slice(&models.vertices),
+        );
+        self.indices = filled("indices", Use::INDEX, bytemuck::cast_slice(&models.indices));
+        self.parts = models.parts;
+    }
+    fn allocated_bytes(&self) -> u64 {
+        let (w, h) = self.targets.size;
+        u64::from(w) * u64::from(h) * 12
+            + u64::from(w.div_ceil(4)) * u64::from(h.div_ceil(4)) * 16
+            + u64::from(view::SHADE_SIZE).pow(2) * 4
+            + self.vertices.size()
+            + self.indices.size()
+            + self.instances.size()
+            + self.globals.size()
+            + self.overlay.allocated_bytes()
+            + self.timing.bytes()
+    }
     fn draw_models(&self, pass: &mut wgpu::RenderPass<'_>, shadow: bool, stats: &mut Stats) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
@@ -266,6 +321,9 @@ impl Renderer {
         }
     }
     pub fn render(&mut self, ctx: &Context, output: &View, picture: &Picture<'_>) -> Stats {
+        self.timing.collect(ctx);
+        let timed_slot = self.timing.free();
+        let mut timed_pass = 0;
         let (w, h) = (self.targets.size.0 as f32, self.targets.size.1 as f32);
         let camera = &picture.camera;
         let globals = Globals {
@@ -318,10 +376,11 @@ impl Renderer {
                         stencil_ops: None,
                     }
                 }),
-                timestamp_writes: None,
+                timestamp_writes: self.timing.writes(timed_slot, timed_pass),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            timed_pass += 1;
             r.set_bind_group(0, &self.common, &[]);
             draw(&mut r);
         };
@@ -357,7 +416,11 @@ impl Renderer {
             stats.draws += 1;
             stats.triangles += hud;
         }
+        self.timing.resolve(&mut encoder, timed_slot);
         ctx.queue.submit([encoder.finish()]);
+        self.timing.read(timed_slot);
+        stats.gpu_pass_ms = self.timing.latest();
+        stats.gpu_bytes = self.allocated_bytes();
         // 空、にじみの3段、仕上げは、三角形1枚ずつ。
         stats.draws += 5;
         stats.triangles += 5;

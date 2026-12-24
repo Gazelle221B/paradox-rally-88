@@ -66,10 +66,10 @@ impl Running {
     }
     fn draw(&mut self) -> Result<(), String> {
         let now = Instant::now();
-        self.play.advance((now - self.last).as_secs_f32());
+        let dt = (now - self.last).as_secs_f32();
         self.last = now;
         self.tried += 1;
-        match self.screen.frame(&mut self.play)? {
+        match self.screen.frame(&mut self.play, dt)? {
             Shown::Presented => {}
             // 隠れている間は、画面の更新を待たずに戻るので、回しすぎないように休む。
             Shown::Skipped => thread::sleep(Duration::from_millis(50)),
@@ -144,11 +144,13 @@ impl ApplicationHandler for App {
             self.stop(el, drawn);
         } else if self.options.frames.is_some_and(|n| tried >= n) {
             println!("frames={tried} presented={presented}");
-            if self.options.start.measure_click {
-                println!("{}", r.play.observe());
+            if self.options.start.measure_click || self.options.stats {
+                println!("{}", r.screen.observe(&r.play));
             }
             let shown = (presented > 0).then_some(());
             self.stop(el, shown.ok_or("1フレームも画面に出せなかった".into()));
+        } else if self.options.stats && tried.is_multiple_of(60) {
+            println!("{}", r.screen.observe(&r.play));
         }
     }
 }

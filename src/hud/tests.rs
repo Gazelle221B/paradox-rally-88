@@ -8,6 +8,7 @@ fn scenes() -> Vec<Hud> {
         mph: 128,
         target_mph: 88,
         nitro: 2.4,
+        tanks: 3,
         burn: 0.5,
         lap: 5,
         laps: 5,
