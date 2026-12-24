@@ -6,7 +6,6 @@ use std::sync::{
 };
 use wgpu::{Buffer, BufferUsages as Use, QuerySet};
 const COUNT: u32 = 12;
-const BYTES: u64 = COUNT as u64 * 8;
 struct Slot {
     query: QuerySet,
     resolve: Buffer,
@@ -14,19 +13,26 @@ struct Slot {
     state: Arc<AtomicU8>,
 }
 pub(super) struct Timing {
+    count: u32,
     slots: Vec<Slot>,
     period: f64,
     latest: Option<[f64; 6]>,
 }
 impl Timing {
     pub fn new(ctx: &Context) -> Self {
+        Self::with_count(ctx, COUNT)
+    }
+    pub fn live(ctx: &Context) -> Self {
+        Self::with_count(ctx, 4)
+    }
+    fn with_count(ctx: &Context, count: u32) -> Self {
         let slots = if ctx.can_time() {
             (0..3)
                 .map(|_| {
                     let buffer = |usage| {
                         ctx.device.create_buffer(&wgpu::BufferDescriptor {
                             label: Some("GPU timing"),
-                            size: BYTES,
+                            size: u64::from(count) * 8,
                             usage,
                             mapped_at_creation: false,
                         })
@@ -35,7 +41,7 @@ impl Timing {
                         query: ctx.device.create_query_set(&wgpu::QuerySetDescriptor {
                             label: Some("GPU timing"),
                             ty: wgpu::QueryType::Timestamp,
-                            count: COUNT,
+                            count,
                         }),
                         resolve: buffer(Use::QUERY_RESOLVE | Use::COPY_SRC),
                         read: buffer(Use::COPY_DST | Use::MAP_READ),
@@ -47,6 +53,7 @@ impl Timing {
             Vec::new()
         };
         Self {
+            count,
             slots,
             period: f64::from(ctx.queue.get_timestamp_period()),
             latest: None,
@@ -63,8 +70,7 @@ impl Timing {
                 2 => {
                     let mapped = slot.read.slice(..).get_mapped_range();
                     let words = mapped.as_chunks::<8>().0;
-                    let values: [u64; COUNT as usize] =
-                        std::array::from_fn(|i| u64::from_ne_bytes(words[i]));
+                    let values: Vec<u64> = words.iter().map(|w| u64::from_ne_bytes(*w)).collect();
                     self.latest = durations(&values, self.period);
                     drop(mapped);
                     slot.read.unmap();
@@ -97,8 +103,8 @@ impl Timing {
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder, slot: Option<usize>) {
         if let Some(i) = slot {
             let s = &self.slots[i];
-            encoder.resolve_query_set(&s.query, 0..COUNT, &s.resolve, 0);
-            encoder.copy_buffer_to_buffer(&s.resolve, 0, &s.read, 0, BYTES);
+            encoder.resolve_query_set(&s.query, 0..self.count, &s.resolve, 0);
+            encoder.copy_buffer_to_buffer(&s.resolve, 0, &s.read, 0, u64::from(self.count) * 8);
         }
     }
     pub fn read(&self, slot: Option<usize>) {
@@ -117,10 +123,10 @@ impl Timing {
         self.latest
     }
     pub fn bytes(&self) -> u64 {
-        self.slots.len() as u64 * BYTES * 2
+        self.slots.len() as u64 * u64::from(self.count) * 16
     }
 }
-fn durations(values: &[u64; COUNT as usize], period: f64) -> Option<[f64; 6]> {
+fn durations(values: &[u64], period: f64) -> Option<[f64; 6]> {
     let mut out = [0.; 6];
     for (duration, pair) in out.iter_mut().zip(values.as_chunks::<2>().0.iter()) {
         *duration = pair[1].checked_sub(pair[0])? as f64 * period / 1_000_000.;
@@ -140,6 +146,10 @@ mod tests {
             Some([0.01, 0.03, 0.02, 0.04, 0.05, 0.06])
         );
         assert_eq!(durations(&[0; 12], 1.), None);
+        assert_eq!(
+            durations(&[100, 110, 200, 220], 1000.),
+            Some([0.01, 0.02, 0., 0., 0., 0.])
+        );
         assert_eq!(durations(&[2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1.), None);
     }
 }

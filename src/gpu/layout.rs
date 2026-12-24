@@ -97,6 +97,7 @@ const PLAIN: Source = &[
 ];
 const SKY: Source = &[COMMON, include_str!("../../shaders/sky.wgsl")];
 const FILM: Source = &[COMMON, include_str!("../../shaders/film.wgsl")];
+const LIVE: Source = &[COMMON, include_str!("../../shaders/live.wgsl")];
 
 struct Job<'a> {
     glass: u8,
@@ -166,6 +167,7 @@ impl Job<'_> {
     }
 }
 pub(super) struct Pipelines {
+    pub live: wgpu::RenderPipeline,
     pub shadow: wgpu::RenderPipeline,
     pub plain: wgpu::RenderPipeline,
     pub ghost_depth: wgpu::RenderPipeline,
@@ -220,6 +222,16 @@ impl Pipelines {
             .pipeline(d, &film)
         };
         Self {
+            live: Job {
+                glass: 0,
+                vertex: "triangle",
+                fragment: Some("live_fs"),
+                target: output,
+                depth: None,
+                buffers: &[],
+                groups: &[&l.common, &l.two],
+            }
+            .pipeline(d, &shader("live", LIVE)),
             shadow: Job {
                 vertex: "shade_vs",
                 fragment: None,
@@ -264,7 +276,7 @@ mod tests {
     use std::mem::offset_of;
     use wgpu::VertexFormat as Shape;
 
-    const PROGRAMS: [Source; 3] = [PLAIN, SKY, FILM];
+    const PROGRAMS: [Source; 4] = [PLAIN, SKY, FILM, LIVE];
 
     fn module(source: Source) -> naga::Module {
         let text = source.join("\n");
