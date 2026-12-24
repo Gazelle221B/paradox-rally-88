@@ -28,7 +28,8 @@ const GULP: usize = 5;
 const DELAY: usize = 6;
 
 pub struct Ring {
-    words: [AtomicU32; 7],
+    // Slots 7..13 contain dev-build timing counts for normal and Lab processing.
+    words: [AtomicU32; 13],
     /// 左と右を交互に。中身は `f32` のビット。
     samples: Box<[AtomicU32]>,
 }
@@ -85,6 +86,14 @@ impl Ring {
 
     pub fn set_delay(&self, frames: u32) {
         self.words[DELAY].store(frames, Relaxed);
+    }
+    #[cfg(all(feature = "dev", target_arch = "wasm32"))]
+    pub fn record(&self, lab: bool, frames: usize, elapsed_ms: f64) {
+        let i = if lab { 10 } else { 7 };
+        let micros = (elapsed_ms * 1_000.).round() as u32;
+        self.words[i + 1].fetch_add(micros, Relaxed);
+        self.words[i + 2].fetch_max(micros, Relaxed);
+        self.words[i].fetch_add(frames as u32, Release);
     }
     #[cfg(target_arch = "wasm32")]
     pub fn set_gulp(&self, frames: u32) {

@@ -6,6 +6,7 @@ fn ordered() -> Conductor {
     c.begin(false);
     c.pos.update(
         Clock {
+            presented: None,
             generation: 1,
             rate: 48000,
             delay: 0,

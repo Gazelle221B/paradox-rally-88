@@ -5,11 +5,12 @@ const HEAD = 512;
 const STEP = 1 / 128;
 
 class Speakers extends AudioWorkletProcessor {
-  constructor({ processorOptions: { buffer, words, samples, frames } }) {
+  constructor({ processorOptions: { buffer, words, samples, frames, timing } }) {
     super();
     this.words = new Int32Array(buffer, words, CLOSED + 1);
     this.samples = new Float32Array(buffer, samples, frames * 2);
     this.mask = frames - 1;
+    this.timing = timing;
     this.flowing = false;
     this.level = 0;
     // 止める前に、ページが 'rest' を送る。音量を下げ終えたら、1回だけ返事をする。
@@ -28,6 +29,7 @@ class Speakers extends AudioWorkletProcessor {
     let taken = Atomics.load(words, TAKEN);
     let ready = (Atomics.load(words, WRITTEN) - taken) | 0;
     if (ready >= HEAD) this.flowing = true;
+    const before = taken;
     for (let i = 0; i < left.length && this.flowing; i++) {
       if (resting && this.level <= 0) break;
       const next = this.level + (resting ? -STEP : STEP);
@@ -43,6 +45,15 @@ class Speakers extends AudioWorkletProcessor {
       }
     }
     Atomics.store(words, TAKEN, taken);
+    if (this.timing && before !== taken) {
+      // A sequence counter keeps the two clocks in the same worklet quantum.
+      const t = this.timing;
+      Atomics.add(t, 0, 1);
+      Atomics.store(t, 1, before);
+      Atomics.store(t, 2, currentFrame);
+      Atomics.store(t, 3, Atomics.load(words, GAPS));
+      Atomics.add(t, 0, 1);
+    }
     if (resting && !this.told && this.level <= 0) {
       this.told = true;
       this.port.postMessage('resting');

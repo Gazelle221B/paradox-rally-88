@@ -55,12 +55,26 @@ function makeContext() {
   }
 }
 
-async function open(wasm, memory, context) {
+async function open(wasm, memory, context, measure) {
   // 前の AudioContext が閉じ終わるまで、リングを替えられない。
   await Promise.all([context.audioWorklet.addModule(new URL('./audio-worklet.js', location.href).href), closing]);
   const frames = seconds => Math.ceil((seconds || 0) * context.sampleRate);
   const gulp = Math.max(128, frames(context.baseLatency));
   const [words, samples, length] = wasm.speakersOpen(context.sampleRate, gulp);
+  const timing = context.getOutputTimestamp ? new Uint32Array(new SharedArrayBuffer(16)) : undefined;
+  const clocks = () => {
+    if (!timing || ended || context.state !== 'running') return null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const seq = Atomics.load(timing, 0);
+      if (!seq || (seq & 1)) continue;
+      const taken = Atomics.load(timing, 1), contextFrame = Atomics.load(timing, 2);
+      const gaps = Atomics.load(timing, 3);
+      if (seq !== Atomics.load(timing, 0)) continue;
+      const { contextTime, performanceTime } = context.getOutputTimestamp();
+      return { taken, contextFrame, contextTime, performanceTime, gaps, rate: context.sampleRate, state: context.state };
+    }
+    return null;
+  };
 
   let node, timer, ended, wanted = true, rested = () => {};
   const rest = () => {
@@ -107,7 +121,7 @@ async function open(wasm, memory, context) {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
-      processorOptions: { buffer: memory.buffer, words, samples, frames: length },
+      processorOptions: { buffer: memory.buffer, words, samples, frames: length, ...(timing ? { timing } : {}) },
     });
     node.port.onmessage = () => rested();
     const fail = error => { console.error(error); close(); };
@@ -124,6 +138,21 @@ async function open(wasm, memory, context) {
   }, LATENCY_MS);
 
   return {
+    sync() {
+      const frame = presentedFrame(clocks(), performance.now());
+      if (frame != null) wasm.speakersPresented(frame);
+    },
+    timing() {
+      if (!measure || ended) return {};
+      const stats = new Uint32Array(memory.buffer, words, 13);
+      const count = index => ({
+        frames: Atomics.load(stats, index),
+        computeMs: Atomics.load(stats, index + 1) / 1000,
+        maxChunkMs: Atomics.load(stats, index + 2) / 1000,
+      });
+      const producer = { normal: count(7), lab: count(10), gaps: Atomics.load(stats, 3) };
+      return { producer, audioTiming: clocks() };
+    },
     suspend,
     resume,
     close,
@@ -137,7 +166,7 @@ async function open(wasm, memory, context) {
  * `wasm` は pkg/pr88.js の名前空間、`memory` はその `default()` が返したメモリ。
  * 開いている間にもう一度呼ぶと、止めていた音を再開し、同じ物を返す。
  */
-export async function enableAudio(wasm, memory) {
+export async function enableAudio(wasm, memory, measure = false) {
   if (current) {
     current.context.resume().catch(() => {});
     const handle = await current.handle;
@@ -147,7 +176,7 @@ export async function enableAudio(wasm, memory) {
   // 何かを待ったあとでは、ブラウザが始めさせてくれない。
   const context = makeContext();
   context.resume().catch(() => {});
-  const mine = { context, handle: open(wasm, memory, context) };
+  const mine = { context, handle: open(wasm, memory, context, measure) };
   current = mine;
   try {
     return await mine.handle;
@@ -158,14 +187,26 @@ export async function enableAudio(wasm, memory) {
   }
 }
 
+// Project the last reported output position onto the display's clock.
+// Only the differences of the worklet's wrapping 32-bit counters matter.
+export function presentedFrame(t, now) {
+  if (!t || !(t.contextTime > 0) || !Number.isFinite(t.performanceTime)) return null;
+  const age = now - t.performanceTime;
+  if (age < -1 || age > 250) return null;
+  const device = Math.round((t.contextTime + age / 1000) * t.rate);
+  const delta = (device - t.contextFrame) | 0;
+  if (Math.abs(delta) > t.rate / 2) return null;
+  return (t.taken + delta) >>> 0;
+}
+
 // 起動と休止が前後しても、最後に受けた操作を優先する。
-export function audioSwitch(wasm, memory, mute) {
+export function audioSwitch(wasm, memory, mute, measure = false) {
   let output, opening, resting = false, closed = false, trouble = null;
   function wake() {
     if (mute || closed || document.hidden || (output?.state === 'running' && !resting)) return;
     resting = false;
     if (opening) return;
-    opening = enableAudio(wasm, memory).then(handle => {
+    opening = enableAudio(wasm, memory, measure).then(handle => {
       output = handle;
       trouble = null;
       if (closed) return handle.close();
@@ -182,6 +223,8 @@ export function audioSwitch(wasm, memory, mute) {
   }
   return {
     wake, rest,
+    sync() { output?.sync(); },
+    timing() { return output?.timing() ?? {}; },
     close() { closed = true; output?.close(); },
     get state() { return output?.state ?? (opening ? 'pending' : 'off'); },
     get trouble() { return trouble; },

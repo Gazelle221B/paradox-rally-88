@@ -47,7 +47,16 @@ impl Position {
         };
         self.smooth = if changed { next } else { next.max(self.smooth) };
         self.gaps = c.gaps;
-        let heard = (self.smooth.round() as u64).saturating_sub(u64::from(c.delay));
+        // getOutputTimestamp includes the output path. Subtracting delay a
+        // second time here would make the music indicators lag the sound.
+        let heard = c
+            .presented
+            .map(|p| c.taken.wrapping_sub(p))
+            .filter(|&age| age <= c.rate / 2)
+            .map_or_else(
+                || (self.smooth.round() as u64).saturating_sub(u64::from(c.delay)),
+                |age| self.taken.saturating_sub(u64::from(age)),
+            );
         self.heard = if changed {
             heard
         } else {
@@ -86,6 +95,7 @@ mod tests {
     use super::*;
     fn clock(taken: u32) -> Clock {
         Clock {
+            presented: None,
             rate: 48000,
             taken,
             written: taken.wrapping_add(2048),
@@ -93,6 +103,44 @@ mod tests {
             gaps: 0,
             generation: 1,
         }
+    }
+
+    #[test]
+    fn device_timestamp_crosses_wrap_once_and_never_rewinds() {
+        let mut p = Position::default();
+        p.update(
+            Clock {
+                presented: Some(u32::MAX - 930),
+                ..clock(u32::MAX - 128)
+            },
+            0.,
+        );
+        let first = p.heard;
+        assert_eq!(first, u64::from(u32::MAX - 930));
+        p.update(
+            Clock {
+                presented: Some(u32::MAX - 1030),
+                ..clock(128)
+            },
+            0.005,
+        );
+        assert_eq!(p.heard, first);
+        p.update(
+            Clock {
+                presented: Some(36),
+                ..clock(1024)
+            },
+            0.016,
+        );
+        assert_eq!(p.heard, (1 << 32) + 36);
+        p.update(
+            Clock {
+                presented: Some(10_000),
+                ..clock(2_048)
+            },
+            0.016,
+        );
+        assert!(p.heard > (1 << 32) + 36 && p.heard <= p.taken);
     }
 
     #[test]

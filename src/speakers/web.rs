@@ -23,6 +23,7 @@ struct Bridge {
     /// Worklet は AudioContext が閉じるまで読むので、それまで残す。
     ring: Arc<Ring>,
     line: Option<Line>,
+    presented: Option<u32>,
 }
 
 thread_local! {
@@ -71,9 +72,25 @@ pub fn open(rate: u32, gulp: u32) -> Result<Vec<u32>, JsError> {
         *bridge = Some(Bridge {
             ring,
             line: Some(line),
+            presented: None,
         });
         Ok(vec![words, samples, FRAMES as u32])
     })
+}
+
+#[wasm_bindgen(js_name = speakersPresented)]
+pub fn set_presented(frame: u32) {
+    BRIDGE.with_borrow_mut(|bridge| {
+        if let Some(bridge) = bridge {
+            bridge.presented = Some(frame);
+        }
+    });
+}
+
+/// A hint is only valid for one frame. A stale or absent timestamp falls back
+/// to the smoothed device counter and reported latency.
+pub(super) fn presented() -> Option<u32> {
+    BRIDGE.with_borrow_mut(|bridge| bridge.as_mut()?.presented.take())
 }
 
 /// リングから取ってから耳に届くまでの、ブラウザが申告する遅れ。
@@ -96,6 +113,10 @@ pub fn close() {
 
 #[wasm_bindgen]
 extern "C" {
+    #[cfg(feature = "dev")]
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    pub(super) fn now_ms() -> f64;
+
     #[wasm_bindgen(thread_local_v2, js_namespace = ["import", "meta"], js_name = url)]
     static MAIN: JsString;
 }

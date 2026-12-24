@@ -1448,6 +1448,7 @@ dependencies = [
  "glam",
  "js-sys",
  "naga",
+ "pak",
  "png",
  "rally",
  "rayon",

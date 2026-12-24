@@ -59,6 +59,44 @@ function makeSpeakers(ring) {
 }
 const smooth = x => x.every((v, i) => i === 0 || Math.abs(v - x[i - 1]) < 0.01);
 
+test('L-2 取り出し前の位置と同じ区間の機器時刻を対で渡す', () => {
+  const ring = makeRing(-64);
+  const timing = new Uint32Array(new SharedArrayBuffer(16));
+  ring.options.timing = timing;
+  const speakers = makeSpeakers(ring);
+  try {
+    globalThis.currentFrame = 0xffff_ff80;
+    speakers.play(1);
+    assert.deepEqual([...timing], [0, 0, 0, 0], '音を取らなかった回は無効');
+    ring.push(512, 0);
+    speakers.play(1);
+    assert.deepEqual([...timing], [2, 0xffff_ffc0, 0xffff_ff80, 0]);
+    globalThis.currentFrame += 128;
+    speakers.play(1);
+    assert.deepEqual([...timing], [4, 64, 0, 0]);
+    speakers.play(2);
+    assert.equal(timing[3], 1);
+    const stopped = [...timing];
+    speakers.play(2);
+    assert.deepEqual([...timing], stopped);
+  } finally {
+    delete globalThis.currentFrame;
+  }
+});
+
+test('L-2 画面の時刻へ換算し、古い時刻や機器が替わった直後の値を捨てる', async () => {
+  const { presentedFrame } = await import('../web/audio.js');
+  const clock = { taken: 0xffff_ffc0, contextFrame: 0xffff_ff80, rate: 48000,
+    contextTime: 0x1_0000_0000 / 48000, performanceTime: 720 };
+  assert.equal(presentedFrame(clock, 720), 64);
+  assert.equal(presentedFrame(clock, 730), 544);
+  assert.equal(presentedFrame(clock, 710), null);
+  assert.equal(presentedFrame(clock, 971), null);
+  assert.equal(presentedFrame({ ...clock, contextTime: 0 }, 720), null);
+  assert.equal(presentedFrame({ ...clock, contextFrame: 60000 }, 720), null);
+  assert.equal(presentedFrame(null, 720), null);
+});
+
 test('Worklet と本体で、数の並びと決まりがそろっている', async () => {
   const rust = await readFile(new URL('../src/speakers/ring.rs', import.meta.url), 'utf8');
   const js = await readFile(new URL('../web/audio-worklet.js', import.meta.url), 'utf8');

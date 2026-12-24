@@ -18,6 +18,7 @@ dev = []
 
 # 版を決めた理由と、上げる時期は docs/TDD.md の「版」にある。
 [dependencies]
+pak = { path = "crates/pak" }
 rally = { path = "crates/rally" }
 sound = { path = "crates/sound" }
 glam = { version = "=0.30.10", features = ["bytemuck"] }
