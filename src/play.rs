@@ -23,7 +23,17 @@ pub struct Play {
 
 impl Play {
     pub fn new(models: &mut Models, start: Start) -> Result<Self, String> {
-        let drive = Drive::new(start)?;
+        Self::with_book(models, start, rally::save::Book::default())
+    }
+
+    pub fn with_book(
+        models: &mut Models,
+        mut start: Start,
+        book: rally::save::Book,
+    ) -> Result<Self, String> {
+        start.restore(&book);
+        let mut drive = Drive::new(start)?;
+        drive.book = book;
         Ok(Self {
             course: Course::new(drive.race.track(), models),
             car_model: models.add(&car::mesh(), true),
@@ -59,6 +69,18 @@ impl Play {
 
     pub fn paused(&self) -> bool {
         self.drive.paused
+    }
+
+    pub fn wants_save(&self) -> bool {
+        self.drive.book.pending()
+    }
+
+    pub fn saves(&mut self) -> Vec<(String, Vec<u8>)> {
+        self.drive.book.saves()
+    }
+
+    pub fn take_first_finish(&mut self) -> bool {
+        std::mem::take(&mut self.drive.first_finish)
     }
 
     pub fn observe(&self) -> serde_json::Value {

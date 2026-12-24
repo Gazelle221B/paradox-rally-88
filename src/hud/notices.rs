@@ -137,12 +137,51 @@ pub fn return_hint(ink: &mut Ink, colors: &Palette) {
     prompt(ink, colors, y, "R", "RETURN");
 }
 
-pub fn pause(ink: &mut Ink, colors: &Palette) {
+pub fn settings(ink: &mut Ink, colors: &Palette, hud: &Hud, y: f32) {
+    let assist = match hud.assist_mode {
+        0 => "ASSIST EASY",
+        1 => "ASSIST NORMAL",
+        _ => "ASSIST OFF",
+    };
+    if hud.can_assist {
+        setting_line(ink, colors, y, &format!("H / {assist}"), !hud.paused);
+    } else {
+        setting_line(ink, colors, y, assist, !hud.paused);
+    }
+    setting_line(
+        ink,
+        colors,
+        y + 44.,
+        if hud.gentle {
+            "L / REDUCED LIGHT ON"
+        } else {
+            "L / REDUCED LIGHT OFF"
+        },
+        !hud.paused,
+    );
+}
+
+fn setting_line(ink: &mut Ink, colors: &Palette, y: f32, text: &str, outline: bool) {
+    letters::write(
+        ink,
+        plain(18.),
+        vec2(ink.size().x * 0.5, y + 10.),
+        0.5,
+        text,
+        colors.paper,
+        if outline { (2.5, colors.ink) } else { NONE },
+    );
+}
+
+pub fn pause(ink: &mut Ink, colors: &Palette, hud: &Hud) {
     let middle = ink.size() * 0.5;
     cover(ink, fade(colors.ink, 0.66));
     let at = vec2(middle.x, middle.y - 20.);
     letters::write(ink, heavy(76.), at, 0.5, "PAUSE", colors.paper, NONE);
     prompt(ink, colors, middle.y + 40., "ESC / START", "RESUME");
+    setting_line(ink, colors, middle.y + 88., "R OR Y / RETRY", false);
+    setting_line(ink, colors, middle.y + 136., "Q / TITLE", false);
+    settings(ink, colors, hud, middle.y + 204.);
 }
 
 /// 暗くなりきる前から、言葉を出し始める。
@@ -298,5 +337,28 @@ pub fn finish(ink: &mut Ink, colors: &Palette, hud: &Hud, warped: u32) {
         let at = vec2(middle.x, y);
         letters::write(ink, plain(20.), at, 0.5, &label, colors.paper, NONE);
     }
-    prompt(ink, colors, middle.y + 170., START, "RETRY");
+    if hud.new_best {
+        letters::write(
+            ink,
+            heavy(24.),
+            vec2(middle.x, middle.y + 126.),
+            0.5,
+            "NEW BEST",
+            colors.hot,
+            NONE,
+        );
+    } else if let Some(best) = hud.best_lap {
+        let (time, rest) = clock_text(best);
+        let label = format!("LAP BEST {time}{rest}");
+        letters::write(
+            ink,
+            plain(18.),
+            vec2(middle.x, middle.y + 126.),
+            0.5,
+            &label,
+            colors.paper,
+            NONE,
+        );
+    }
+    prompt(ink, colors, middle.y + 182., START, "RETRY");
 }

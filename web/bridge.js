@@ -3,6 +3,7 @@ import init, { Boot, initThreadPool } from './pkg/pr88.js';
 import * as wasm from './pkg/pr88.js';
 import { audioSwitch } from './audio.js';
 import { readPad } from './pad.js';
+import { openSave } from './save.js';
 
 const canvas = document.getElementById('game');
 
@@ -17,11 +18,35 @@ export async function play(fail) {
   const params = new URLSearchParams(location.search);
   const asked = Math.floor(Number(params.get('workers'))) || 8;
   const workers = Math.max(2, Math.min(8, navigator.hardwareConcurrency - 2, asked));
+  let notified = false;
+  const notify = message => {
+    if (notified) return;
+    notified = true;
+    const note = document.createElement('div');
+    note.id = 'save-notice';
+    note.setAttribute('role', 'status');
+    note.textContent = message;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '閉じる';
+    close.addEventListener('click', () => note.remove());
+    note.append(close);
+    document.body.append(note);
+  };
+  const save = await openSave(notify);
 
-  const { memory } = await init();
-  await initThreadPool(workers);
-  size();
-  const game = await new Boot(workers).launch(canvas, JSON.stringify(Object.fromEntries(params)));
+  let memory;
+  let game;
+  try {
+    ({ memory } = await init());
+    await initThreadPool(workers);
+    size();
+    const boot = new Boot(workers);
+    await save.restore(boot);
+    game = await boot.launch(canvas, JSON.stringify(Object.fromEntries(params)));
+  }
+  catch (error) { save.close(); throw error; }
+  let writes = Promise.resolve();
   const sound = audioSwitch(wasm, memory, params.has('mute'));
   const audioStart = document.getElementById('audio-start');
   const wake = () => {
@@ -65,7 +90,9 @@ export async function play(fail) {
     sound.rest();
   };
   addEventListener('blur', leave);
-  addEventListener('pagehide', event => { if (!event.persisted) sound.close(); });
+  addEventListener('pagehide', event => {
+    if (!event.persisted) { sound.close(); save.close(); }
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) leave();
   });
@@ -76,6 +103,7 @@ export async function play(fail) {
     audioState: sound.state,
     audioFailure: sound.trouble,
     wasmBytes: memory.buffer.byteLength,
+    saveReadOnly: save.readOnly,
   });
   if (params.get('instrument') === 'on') {
     Object.defineProperty(window, 'observePr88', { value: observe });
@@ -120,6 +148,11 @@ export async function play(fail) {
       startHeld = (pad?.buttons[9] ?? 0) > 0.5;
       connected = pad !== null;
       const flags = game.frame(Math.max(0, now - (last ?? now)) / 1000);
+      if (flags & 1) {
+        const entries = game.saves();
+        writes = writes.then(() => save.write(entries)).catch(() => notify('記録を保存できませんでした。このまま遊べます。'));
+      }
+      if (flags & 16) void writes.then(() => save.persist()).catch(() => {});
       refresh?.(now);
       if (flags & 4) sound.rest();
       canvas.classList.toggle('running', Boolean(flags & 8));
@@ -131,6 +164,7 @@ export async function play(fail) {
       requestAnimationFrame(step);
     } catch (error) {
       sound.close();
+      save.close();
       fail(error);
     }
   });

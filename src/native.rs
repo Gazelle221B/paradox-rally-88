@@ -1,5 +1,6 @@
 //! Windows 版の窓。
 use crate::{Options, capture::block};
+pub(crate) mod storage;
 use pr88::{
     gpu::{self, Context},
     play::Play,
@@ -27,6 +28,8 @@ struct Running {
     play: Play,
     last: Instant,
     tried: u32,
+    store: Option<storage::Store>,
+    notified: bool,
 }
 impl Running {
     fn new(el: &ActiveEventLoop, options: &Options) -> Result<Self, String> {
@@ -45,7 +48,17 @@ impl Running {
         let mut models = Models::default();
         let mut start = options.start.clone();
         start.mute |= unattended && !start.measure_click;
-        let mut play = Play::new(&mut models, start)?;
+        let track = rally::track::Track::new(&start.table.tuning()?)?;
+        let (store, book, notice) = if unattended {
+            (None, rally::save::Book::default(), None)
+        } else {
+            storage::Store::open(&track)
+        };
+        let mut play = Play::with_book(&mut models, start, book)?;
+        if let Some(message) = &notice {
+            eprintln!("{message}");
+            window.set_title(&format!("PARADOX RALLY 88 — {message}"));
+        }
         if options.start.pilot.is_some() || options.start.gate_entry.is_some() {
             play.begin();
         }
@@ -62,6 +75,8 @@ impl Running {
             play,
             last: Instant::now(),
             tried: 0,
+            store,
+            notified: notice.is_some(),
         })
     }
     fn draw(&mut self) -> Result<(), String> {
@@ -79,7 +94,23 @@ impl Running {
                     .map_err(|e| e.to_string())?,
             ),
         }
+        if self.play.wants_save() {
+            let entries = self.play.saves();
+            if let Some(store) = &mut self.store
+                && let Err(message) = store.write(entries)
+            {
+                self.notify(&message);
+            }
+        }
         Ok(())
+    }
+    fn notify(&mut self, message: &str) {
+        if !self.notified {
+            self.notified = true;
+            eprintln!("{message}");
+            self.window
+                .set_title(&format!("PARADOX RALLY 88 — {message}"));
+        }
     }
 }
 

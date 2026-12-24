@@ -5,8 +5,12 @@ use crate::{scene::car::Ride, start::Start};
 use rally::{Phase, Race, car::Car, lap::shown_mph, tuning::MPH};
 use serde_json::{Value, json};
 mod instruments;
+mod records;
 
 pub(super) struct Drive {
+    pub(super) book: rally::save::Book,
+    pub(super) first_finish: bool,
+    best: bool,
     audio: Conductor,
     throttle: f64,
     pub race: Race,
@@ -38,6 +42,9 @@ impl Drive {
     fn with_audio(start: Start, audio: Conductor) -> Result<Self, String> {
         let race = start.race()?;
         Ok(Self {
+            book: rally::save::Book::default(),
+            first_finish: false,
+            best: false,
             audio,
             throttle: 0.,
             previous: *race.car(),
@@ -65,12 +72,7 @@ impl Drive {
     pub fn begin(&mut self) {
         if self.race.phase() == Phase::Finished {
             self.start.first88 = false;
-            // 再挑戦のたびに機器を閉じたり、音のワーカーを増やしたりしない。
-            let audio = std::mem::replace(&mut self.audio, Conductor::new(true, false));
-            let mut input = std::mem::take(&mut self.input);
-            input.clear_triggers();
-            *self = Self::with_audio(self.start.clone(), audio).expect("受け付けた開始条件");
-            self.input = input;
+            self.restart();
         }
         if self.ready || self.paused {
             self.input.clear_triggers();
@@ -84,6 +86,9 @@ impl Drive {
     }
 
     pub fn key(&mut self, code: &str, down: bool) -> bool {
+        if self.session_key(code, down) {
+            return true;
+        }
         if code == "Enter" || code == "NumpadEnter" {
             if down {
                 self.begin();
@@ -131,6 +136,9 @@ impl Drive {
     }
 
     pub fn advance(&mut self, dt: f32) {
+        if self.paused && self.input.pad_retry() {
+            self.session_key("KeyR", true);
+        }
         if self.input.take_pause() {
             if self.ready || self.paused || self.race.phase() == Phase::Finished {
                 self.begin();
@@ -206,6 +214,9 @@ impl Drive {
             .unwrap_or(controls);
         self.race.step(controls);
         self.flash.events(self.elapsed, self.race.events());
+        if self.race.phase() == Phase::Finished && before != Phase::Finished {
+            self.end_race();
+        }
         self.throttle = controls.throttle;
         self.audio.events(&self.race, controls.horn);
         if before == Phase::Running
@@ -307,6 +318,10 @@ impl Drive {
         result["target"] = json!(self.race.nitro_hint());
         result["objects"] = json!(self.race.objects().len());
         result["records"] = json!(self.race.completed_runs().len());
+        result["bestMillis"] = json!(self.book.best(self.race.era()));
+        result["completed"] = json!(self.book.completed());
+        result["newBest"] = json!(self.best);
+        result["gentle"] = json!(self.start.gentle);
         self.audio.observe(&mut result);
         result
     }

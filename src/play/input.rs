@@ -162,6 +162,10 @@ impl Input {
         std::mem::take(&mut self.pause)
     }
 
+    pub fn pad_retry(&self) -> bool {
+        self.reset && self.pad_buttons & PAD_Y != 0
+    }
+
     /// 再挑戦の境目。保持中のキーとボタンはそのまま、使い切りの操作だけ捨てる。
     pub fn clear_triggers(&mut self) {
         self.nitro = false;
