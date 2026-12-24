@@ -325,45 +325,122 @@ mod tests {
         }
         out
     }
+    // Compare each moving part independently. Using the baker's mask here would
+    // hide a missing shared wheel on both sides of the comparison.
+    fn car_counts(src: &Model, mapping: &Value, out: &Geometry) -> Result<[usize; 4]> {
+        // Slots consumed by the game, independent of the writer's role() mapping.
+        const SLOTS: [&str; 8] = [
+            "body", "fl", "fr", "rl", "rr", "steering", "window", "lights",
+        ];
+        let original: Vec<Vertex> = src.vertices.iter().map(|v| bytemuck::cast(*v)).collect();
+        let mut counts = [0; 4];
+        for (level, count) in counts.iter_mut().enumerate() {
+            let shared = &mapping["metadata"]["lod_shared_nodes"][level.to_string()];
+            let mut before = BTreeMap::<&str, Vec<u32>>::new();
+            let mut after = BTreeMap::<&str, Vec<u32>>::new();
+            for p in &src.parts {
+                let name = mapping["roles"][&p.node].as_str().ok_or("missing role")?;
+                if name == "skip" {
+                    continue;
+                }
+                let lod = mapping["lod"][&p.node].as_u64().ok_or("missing LOD")?;
+                if lod == level as u64
+                    || lod == 255
+                    || shared
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|n| n == &p.node))
+                {
+                    before
+                        .entry(name)
+                        .or_default()
+                        .extend_from_slice(&src.indices[p.indices.clone()]);
+                }
+            }
+            for g in &out.groups {
+                if g.lod_mask & (1 << level) != 0 {
+                    let &name = SLOTS
+                        .get(g.role as usize)
+                        .ok_or("unknown packed car part")?;
+                    after.entry(name).or_default().extend_from_slice(
+                        &out.indices[g.first as usize..(g.first + g.count) as usize],
+                    );
+                }
+            }
+            if !before.keys().eq(after.keys()) {
+                return Err(format!("LOD{level}: different parts"));
+            }
+            for (part, indices) in before {
+                if triangles(&original, &indices) != triangles(&out.vertices, &after[&part]) {
+                    return Err(format!("LOD{level}: different triangles for part {part}"));
+                }
+                *count += indices.len() / 3;
+            }
+        }
+        Ok(counts)
+    }
+
+    #[test]
+    fn same_triangle_count_cannot_hide_a_wrong_part_or_lod() {
+        let mut src = model();
+        src.vertices[3].position[2] = 1.;
+        let map = mapping();
+        let packed = convert(&src, Some(&map)).unwrap();
+        assert_eq!(car_counts(&src, &map, &packed).unwrap(), [2, 1, 0, 1]);
+        let mut swapped = packed.clone();
+        swapped.groups[0].role = 1;
+        swapped.groups[1].role = 0;
+        assert!(
+            car_counts(&src, &map, &swapped)
+                .unwrap_err()
+                .contains("LOD0")
+        );
+        let mut wrong_lod = packed.clone();
+        wrong_lod.groups[1].lod_mask ^= 0b0110;
+        assert!(
+            car_counts(&src, &map, &wrong_lod)
+                .unwrap_err()
+                .contains("LOD1")
+        );
+        let mut moved = packed;
+        moved.vertices[0].position[0] += 0.01;
+        assert!(car_counts(&src, &map, &moved).is_err());
+    }
+
+    fn local_car() -> Model {
+        let bytes =
+            std::fs::read(std::env::var("PR88_TEST_CAR_GLB").expect("PR88_TEST_CAR_GLB")).unwrap();
+        pr88_import::read_glb(&bytes).unwrap()
+    }
+
     #[test]
     #[ignore = "requires authorized local car GLB"]
     fn p5_local_car_triangle_multiset_matches_every_authored_lod() {
-        let bytes =
-            std::fs::read(std::env::var("PR88_TEST_CAR_GLB").expect("PR88_TEST_CAR_GLB")).unwrap();
-        let src = pr88_import::read_glb(&bytes).unwrap();
+        let src = local_car();
         let mapping: Value = serde_json::from_slice(
             &std::fs::read(std::env::var("PR88_TEST_CAR_MAP").expect("PR88_TEST_CAR_MAP")).unwrap(),
         )
         .unwrap();
         let out = convert(&src, Some(&mapping)).unwrap();
-        let original: Vec<Vertex> = src.vertices.iter().map(|v| bytemuck::cast(*v)).collect();
-        for level in 0..4 {
-            let mut before = Vec::new();
-            let mut after = Vec::new();
-            for p in &src.parts {
-                if mask(&p.node, &mapping).unwrap() & (1 << level) != 0 {
-                    before.extend_from_slice(&src.indices[p.indices.clone()]);
-                }
-            }
-            for g in &out.groups {
-                if g.lod_mask & (1 << level) != 0 {
-                    after.extend_from_slice(
-                        &out.indices[g.first as usize..(g.first + g.count) as usize],
-                    );
-                }
-            }
-            assert_eq!(
-                triangles(&original, &before),
-                triangles(&out.vertices, &after),
-                "LOD{level}"
-            );
-            println!("LOD{level}: {} identical triangles", after.len() / 3);
-        }
+        let counts = car_counts(&src, &mapping, &out).unwrap();
+        println!("identical triangles by LOD: {counts:?}");
         println!(
             "referenced packed vertices {}, bytes {}",
             out.vertices.len(),
             out.vertices.len() * 32 + out.indices.len() * 4 + out.groups.len() * 44
         );
+    }
+
+    #[test]
+    #[ignore = "requires PR88_TEST_CAR_GLB and PR88_ART_DIR with the assembled car-2.pak"]
+    fn p5_installed_car_matches_source_for_each_part() {
+        let folder = std::env::var_os("PR88_ART_DIR").expect("PR88_ART_DIR");
+        let path = std::path::Path::new(&folder).join("car-2.pak");
+        let car = pak::art::Art::read(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(car.kind, pak::art::CAR);
+        let map = serde_json::from_str(include_str!("../../../data/cars/car-2.json")).unwrap();
+        let counts = car_counts(&local_car(), &map, &car.geometry).unwrap();
+        assert_eq!(counts, [107_872, 52_728, 36_269, 21_624]);
+        println!("installed car matches GLB per part and LOD: {counts:?}");
     }
     #[test]
     fn city_grid_reduces_interior_while_preserving_lod0() {
