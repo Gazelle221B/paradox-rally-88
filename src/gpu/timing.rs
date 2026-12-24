@@ -25,7 +25,7 @@ impl Timing {
     pub fn live(ctx: &Context) -> Self {
         Self::with_count(ctx, 4)
     }
-    fn with_count(ctx: &Context, count: u32) -> Self {
+    pub(super) fn with_count(ctx: &Context, count: u32) -> Self {
         let slots = if ctx.can_time() {
             (0..3)
                 .map(|_| {

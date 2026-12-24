@@ -10,6 +10,7 @@ use wgpu::{
 mod layout;
 mod live;
 mod material;
+mod night;
 mod timing;
 use layout::{Layouts, Pipelines, bind};
 
@@ -178,6 +179,14 @@ impl Targets {
 /// 1フレームに描いた数。
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
+    pub night: bool,
+    pub hi: bool,
+    pub reflection: bool,
+    pub main_draws: u32,
+    pub texture_bytes: u64,
+    pub geometry_bytes: u64,
+    pub target_bytes: u64,
+    pub gpu_stages_ms: Option<[f64; 4]>,
     pub draws: u32,
     pub triangles: u32,
     /// 影、本描画、明るい所、横ぼかし、縦ぼかし、仕上げの順。ミリ秒。
@@ -194,6 +203,14 @@ pub struct Stats {
 
 impl Stats {
     pub fn append(&self, state: &mut serde_json::Value) {
+        state["night"] = self.night.into();
+        state["hi"] = self.hi.into();
+        state["reflection"] = self.reflection.into();
+        state["mainDraws"] = self.main_draws.into();
+        state["textureBytes"] = self.texture_bytes.into();
+        state["geometryBytes"] = self.geometry_bytes.into();
+        state["targetBytes"] = self.target_bytes.into();
+        state["gpuStagesMs"] = self.gpu_stages_ms.into();
         state["intervalMs"] = self.interval_ms.into();
         state["updateMs"] = self.update_ms.into();
         state["pictureMs"] = self.picture_ms.into();
@@ -209,6 +226,7 @@ impl Stats {
 }
 
 pub struct Renderer {
+    night: Option<Box<night::Night>>,
     live: live::Inset,
     timing: timing::Timing,
     overlay: crate::hud::Overlay,
@@ -270,6 +288,7 @@ impl Renderer {
             })
         };
         Self {
+            night: None,
             live: live::Inset::new(ctx, &layouts, &linear, &compare),
             timing: timing::Timing::new(ctx),
             overlay: crate::hud::Overlay::new(d, output),
@@ -296,6 +315,9 @@ impl Renderer {
     pub fn resize(&mut self, d: &Device, w: u32, h: u32) {
         if w != 0 && h != 0 && self.targets.size != (w, h) {
             self.targets = Targets::new(d, &self.layouts, (w, h));
+            if let Some(n) = &mut self.night {
+                n.resize(d, &self.targets);
+            }
         }
     }
     /// 形の一覧だけを入れ替える。パイプライン、画面、計測は使い続ける。
@@ -316,11 +338,35 @@ impl Renderer {
         self.parts = models.parts;
         self.live.invalidate();
     }
-    fn allocated_bytes(&self) -> u64 {
+    pub fn load_night(
+        &mut self,
+        ctx: &Context,
+        play: &mut crate::play::Play,
+        car: &[u8],
+        era: &[u8],
+    ) -> Result<(), String> {
+        let night = night::Night::new(self, ctx, play.visual(), car, era)?;
+        self.night = Some(Box::new(night));
+        play.enable_night();
+        Ok(())
+    }
+    pub fn wants_hi(&self) -> bool {
+        self.night.as_ref().is_some_and(|n| n.wants_hi())
+    }
+    pub fn upgrade_night(&mut self, ctx: &Context, car: &[u8], era: &[u8]) -> Result<(), String> {
+        self.night
+            .as_mut()
+            .ok_or("基本の画像がありません")?
+            .upgrade(ctx, car, era)
+    }
+    fn target_bytes(&self) -> u64 {
         let (w, h) = self.targets.size;
         u64::from(w) * u64::from(h) * 12
             + u64::from(w.div_ceil(4)) * u64::from(h.div_ceil(4)) * 16
             + u64::from(view::SHADE_SIZE).pow(2) * 4
+    }
+    fn allocated_bytes(&self) -> u64 {
+        self.target_bytes()
             + self.vertices.size()
             + self.indices.size()
             + self.instances.size()
@@ -368,9 +414,19 @@ impl Renderer {
         if bytes.len() as u64 > self.instances.size() {
             self.instances = instance_buffer(&ctx.device, self.items.len().next_power_of_two());
         }
+        ctx.queue.write_buffer(&self.instances, 0, bytes);
+        if picture.night.is_some()
+            && let Some(mut n) = self.night.take()
+        {
+            let result = n.render(self, ctx, output, picture, globals);
+            self.night = Some(n);
+            return result;
+        }
+        if let Some(n) = &mut self.night {
+            n.reset();
+        }
         ctx.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
-        ctx.queue.write_buffer(&self.instances, 0, bytes);
 
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
         let mut stats = Stats::default();
@@ -485,7 +541,7 @@ impl Renderer {
         self.live.submitted(picture.live.is_some());
         stats.live_gpu_ms = self.live.elapsed(picture.live.is_some());
         stats.gpu_pass_ms = self.timing.latest();
-        stats.gpu_bytes = self.allocated_bytes();
+        stats.gpu_bytes = self.allocated_bytes() + self.night.as_ref().map_or(0, |n| n.allocated());
         // 空、にじみの3段、仕上げは、三角形1枚ずつ。
         stats.draws += 5;
         stats.triangles += 5;

@@ -216,6 +216,8 @@ impl Mesh {
 pub struct ModelId(pub(crate) usize);
 
 pub(crate) struct Part {
+    pub center: Vec3,
+    pub radius: f32,
     pub indices: Range<u32>,
     pub shadow: bool,
 }
@@ -233,7 +235,16 @@ impl Models {
         let first = self.indices.len() as u32;
         self.vertices.extend_from_slice(&mesh.vertices);
         self.indices.extend(mesh.indices.iter().map(|i| i + base));
+        let points = || mesh.vertices.iter().map(|v| Vec3::from(v.pos));
+        let center = if mesh.vertices.is_empty() {
+            Vec3::ZERO
+        } else {
+            (points().fold(Vec3::MAX, Vec3::min) + points().fold(Vec3::MIN, Vec3::max)) * 0.5
+        };
+        let radius = points().map(|p| p.distance(center)).fold(0., f32::max);
         self.parts.push(Part {
+            center,
+            radius,
             indices: first..self.indices.len() as u32,
             shadow,
         });
