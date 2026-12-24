@@ -14,6 +14,7 @@ pub mod hazards;
 pub mod lap;
 pub mod mishap;
 pub mod nitro;
+pub mod notes;
 pub mod pilot;
 pub mod rail;
 pub mod record;
