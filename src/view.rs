@@ -54,6 +54,23 @@ impl Camera {
     /// 位置は、車の後ろの道の上。曲がり角でも壁の外へ出ないので、車が隠れない。
     /// 向きは、道の先へ少し寄せる。上下の向きは、前後の道の高さから作り、勾配の折れ目で跳ねない。
     pub fn chase(track: &Track, ride: &Ride, aspect: f32) -> Self {
+        Self::follow(track, ride, aspect, 0., 0.)
+    }
+    /// 外側の壁で車が隠れない幅に収める。カメラを寄せても操作と判定はそのまま。
+    pub fn passenger(
+        track: &Track,
+        ride: &Ride,
+        aspect: f32,
+        era: rally::track::Era,
+        lean: f32,
+        zoom: f32,
+    ) -> Self {
+        let road = track.road(era, track.wrap(ride.s - DISTANCE as f64));
+        let room = (road.half_width + ride.n - 0.25).max(0.) as f32;
+        let shift = (0.5 + 0.4 * lean.clamp(0., 1.)).min(room);
+        Self::follow(track, ride, aspect, shift, zoom.clamp(0., 1.))
+    }
+    fn follow(track: &Track, ride: &Ride, aspect: f32, shift: f32, zoom: f32) -> Self {
         let point = |s: f64| vec3(track.place(s, ride.n).position);
         let car = point(ride.s);
         let (back, ahead) = (point(ride.s - DISTANCE as f64), point(ride.s + LEAD));
@@ -61,7 +78,8 @@ impl Camera {
         let up = (ahead - back).cross(left).normalize();
         let level = |v: Vec3| v.reject_from_normalized(up).normalize();
         Self::new(
-            car + level(back - car) * DISTANCE + up * HEIGHT,
+            car + level(back - car) * (DISTANCE - 0.82 * zoom) + up * (HEIGHT - 0.16 * zoom)
+                - left * shift,
             car + level(ahead - car) * AIM.0 + up * AIM.1,
             up,
             field(ride.speed, ride.nitro),

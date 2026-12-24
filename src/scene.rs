@@ -305,6 +305,14 @@ impl Stage {
     }
 }
 
+/// LIVE の絵と外枠で、物理画素と仮想座標の両方から使う。
+pub(crate) fn live_rect(w: f32, h: f32) -> [f32; 3] {
+    let right = (w - h * 0.035).max(w * 0.5);
+    let bottom = h * 0.955;
+    let edge = (h * 0.22).min(right).min(bottom);
+    [right - edge, bottom - edge, edge]
+}
+
 /// 車内のカメラには、相棒と車体だけを映す。
 pub struct Live<'a> {
     pub stage: &'a Stage,

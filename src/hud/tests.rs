@@ -5,6 +5,8 @@ use naga::valid;
 fn scenes() -> Vec<Hud> {
     let drive = Hud {
         scene: Scene::Drive,
+        live: true,
+        scatter: 0.51,
         mph: 128,
         target_mph: 88,
         nitro: 2.4,
@@ -41,6 +43,10 @@ fn scenes() -> Vec<Hud> {
         Scene::Fall {
             why: Fall::Return,
             dark: 0.5,
+        },
+        Scene::Fall {
+            why: Fall::Crash,
+            dark: 1.,
         },
         gate(true, Some(Look::Ancient)),
         gate(false, None),

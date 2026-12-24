@@ -38,12 +38,35 @@ impl Motion {
 
 pub struct Traffic {
     car: ModelId,
+    passenger: [ModelId; 2],
     blocks: [ModelId; 6],
     labels: [ModelId; 8],
     band: ModelId,
     motion: [Motion; 4],
     last: f32,
     lap: u16,
+}
+// 過去車は時代の色を使う影絵だけ。個人のモデルや音声は記録しない。
+fn outline(lean: bool) -> Mesh {
+    let mut m = Mesh::default();
+    let mut patch = |x: f32, y: f32, w: f32, h: f32| {
+        let at =
+            |x: f32, y: f32| Vec3::new(x, y, if lean { 0.4 } else { 1.46 - (y - 0.77) * 0.78 });
+        m.face(
+            super::Face([at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)]),
+            Paint::matte([206, 216, 227]),
+        );
+    };
+    if lean {
+        patch(0.62, 0.93, 0.33, 0.26);
+        patch(0.82, 1.19, 0.21, 0.2);
+        patch(0.95, 1.08, 0.17, 0.06);
+        patch(1.09, 1.14, 0.06, 0.18);
+    } else {
+        patch(0.17, 0.87, 0.26, 0.105);
+        patch(0.217, 0.975, 0.166, 0.17);
+    }
+    m
 }
 impl Traffic {
     pub fn new(models: &mut Models) -> Self {
@@ -133,6 +156,7 @@ impl Traffic {
         );
         Self {
             car: models.add(&car::mesh(), false),
+            passenger: [false, true].map(|lean| models.add(&outline(lean), false)),
             blocks,
             labels,
             band: models.add(&band, false),
@@ -233,7 +257,7 @@ impl Traffic {
                 );
             }
         }
-        let mut cars: [Option<(f32, Mat4, Vec4)>; 4] = [None; 4];
+        let mut cars: [Option<(f32, Mat4, Vec4, bool)>; 4] = [None; 4];
         for (id, ghost) in fleet.cars.iter().enumerate() {
             if matches!(ghost.state, State::Behind | State::Gone) {
                 self.motion[id] = Motion {
@@ -275,11 +299,17 @@ impl Traffic {
                 f32::from(ancient),
                 1. + f32::from(ghost.state == State::Target),
             );
-            cars[id] = Some((camera.eye.distance_squared(p.w_axis.truncate()), p, props));
+            cars[id] = Some((
+                camera.eye.distance_squared(p.w_axis.truncate()),
+                p,
+                props,
+                ghost.state == State::Link && fleet.train.overdrive,
+            ));
         }
         cars.sort_by(|a, b| b.map_or(-1., |x| x.0).total_cmp(&a.map_or(-1., |x| x.0)));
-        for (_, p, props) in cars.into_iter().flatten() {
+        for (_, p, props, lean) in cars.into_iter().flatten() {
             stage.glass(self.car, p, props, true);
+            stage.glass(self.passenger[usize::from(lean)], p, props, true);
         }
         anchors
     }

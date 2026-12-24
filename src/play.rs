@@ -5,12 +5,13 @@ mod input;
 mod measure;
 
 use crate::{
-    scene::{ModelId, Models, Picture, Stage, car, road::Course, traffic::Traffic},
+    buddy::{doll::Doll, paper},
+    scene::{Live, ModelId, Models, Picture, Stage, car, road::Course, traffic::Traffic},
     start::Start,
     view::Camera,
 };
 use drive::Drive;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 
 /// 影を集める中心を、車から前へずらす長さ(m)。
 const SHADE_AHEAD: f32 = 22.;
@@ -18,7 +19,10 @@ const SHADE_AHEAD: f32 = 22.;
 pub struct Play {
     drive: Drive,
     course: Course,
-    car_model: ModelId,
+    cars: [ModelId; 2],
+    doll: Doll,
+    paper: ModelId,
+    inset: Stage,
     stage: Stage,
     traffic: Traffic,
 }
@@ -38,7 +42,10 @@ impl Play {
         drive.book = book;
         Ok(Self {
             course: Course::new(drive.race.track(), models),
-            car_model: models.add(&car::mesh(), true),
+            cars: [false, true].map(|open| models.add(&car::passenger(open), true)),
+            doll: Doll::new(models),
+            paper: paper::sheet(models),
+            inset: Stage::default(),
             stage: Stage::default(),
             traffic: Traffic::new(models),
             drive,
@@ -119,7 +126,9 @@ impl Play {
         }
         let mut models = Models::default();
         self.course = Course::new(self.drive.race.track(), &mut models);
-        self.car_model = models.add(&car::mesh(), true);
+        self.cars = [false, true].map(|open| models.add(&car::passenger(open), true));
+        self.doll = Doll::new(&mut models);
+        self.paper = paper::sheet(&mut models);
         self.traffic = Traffic::new(&mut models);
         Ok(Some(models))
     }
@@ -130,12 +139,33 @@ impl Play {
         // 車体はドリフトでも横を向く。カメラは道を向いたままにする。
         let car = ride.pose(track);
         ride.psi = self.drive.race.car().psi;
-        let camera = Camera::chase(track, &ride, aspect);
+        let show = &self.drive.show;
+        let camera = Camera::passenger(
+            track,
+            &ride,
+            aspect,
+            self.drive.race.era(),
+            show.pose.lean,
+            self.drive.zoom(),
+        );
         let focus = car.transform_point3(Vec3::NEG_Z * SHADE_AHEAD);
         self.stage.clear();
         self.course
             .place(self.drive.race.era(), &camera, focus, &mut self.stage);
-        self.stage.place(self.car_model, car);
+        let model = self.cars[usize::from(show.window())];
+        self.stage.place(model, car);
+        self.doll.place(&mut self.stage, car, show.pose);
+        show.sheets.place(&mut self.stage, self.paper, car);
+        let live = self.drive.on_air().then(|| {
+            self.inset.clear();
+            self.inset.place(model, Mat4::IDENTITY);
+            self.doll.place(&mut self.inset, Mat4::IDENTITY, show.pose);
+            Live {
+                stage: &self.inset,
+                camera: Doll::live_camera(show.pose),
+                frame: (show.clock * 30.) as u64,
+            }
+        });
         let anchors = self.traffic.place(
             &self.drive.race,
             &camera,
@@ -146,7 +176,7 @@ impl Play {
         let mut hud = self.drive.hud();
         hud.traffic.project(&camera, aspect, anchors);
         Picture {
-            live: None,
+            live,
             hud,
             camera,
             focus,
