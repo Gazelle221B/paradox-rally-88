@@ -24,6 +24,7 @@ pub struct Screen {
     stale: bool,
     presented: u64,
     stats: crate::gpu::Stats,
+    pacing_millihertz: Option<u32>,
 }
 impl Screen {
     pub fn new(
@@ -43,6 +44,7 @@ impl Screen {
             stale: false,
             presented: 0,
             stats: crate::gpu::Stats::default(),
+            pacing_millihertz: None,
         })
     }
     /// 画面に出したフレームの数。
@@ -56,6 +58,7 @@ impl Screen {
         state["frame"] = self.presented().into();
         state["width"] = self.config.width.into();
         state["height"] = self.config.height.into();
+        state["pacingLimitHz"] = self.pacing_limit_hz().into();
         state
     }
     pub fn stats(&self) -> crate::gpu::Stats {
@@ -99,6 +102,36 @@ impl Screen {
     }
     pub fn present_mode(&self) -> wgpu::PresentMode {
         self.config.present_mode
+    }
+    pub fn pacing_limit_hz(&self) -> Option<f64> {
+        self.pacing_millihertz.map(|rate| f64::from(rate) / 1000.)
+    }
+    /// 高い更新率では表示時刻に近い絵を選び、計測専用の指定だけ上限を外す。
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn desktop_pacing(&mut self, refresh: Option<u32>, uncapped: bool) -> Option<u32> {
+        if uncapped {
+            self.pacing_millihertz = None;
+            return None;
+        }
+        let supports = self
+            .surface
+            .get_capabilities(&self.ctx.adapter)
+            .present_modes
+            .contains(&wgpu::PresentMode::Mailbox);
+        let rate = desktop_pacing_rate(refresh, supports, uncapped);
+        let mode = if rate.is_some() {
+            wgpu::PresentMode::Mailbox
+        } else {
+            wgpu::PresentMode::AutoVsync
+        };
+        if mode != self.config.present_mode {
+            self.config.present_mode = mode;
+            if !self.suspended {
+                self.surface.configure(&self.ctx.device, &self.config);
+            }
+        }
+        self.pacing_millihertz = rate;
+        rate
     }
     pub fn adapter(&self) -> String {
         self.ctx.describe()
@@ -159,6 +192,34 @@ impl Screen {
         self.ctx.queue.present(target);
         self.presented += 1;
         Ok(Shown::Presented)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn desktop_pacing_rate(refresh: Option<u32>, mailbox: bool, uncapped: bool) -> Option<u32> {
+    refresh
+        .filter(|rate| *rate >= 90_000 && mailbox && !uncapped)
+        .map(|rate| rate.min(165_000))
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod pacing_tests {
+    use super::*;
+    #[test]
+    fn high_refresh_requires_mailbox_and_caps_the_real_refresh() {
+        assert_eq!(
+            desktop_pacing_rate(Some(144_000), true, false),
+            Some(144_000)
+        );
+        assert_eq!(
+            desktop_pacing_rate(Some(239_760), true, false),
+            Some(165_000)
+        );
+        assert_eq!(desktop_pacing_rate(Some(89_999), true, false), None);
+        assert_eq!(desktop_pacing_rate(Some(60_000), true, false), None);
+        assert_eq!(desktop_pacing_rate(Some(165_000), false, false), None);
+        assert_eq!(desktop_pacing_rate(None, true, false), None);
+        assert_eq!(desktop_pacing_rate(Some(165_000), true, true), None);
     }
 }
 

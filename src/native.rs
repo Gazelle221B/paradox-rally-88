@@ -33,6 +33,9 @@ struct Running {
     notified: bool,
     night: night::Pending,
     trace: Option<crate::benchmark::Trace>,
+    next_draw: Instant,
+    monitor_check: Instant,
+    pacing_millihertz: Option<u32>,
 }
 impl Running {
     fn new(el: &ActiveEventLoop, options: &Options) -> Result<Self, String> {
@@ -98,6 +101,12 @@ impl Running {
         if options.mailbox {
             screen.measure_mailbox()?;
         }
+        let pacing_millihertz = screen.desktop_pacing(
+            window
+                .current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz()),
+            options.mailbox,
+        );
         let night = night::Pending::load(&mut screen, &mut play)?;
         let (w, h) = screen.size();
         println!("{w}x{h} adapter=\"{}\"", screen.adapter());
@@ -118,6 +127,9 @@ impl Running {
                 .trace
                 .as_ref()
                 .map(|_| crate::benchmark::Trace::new(options)),
+            next_draw: Instant::now(),
+            monitor_check: Instant::now() + Duration::from_secs(1),
+            pacing_millihertz,
         })
     }
     fn draw(&mut self) -> Result<(), String> {
@@ -223,6 +235,31 @@ impl ApplicationHandler for App {
         let Some(r) = self.running.as_mut().filter(|_| !el.exiting()) else {
             return;
         };
+        let now = Instant::now();
+        if now >= r.monitor_check {
+            r.pacing_millihertz = r.screen.desktop_pacing(
+                r.window
+                    .current_monitor()
+                    .and_then(|m| m.refresh_rate_millihertz()),
+                self.options.mailbox,
+            );
+            r.monitor_check = now + Duration::from_secs(1);
+        }
+        if r.window.is_minimized() == Some(true) {
+            r.next_draw = now + Duration::from_millis(100);
+            el.set_control_flow(ControlFlow::WaitUntil(r.next_draw));
+            return;
+        }
+        if r.pacing_millihertz.is_some() && now < r.next_draw {
+            el.set_control_flow(ControlFlow::WaitUntil(r.next_draw));
+            return;
+        }
+        if let Some(rate) = r.pacing_millihertz {
+            r.next_draw = now + Duration::from_secs_f64(1000. / f64::from(rate));
+            el.set_control_flow(ControlFlow::WaitUntil(r.next_draw));
+        } else {
+            el.set_control_flow(ControlFlow::Poll);
+        }
         let drawn = r.draw();
         let (tried, presented) = (r.tried, r.screen.presented());
         if drawn.is_err() {
