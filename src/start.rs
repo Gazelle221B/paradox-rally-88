@@ -3,8 +3,26 @@
 use rally::pilot::{Pilot, Skill};
 use rally::{assist::Assist, track::Era, tuning::Table};
 
+/// 手元の描画測定と比較撮影の設定。公開版の URL からは変更しない。
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Visual {
+    pub light: bool,
+    pub no_mirror: bool,
+    pub no_msaa: bool,
+    pub no_blur: bool,
+    pub photo: Option<f32>,
+    pub view: Viewpoint,
+}
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Viewpoint {
+    #[default]
+    Drive,
+    Front,
+    Side,
+}
 #[derive(Clone)]
 pub struct Start {
+    pub visual: Visual,
     pub table: Table,
     /// 手元で調整した起動。既定へ戻した後やリトライでも記録には数えない。
     pub adjusted: bool,
@@ -39,6 +57,7 @@ pub struct GateEntry {
 impl Start {
     pub fn load() -> Result<Self, String> {
         Ok(Self {
+            visual: Visual::default(),
             table: Table::load()?,
             adjusted: false,
             era: Era::Y1980,
@@ -75,7 +94,12 @@ impl Start {
 
     pub fn recorded(&self) -> bool {
         #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
-        if self.cost || self.pilot.is_some() || self.gate_entry.is_some() {
+        if self.cost
+            || self.pilot.is_some()
+            || self.gate_entry.is_some()
+            || self.visual.photo.is_some()
+            || self.visual.view != Viewpoint::Drive
+        {
             return false;
         }
         !self.adjusted && !self.measure_click && self.table.changes() == "{}"
@@ -102,6 +126,16 @@ impl Start {
 
     pub fn race(&self) -> Result<rally::Race, String> {
         let tuning = self.table.tuning()?;
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        if let Some(offset) = self.visual.photo {
+            let track = rally::track::Track::new(&tuning)?;
+            let first = track
+                .sections()
+                .iter()
+                .find(|s| s.zone.final_straight)
+                .ok_or("最終直線がありません")?;
+            return rally::Race::at(tuning, self.era, first.start + f64::from(offset), 0.);
+        }
         #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
         if let Some(entry) = self.gate_entry {
             let track = rally::track::Track::new(&tuning)?;
@@ -167,6 +201,40 @@ impl Start {
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
         match name {
+            "quality" => {
+                self.visual.light = match value {
+                    "standard" => false,
+                    "light" => true,
+                    _ => return Err("画質は standard または light です".into()),
+                }
+            }
+            "mirror" | "msaa" | "blur" => {
+                let off = match value {
+                    "0" => true,
+                    "1" => false,
+                    _ => return Err("描画の切り替えは 0 または 1 です".into()),
+                };
+                match name {
+                    "mirror" => self.visual.no_mirror = off,
+                    "msaa" => self.visual.no_msaa = off,
+                    _ => self.visual.no_blur = off,
+                }
+            }
+            "photo" => {
+                let offset: f32 = value.parse().map_err(|_| "撮影位置は0〜179 mです")?;
+                if !offset.is_finite() || !(0. ..=179.).contains(&offset) {
+                    return Err("撮影位置は0〜179 mです".into());
+                }
+                self.visual.photo = Some(offset);
+            }
+            "view" => {
+                self.visual.view = match value {
+                    "drive" => Viewpoint::Drive,
+                    "front" => Viewpoint::Front,
+                    "side" => Viewpoint::Side,
+                    _ => return Err("視点は drive、front、side です".into()),
+                }
+            }
             "era" => {
                 self.era = match value {
                     "1980" | "y1980" => Era::Y1980,
@@ -257,6 +325,7 @@ impl Start {
         #[cfg(feature = "dev")]
         for key in [
             "era", "car", "laps", "scene", "assist", "first88", "pilot", "seed", "measure",
+            "quality", "mirror", "msaa", "blur", "photo", "view",
         ] {
             if let Some(value) = values.get(key).and_then(|v| v.as_str()) {
                 start.set(key, value)?;
@@ -295,6 +364,53 @@ mod tests {
         }
     }
 
+    #[test]
+    fn visual_options_validate_and_photo_uses_final_straight() {
+        let mut start = Start::load().unwrap();
+        for (name, value) in [
+            ("quality", "light"),
+            ("mirror", "0"),
+            ("msaa", "0"),
+            ("blur", "0"),
+            ("photo", "60"),
+            ("view", "front"),
+        ] {
+            start.set(name, value).unwrap();
+        }
+        assert!(
+            start.visual.light
+                && start.visual.no_mirror
+                && start.visual.no_msaa
+                && start.visual.no_blur
+        );
+        assert_eq!(start.visual.view, Viewpoint::Front);
+        assert!(!start.recorded());
+        let race = start.race().unwrap();
+        let first = race
+            .track()
+            .sections()
+            .iter()
+            .find(|s| s.zone.final_straight)
+            .unwrap();
+        assert!((race.car().dist - first.start - 60.).abs() < 1e-5);
+        assert_eq!(race.car().v, 0.);
+        for (name, value) in [
+            ("quality", "low"),
+            ("mirror", "false"),
+            ("msaa", "2"),
+            ("blur", ""),
+            ("photo", "NaN"),
+            ("photo", "inf"),
+            ("photo", "-1"),
+            ("photo", "180"),
+            ("view", "rear"),
+        ] {
+            assert!(start.set(name, value).is_err(), "{name}={value}");
+        }
+        let web = Start::web(r#"{"quality":"light","photo":"60","view":"side"}"#).unwrap();
+        assert_eq!(web.visual.light, cfg!(feature = "dev"));
+        assert_eq!(web.visual.photo, cfg!(feature = "dev").then_some(60.));
+    }
     #[test]
     fn 動かせない条件なら理由を返す() {
         let mut start = Start::load().unwrap();

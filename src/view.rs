@@ -96,6 +96,23 @@ impl Camera {
     }
 }
 
+/// 比較撮影用。車の前は -Z、助手席は +X。Drive は通常の追走を使う。
+pub fn portrait(car: Mat4, aspect: f32, view: crate::start::Viewpoint) -> Option<Camera> {
+    use crate::start::Viewpoint;
+    let eye = match view {
+        Viewpoint::Drive => return None,
+        Viewpoint::Front => Vec3::new(5.2, 1.25, -6.8),
+        Viewpoint::Side => Vec3::new(7.8, 1.45, 2.8),
+    };
+    Some(Camera::new(
+        car.transform_point3(eye),
+        car.transform_point3(Vec3::new(0., 0.75, -0.2)),
+        car.transform_vector3(Vec3::Y).normalize(),
+        48.,
+        aspect,
+    ))
+}
+
 /// 太陽から見た投影。`focus` の周りを、影の絵の画素に合わせて動かす(影の縁が震えない)。
 pub fn shade(focus: Vec3) -> Mat4 {
     let turn = Mat4::look_at_rh(sun(), Vec3::ZERO, Vec3::Y);
@@ -185,6 +202,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn portrait_frames_the_car_from_transformed_pose() {
+        use crate::start::Viewpoint;
+        let car = Mat4::from_rotation_y(0.7) * Mat4::from_translation(Vec3::new(18., 0.4, -52.));
+        assert!(portrait(car, 16. / 9., Viewpoint::Drive).is_none());
+        for view in [Viewpoint::Front, Viewpoint::Side] {
+            let camera = portrait(car, 16. / 9., view).unwrap();
+            for x in [-1., 1.] {
+                for y in [0., 1.6] {
+                    for z in [-2.4, 2.4] {
+                        let p = camera
+                            .view
+                            .project_point3(car.transform_point3(Vec3::new(x, y, z)));
+                        assert!(
+                            p.x.abs() < 1. && p.y.abs() < 1. && (0. ..1.).contains(&p.z),
+                            "{view:?} {p}"
+                        );
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn 画面に入る球だけを選ぶ() {
         let camera = Camera::new(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y, 70., 1.);

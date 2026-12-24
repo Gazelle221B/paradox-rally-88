@@ -19,6 +19,8 @@ const SHADE_AHEAD: f32 = 22.;
 pub struct Play {
     drive: Drive,
     course: Course,
+    street: crate::scene::night::Street,
+    detailed: bool,
     cars: [ModelId; 2],
     doll: Doll,
     paper: ModelId,
@@ -42,6 +44,8 @@ impl Play {
         drive.book = book;
         Ok(Self {
             course: Course::new(drive.race.track(), models),
+            street: crate::scene::night::Street::new(drive.race.track(), models),
+            detailed: false,
             cars: [false, true].map(|open| models.add(&car::passenger(open), true)),
             doll: Doll::new(models),
             paper: paper::sheet(models),
@@ -69,7 +73,15 @@ impl Play {
     }
 
     pub fn advance(&mut self, dt: f32) {
-        self.drive.advance(dt);
+        if self.drive.start.visual.photo.is_none() {
+            self.drive.advance(dt);
+        }
+    }
+    pub fn enable_night(&mut self) {
+        self.detailed = true;
+    }
+    pub fn visual(&self) -> crate::start::Visual {
+        self.drive.start.visual
     }
 
     pub fn running(&self) -> bool {
@@ -126,6 +138,7 @@ impl Play {
         }
         let mut models = Models::default();
         self.course = Course::new(self.drive.race.track(), &mut models);
+        self.street = crate::scene::night::Street::new(self.drive.race.track(), &mut models);
         self.cars = [false, true].map(|open| models.add(&car::passenger(open), true));
         self.doll = Doll::new(&mut models);
         self.paper = paper::sheet(&mut models);
@@ -148,13 +161,27 @@ impl Play {
             show.pose.lean,
             self.drive.zoom(),
         );
+        let camera =
+            crate::view::portrait(car, aspect, self.drive.start.visual.view).unwrap_or(camera);
+        let detailed = self.detailed && self.drive.race.era() == rally::track::Era::Y1980;
+        let night = detailed.then(|| {
+            self.street
+                .frame(track, ride.s, car, self.drive.race.car(), show.window())
+        });
         let focus = car.transform_point3(Vec3::NEG_Z * SHADE_AHEAD);
         self.stage.clear();
         self.course
             .place(self.drive.race.era(), &camera, focus, &mut self.stage);
         let model = self.cars[usize::from(show.window())];
-        self.stage.place(model, car);
-        self.doll.place(&mut self.stage, car, show.pose);
+        if detailed {
+            self.street.place(&mut self.stage);
+            self.stage.kind = 1.;
+            self.doll.rider(&mut self.stage, car, show.pose);
+            self.stage.kind = 0.;
+        } else {
+            self.stage.place(model, car);
+            self.doll.place(&mut self.stage, car, show.pose);
+        }
         show.sheets.place(&mut self.stage, self.paper, car);
         let live = self.drive.on_air().then(|| {
             self.inset.clear();
@@ -176,6 +203,8 @@ impl Play {
         let mut hud = self.drive.hud();
         hud.traffic.project(&camera, aspect, anchors);
         Picture {
+            night,
+            photo: self.drive.start.visual.photo.is_some(),
             live,
             hud,
             camera,
