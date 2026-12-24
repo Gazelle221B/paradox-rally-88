@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import test, { afterEach, beforeEach } from 'node:test';
 
 const FRAMES = 16_384;
-const WRITTEN = 0, TAKEN = 1, BEATS = 2, GAPS = 3, CLOSED = 4;
+const WRITTEN = 0, TAKEN = 1, BEATS = 2, GAPS = 3, CLOSED = 4, PRIME = 13;
 const settle = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms));
 
 // ---------------------------------------------------------------- Worklet
@@ -23,7 +23,7 @@ await import('../web/audio-worklet.js');
 function makeRing(start = 0) {
   const buffer = new SharedArrayBuffer(1 << 18);
   const words = 1024, samples = 8192;
-  const control = new Int32Array(buffer, words, 7);
+  const control = new Int32Array(buffer, words, PRIME + 1);
   const data = new Float32Array(buffer, samples, FRAMES * 2);
   control[WRITTEN] = control[TAKEN] = start;
   return {
@@ -143,6 +143,27 @@ test('A-10 空になると、gaps が1回増え、taken が止まり、続きの
   assert.deepEqual([ring.control[GAPS], ring.control[TAKEN]], [1, 700 + 384]);
 });
 
+test('起動とポーズ明けはまとめ読みを待ち、走行中だけ通常の先読みに戻す', () => {
+  const ring = makeRing();
+  ring.options.prime = 2944;
+  const speakers = makeSpeakers(ring);
+  for (let i = 0; i < 2; i++) {
+    const before = ring.control[TAKEN];
+    assert.equal(ring.control[PRIME], 2944);
+    ring.push(2816 - ring.filled, 0.5);
+    assert.ok(speakers.play(6).left.every(x => x === 0));
+    assert.equal(ring.control[TAKEN], before);
+    ring.push(128, 0.5);
+    assert.ok(speakers.play(16).left.at(-1) === 0.5);
+    assert.equal(ring.control[PRIME], 0);
+    assert.equal(ring.control[TAKEN], before + 2048);
+    speakers.port.onmessage({ data: 'rest' });
+    speakers.play(3);
+    assert.equal(ring.control[GAPS], 0);
+    speakers.port.onmessage({ data: 'play' });
+  }
+});
+
 test('A-10 止めている間は、gaps も taken も変わらず、続きの位置から鳴る', () => {
   const ring = makeRing();
   const speakers = makeSpeakers(ring);
@@ -253,7 +274,7 @@ test('クリックの中で AudioContext を始め、両側を1つのリング�
   assert.equal(node.name, 'pr88-speakers');
   assert.equal(node.target, page.contexts[0].destination);
   assert.deepEqual(node.options.outputChannelCount, [2]);
-  assert.deepEqual(node.options.processorOptions, { buffer: memory.buffer, words: 1024, samples: 8192, frames: FRAMES });
+  assert.deepEqual(node.options.processorOptions, { buffer: memory.buffer, words: 1024, samples: 8192, frames: FRAMES, prime: 2944 });
   const [worker] = page.workers;
   assert.equal(worker.options.type, 'module');
   assert.deepEqual(worker.sent, [{ module: 'the module', main: 'https://pr88.test/game/pkg/pr88.js', memory }]);

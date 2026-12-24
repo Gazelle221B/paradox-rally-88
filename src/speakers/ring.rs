@@ -26,10 +26,12 @@ const CLOSED: usize = 4;
 const GULP: usize = 5;
 /// 取られてから耳に届くまでの、機器が申告する遅れ。
 const DELAY: usize = 6;
+/// Web の起動と再開で、最初の読み出しに備えて用意する量。走行中はゼロ。
+const PRIME: usize = 13;
 
 pub struct Ring {
     // Slots 7..13 contain dev-build timing counts for normal and Lab processing.
-    words: [AtomicU32; 13],
+    words: [AtomicU32; PRIME + 1],
     /// 左と右を交互に。中身は `f32` のビット。
     samples: Box<[AtomicU32]>,
 }
@@ -73,6 +75,13 @@ impl Ring {
     }
     pub fn gulp(&self) -> usize {
         self.words[GULP].load(Relaxed) as usize
+    }
+    pub fn prime(&self) -> usize {
+        self.words[PRIME].load(Relaxed) as usize
+    }
+    #[cfg(test)]
+    pub fn set_prime(&self, frames: u32) {
+        self.words[PRIME].store(frames, Relaxed);
     }
     pub fn delay(&self) -> u32 {
         self.words[DELAY].load(Relaxed)

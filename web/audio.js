@@ -61,6 +61,8 @@ async function open(wasm, memory, context, measure) {
   const frames = seconds => Math.ceil((seconds || 0) * context.sampleRate);
   const gulp = Math.max(128, frames(context.baseLatency));
   const [words, samples, length] = wasm.speakersOpen(context.sampleRate, gulp);
+  // 再開直後は複数回ぶんの音をまとめて取る。ミキサーと同じ128フレーム単位で用意する。
+  const prime = Math.min(length - 128, Math.ceil(frames(0.060) / 128) * 128);
   const timing = context.getOutputTimestamp ? new Uint32Array(new SharedArrayBuffer(16)) : undefined;
   const clocks = () => {
     if (!timing || ended || context.state !== 'running') return null;
@@ -121,7 +123,7 @@ async function open(wasm, memory, context, measure) {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
-      processorOptions: { buffer: memory.buffer, words, samples, frames: length, ...(timing ? { timing } : {}) },
+      processorOptions: { buffer: memory.buffer, words, samples, frames: length, prime, ...(timing ? { timing } : {}) },
     });
     node.port.onmessage = () => rested();
     const fail = error => { console.error(error); close(); };

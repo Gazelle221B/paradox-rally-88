@@ -110,7 +110,9 @@ impl Source {
             }
             let least = floor.max(ring.gulp() + lead / 2);
             ahead = ahead.min(most).max(least).min(FRAMES - CHUNK);
-            let idle = ring.filled() + CHUNK > ahead;
+            // ブラウザが再開直後にまとめて取る分だけ増やす。通常の先読みには残さない。
+            let filled = ring.filled();
+            let idle = filled + CHUNK > ahead && filled >= ring.prime().min(FRAMES - CHUNK);
             if idle {
                 naps += 1;
                 if naps > STUCK {
@@ -352,6 +354,49 @@ mod tests {
         );
         let (sound, _) = expected(48_000, still as usize);
         assert_eq!(device.heard[2 * 128..sound.len()], sound[2 * 128..]);
+    }
+
+    #[test]
+    fn resume_reserve_covers_a_burst_without_lengthening_normal_play() {
+        for (rate, partial) in [(44_100, 0), (48_000, 57)] {
+            let (line, mut source) = line(rate);
+            let mut device = Device::new(&line);
+            let mut initial = 0;
+            let mut step = 0;
+            source.run(|idle| {
+                if !idle {
+                    return true;
+                }
+                match step {
+                    0 => {
+                        initial = line.ring.filled();
+                        if partial > 0 {
+                            device.take(partial);
+                        }
+                        line.ring.set_prime(3072);
+                    }
+                    1 => {
+                        assert!((3072..3072 + CHUNK).contains(&line.ring.filled()));
+                        assert_eq!(line.ring.taken() as usize, partial);
+                        line.ring.set_prime(0);
+                        for _ in 0..16 {
+                            device.take(CHUNK);
+                        }
+                        if partial > 0 {
+                            device.take(CHUNK - partial);
+                        }
+                    }
+                    _ => {
+                        assert_eq!(line.ring.filled(), initial);
+                        return false;
+                    }
+                }
+                step += 1;
+                true
+            });
+            assert_eq!(step, 2);
+            assert_eq!(line.ring.gaps(), 0);
+        }
     }
 
     #[test]

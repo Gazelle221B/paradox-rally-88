@@ -1,5 +1,6 @@
 // 開発版の実曲で、画面の印、トンネル中のポーズ、次の曲の入りを確かめる。
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { smoke } from './browser-fixture.mjs';
 import { serve } from './serve.mjs';
 
@@ -33,6 +34,7 @@ try {
     });
     const stopped = await read();
     assert.notEqual(stopped.marksGeneration, gate.marksGeneration);
+    await delay(710); // ワーカーが休んでから、曲の入れ替えの途中へ戻る。
     await page.keyboard.press('Enter');
     await until(() => {
       const s = window.observePr88();
