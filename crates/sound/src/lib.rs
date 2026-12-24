@@ -417,6 +417,11 @@ impl Mixer {
         matches!(self.play, PlayState::Paused { .. })
     }
 
+    /// Start and resume both count three beats before the first racing beat.
+    pub const fn is_counting_in(&self) -> bool {
+        matches!(self.play, PlayState::CountIn { .. })
+    }
+
     /// Returns `true` during count-in or active song playback.
     #[inline]
     pub const fn is_playing(&self) -> bool {
