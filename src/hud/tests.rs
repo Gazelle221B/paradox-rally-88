@@ -1,0 +1,132 @@
+use super::*;
+use naga::valid;
+
+/// 画面に出る場面を、ひととおり。
+fn scenes() -> Vec<Hud> {
+    let drive = Hud {
+        scene: Scene::Drive,
+        mph: 128,
+        target_mph: 88,
+        nitro: 2.4,
+        burn: 0.5,
+        lap: 5,
+        laps: 5,
+        total_millis: 5_999_999,
+        return_hint: true,
+        ..Hud::default()
+    };
+    let gate = |success, next| Scene::Gate {
+        gate: Gate {
+            success,
+            lap: 5,
+            lap_millis: 599_999,
+            mph: 128,
+            penalty_millis: 3000,
+            next,
+        },
+        dark: 1.,
+    };
+    let list = [
+        Scene::Ready,
+        Scene::Count {
+            number: 3,
+            guide: true,
+        },
+        Scene::Count {
+            number: 1,
+            guide: false,
+        },
+        Scene::Drive,
+        Scene::Fall {
+            why: Fall::Return,
+            dark: 0.5,
+        },
+        gate(true, Some(Look::Ancient)),
+        gate(false, None),
+        Scene::Finish { warped: 0b10101 },
+    ];
+    [Look::Y1980, Look::Ancient]
+        .into_iter()
+        .flat_map(|look| {
+            list.map(|scene| Hud {
+                look,
+                scene,
+                ..drive
+            })
+        })
+        .flat_map(|hud| [false, true].map(|paused| Hud { paused, ..hud }))
+        .collect()
+}
+fn points(hud: &Hud, size: (u32, u32)) -> Vec<Point> {
+    let mut ink = Ink::default();
+    ink.begin(size);
+    compose(&mut ink, hud);
+    ink.points().to_vec()
+}
+
+#[test]
+fn g1_画面表示の_wgsl_が検査を通る() {
+    let module = naga::front::wgsl::parse_str(SHADER)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(SHADER)));
+    valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::empty())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(SHADER)));
+    let mut names: Vec<_> = module.entry_points.iter().map(|e| &e.name).collect();
+    names.sort();
+    assert_eq!(names, ["hud_fs", "hud_srgb_fs", "hud_vs"]);
+    // 頂点は、位置(f32 が2つ)と色(1バイトが4つ)。
+    assert_eq!(size_of::<Point>(), 12);
+    assert_eq!(std::mem::offset_of!(Point, rgba), 8);
+}
+
+#[test]
+fn どの縦横比でも_画面の外へ欠けない() {
+    for size in [
+        (800, 600),
+        (1280, 720),
+        (1920, 1200),
+        (2560, 1080),
+        (3440, 1440),
+    ] {
+        for hud in scenes() {
+            // 光の筋は、わざと画面の外まで伸ばす。
+            if matches!(hud.scene, Scene::Gate { gate, .. } if gate.success) {
+                continue;
+            }
+            for p in points(&hud, size) {
+                let inside = p.pos.iter().all(|v| v.abs() <= 1.0001);
+                assert!(inside, "{size:?} {:?} {:?}", hud.scene, p.pos);
+            }
+        }
+    }
+}
+
+#[test]
+fn おかしな値でも_数でない位置を出さず_三角形も増えすぎない() {
+    for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1., 1e9] {
+        for mut hud in scenes() {
+            (hud.nitro, hud.burn) = (v, v);
+            (hud.mph, hud.target_mph) = (u32::MAX, u32::MAX);
+            (hud.lap, hud.laps) = (u16::MAX, u16::MAX);
+            (hud.total_millis, hud.lap) = (u32::MAX, 0);
+            if let Scene::Fall { dark, .. } | Scene::Gate { dark, .. } = &mut hud.scene {
+                *dark = v;
+            }
+            let list = points(&hud, (1920, 1080));
+            assert!(list.iter().all(|p| p.pos.iter().all(|v| v.is_finite())));
+            assert!(list.len().is_multiple_of(3) && list.len() / 3 < 20_000);
+        }
+    }
+}
+
+#[test]
+fn 時計は_分と秒と千分の1秒に分かれる() {
+    let text = |millis| {
+        let (a, b) = meters::clock_text(millis);
+        a + &b
+    };
+    assert_eq!(text(0), "0:00.000");
+    assert_eq!(text(57_384), "0:57.384");
+    assert_eq!(text(299_999), "4:59.999");
+    assert_eq!(text(600_000), "10:00.000");
+}

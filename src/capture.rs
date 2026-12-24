@@ -88,6 +88,9 @@ pub fn run(options: &Options, path: &Path) -> Result<(), String> {
     let view = texture.create_view(&Default::default());
     let mut models = Models::default();
     let mut play = Play::new(&mut models, options.start.clone())?;
+    if options.start.gate_entry.is_some() {
+        play.begin();
+    }
     let mut renderer = Renderer::new(&ctx, format, w, h, models);
     let mut stats = gpu::Stats::default();
     for _ in 0..options.frames.unwrap_or(1) {
