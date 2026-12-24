@@ -14,6 +14,7 @@ pub struct Start {
     pub first88: bool,
     pub measure_click: bool,
     pub gentle: bool,
+    pub audio_sync_ms: i16,
     explicit_assist: bool,
     explicit_first: bool,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
@@ -46,6 +47,7 @@ impl Start {
             first88: true,
             measure_click: false,
             gentle: false,
+            audio_sync_ms: 0,
             explicit_assist: false,
             explicit_first: false,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
@@ -91,6 +93,7 @@ impl Start {
                 self.first88 = saved.first88;
             }
             self.gentle = saved.gentle;
+            self.audio_sync_ms = saved.audio_sync_ms;
         }
         if book.completed() && !self.explicit_first {
             self.first88 = false;

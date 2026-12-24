@@ -136,7 +136,7 @@ impl Conductor {
         }
     }
 
-    pub fn update(&mut self, dt: f32, counting: bool, race: &Race, tunnel: u16) {
+    pub fn update(&mut self, dt: f32, counting: bool, race: &Race, tunnel: u16, sync_ms: i16) {
         self.time += f64::from(dt);
         self.output.pump();
         let Some(clock) = self.output.clock() else {
@@ -150,7 +150,7 @@ impl Conductor {
         };
         // 自分で機器を止めたときは、次の取得までの時間を補間しない。
         let elapsed = if self.paused { 0. } else { f64::from(dt) };
-        if self.pos.update(clock, elapsed) {
+        if self.pos.update(clock, elapsed, sync_ms) {
             self.invalidate();
             self.waiting_start = self.playing;
         }

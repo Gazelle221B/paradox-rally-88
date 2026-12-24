@@ -16,7 +16,11 @@ pub struct Settings {
     pub assist: Assist,
     pub first88: bool,
     pub gentle: bool,
+    pub audio_sync_ms: i16,
 }
+
+pub const SYNC_MIN_MS: i16 = -100;
+pub const SYNC_MAX_MS: i16 = 200;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -25,6 +29,7 @@ impl Default for Settings {
             assist: Assist::Easy,
             first88: true,
             gentle: false,
+            audio_sync_ms: 0,
         }
     }
 }
@@ -89,6 +94,14 @@ impl Book {
                         return Err("設定が足りません");
                     }
                 }
+                // M1 の v1 にはこの項目がない。新しい項目だけを省いても読める。
+                if let Some(ms) = value.get("audioSyncMs") {
+                    settings.audio_sync_ms = ms
+                        .as_i64()
+                        .and_then(|n| i16::try_from(n).ok())
+                        .filter(|n| (SYNC_MIN_MS..=SYNC_MAX_MS).contains(n))
+                        .ok_or("音のずれの値が不正です")?;
+                }
                 settings.assist = match value.get("assist").and_then(Value::as_str) {
                     Some("easy") => Assist::Easy,
                     Some("normal") => Assist::Normal,
@@ -143,10 +156,11 @@ impl Book {
         self.settings
     }
 
-    pub fn configure(&mut self, s: Settings) {
+    pub fn configure(&mut self, mut s: Settings) {
         if self.blocked.contains("settings") {
             return;
         }
+        s.audio_sync_ms = s.audio_sync_ms.clamp(SYNC_MIN_MS, SYNC_MAX_MS);
         self.settings = Some(s);
         let assist = match s.assist {
             Assist::Easy => "easy",
@@ -156,7 +170,8 @@ impl Book {
         self.pending.insert(
             "settings".into(),
             serde_json::to_vec(
-                &json!({"v":1,"mute":s.mute,"assist":assist,"first88":s.first88,"gentle":s.gentle}),
+                &json!({"v":1,"mute":s.mute,"assist":assist,"first88":s.first88,"gentle":s.gentle,
+                    "audioSyncMs":s.audio_sync_ms}),
             )
             .expect("設定をJSONへ"),
         );
@@ -314,6 +329,33 @@ mod tests {
         (track, run)
     }
     #[test]
+    fn sync_accepts_older_saves_and_checks_new_values_before_replacing_settings() {
+        let (track, _) = setup();
+        let mut book = Book::default();
+        let mut value = json!({"v":1,"mute":false,"assist":"off","first88":false,"gentle":true});
+        book.restore(&track, "settings", &serde_json::to_vec(&value).unwrap())
+            .unwrap();
+        let old = book.settings().unwrap();
+        assert_eq!(old.audio_sync_ms, 0);
+        assert!(old.gentle);
+        for bad in [
+            json!(-101),
+            json!(201),
+            json!(3.5),
+            json!("100"),
+            json!(null),
+            json!(65536),
+        ] {
+            value["audioSyncMs"] = bad;
+            assert!(
+                book.restore(&track, "settings", &serde_json::to_vec(&value).unwrap())
+                    .is_err()
+            );
+            assert_eq!(book.settings(), Some(old));
+        }
+    }
+
+    #[test]
     fn roundtrip_and_settings() {
         let (t, r) = setup();
         let mut b = Book::default();
@@ -322,6 +364,7 @@ mod tests {
             assist: Assist::Normal,
             gentle: true,
             first88: false,
+            audio_sync_ms: -100,
         });
         let report = b.settle(&t, &[r], Some(57000), false, false);
         assert!(report.first_finish && report.new_best);

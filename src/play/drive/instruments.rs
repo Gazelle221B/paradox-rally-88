@@ -78,6 +78,7 @@ impl Drive {
                 crate::hud::Traffic::new(&self.race).music(stage, live, pulse, band)
             },
             gentle: self.start.gentle,
+            audio_sync_ms: self.start.audio_sync_ms,
             assist_mode: match self.start.assist {
                 rally::assist::Assist::Easy => 0,
                 rally::assist::Assist::Normal => 1,

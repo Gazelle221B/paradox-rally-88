@@ -164,8 +164,13 @@ impl Drive {
         } else {
             0.
         };
-        self.audio
-            .update(dt, self.count > 0, &self.race, self.tunnel);
+        self.audio.update(
+            dt,
+            self.count > 0,
+            &self.race,
+            self.tunnel,
+            self.start.audio_sync_ms,
+        );
         if self.paused || self.ready {
             self.input.clear_triggers();
             return;
@@ -339,6 +344,7 @@ impl Drive {
         result["completed"] = json!(self.book.completed());
         result["newBest"] = json!(self.best);
         result["gentle"] = json!(self.start.gentle);
+        result["audioSyncMs"] = json!(self.start.audio_sync_ms);
         self.audio.observe(&mut result);
         result
     }

@@ -13,6 +13,7 @@ impl Measure {
         let mut settings = json!({"build":env!("CARGO_PKG_VERSION"),"era":start.era.id(),
             "car":2,"assist":format!("{:?}",start.assist),"changes":start.table.changes(),
             "first88":start.first88,"gentle":start.gentle,
+            "audioSyncMs":start.audio_sync_ms,
             "adjusted":start.adjusted,"pilot":false,"scene":start.scene_name()});
         #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
         {

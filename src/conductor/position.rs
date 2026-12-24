@@ -17,7 +17,7 @@ pub(super) struct Position {
 
 impl Position {
     /// 新しい機器なら true。機器をまたいで時刻の差を取らない。
-    pub fn update(&mut self, c: Clock, dt: f64) -> bool {
+    pub fn update(&mut self, c: Clock, dt: f64, sync_ms: i16) -> bool {
         let changed = self.device != c.generation;
         let old = if changed { 0 } else { self.taken };
         let delta = c.taken.wrapping_sub(old as u32);
@@ -57,6 +57,9 @@ impl Position {
                 || (self.smooth.round() as u64).saturating_sub(u64::from(c.delay)),
                 |age| self.taken.saturating_sub(u64::from(age)),
             );
+        // 正の補正なら光を遅らせる。機器が示す時刻と、音を作る位置はそのままにする。
+        let offset = (hz * f64::from(sync_ms) / 1000.).round() as i64;
+        let heard = heard.saturating_add_signed(-offset);
         self.heard = if changed {
             heard
         } else {
@@ -106,6 +109,42 @@ mod tests {
     }
 
     #[test]
+    fn sync_shifts_visual_marks_once_on_both_clocks_and_keeps_the_device_grid() {
+        for rate in [44_100, 48_000] {
+            for presented in [None, Some(rate - 480)] {
+                let c = Clock {
+                    rate,
+                    presented,
+                    ..clock(rate)
+                };
+                for ms in [-100, 0, 10, 200] {
+                    let mut p = Position::default();
+                    p.update(c, 0., ms);
+                    assert_eq!(
+                        p.heard,
+                        (i64::from(rate - 480) - i64::from(ms) * i64::from(rate) / 1000) as u64
+                    );
+                    assert_eq!(p.nearest, p.heard);
+                    assert_eq!(p.taken, u64::from(rate));
+                    assert_eq!(p.written, u64::from(rate + 2048));
+                    let previous = p.heard;
+                    p.update(c, 0., 200);
+                    assert_eq!(p.heard, previous);
+                    p.update(
+                        Clock {
+                            generation: 2,
+                            ..clock(64)
+                        },
+                        0.,
+                        200,
+                    );
+                    assert_eq!(p.heard, 0);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn device_timestamp_crosses_wrap_once_and_never_rewinds() {
         let mut p = Position::default();
         p.update(
@@ -114,6 +153,7 @@ mod tests {
                 ..clock(u32::MAX - 128)
             },
             0.,
+            0,
         );
         let first = p.heard;
         assert_eq!(first, u64::from(u32::MAX - 930));
@@ -123,6 +163,7 @@ mod tests {
                 ..clock(128)
             },
             0.005,
+            0,
         );
         assert_eq!(p.heard, first);
         p.update(
@@ -131,6 +172,7 @@ mod tests {
                 ..clock(1024)
             },
             0.016,
+            0,
         );
         assert_eq!(p.heard, (1 << 32) + 36);
         p.update(
@@ -139,6 +181,7 @@ mod tests {
                 ..clock(2_048)
             },
             0.016,
+            0,
         );
         assert!(p.heard > (1 << 32) + 36 && p.heard <= p.taken);
     }
@@ -146,9 +189,9 @@ mod tests {
     #[test]
     fn 一周する手前でも作った位置と聞こえた位置が合う() {
         let mut p = Position::default();
-        assert!(p.update(clock(u32::MAX - 255), 0.));
+        assert!(p.update(clock(u32::MAX - 255), 0., 0));
         assert_eq!(p.written, (1 << 32) + 1792);
-        assert!(!p.update(clock(544), 1. / 60.));
+        assert!(!p.update(clock(544), 1. / 60., 0));
         assert_eq!(p.taken, (1 << 32) + 544);
         assert_eq!(p.heard, (1 << 32) + 64);
         assert_eq!(p.nearest, p.heard + 400);
@@ -157,7 +200,8 @@ mod tests {
                 generation: 2,
                 ..clock(64)
             },
-            1. / 60.
+            1. / 60.,
+            0
         ));
         assert_eq!(p.heard, 0);
         assert_eq!(p.taken, 64);
@@ -179,6 +223,7 @@ mod tests {
                             ..clock(taken)
                         },
                         1. / fps,
+                        0,
                     );
                     assert!(p.heard >= previous);
                     if i > fps as u32 * 5 {
@@ -201,14 +246,14 @@ mod tests {
     #[test]
     fn 音が止まったら予定の四分の一秒後までに出る() {
         let mut p = Position::default();
-        p.update(clock(960), 0.);
+        p.update(clock(960), 0., 0);
         let cue = Cue::new(p.heard + 48000, &p, 0.);
         for _ in 0..120 {
-            p.update(clock(960), 1. / 60.);
+            p.update(clock(960), 1. / 60., 0);
         }
         assert!((480..=2880).contains(&p.heard));
         let stopped = p.heard;
-        p.update(clock(960), 1. / 60.);
+        p.update(clock(960), 1. / 60., 0);
         assert_eq!(p.heard, stopped);
         assert!(cue.remaining(&p, 1.24) > 0.);
         assert_eq!(cue.remaining(&p, 1.25), 0.);

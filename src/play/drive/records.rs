@@ -1,6 +1,9 @@
 //! レースを終えたときにだけ記録を決める。ブラウザや窓へ書き出すのは外枠の役目。
 use super::{Conductor, Drive, Phase};
-use rally::{assist::Assist, save::Settings};
+use rally::{
+    assist::Assist,
+    save::{SYNC_MAX_MS, SYNC_MIN_MS, Settings},
+};
 
 impl Drive {
     pub(super) fn end_race(&mut self) {
@@ -47,7 +50,12 @@ impl Drive {
             }
             return true;
         }
-        if !(self.ready || self.paused) || !matches!(code, "KeyH" | "KeyL") {
+        if !(self.ready || self.paused)
+            || !matches!(
+                code,
+                "KeyH" | "KeyL" | "KeyJ" | "KeyK" | "Digit0" | "Numpad0"
+            )
+        {
             return false;
         }
         if !down {
@@ -63,8 +71,16 @@ impl Drive {
                 Assist::Off => Assist::Easy,
             };
             self.race.set_assist(self.start.assist, self.start.first88);
-        } else {
+        } else if code == "KeyL" {
             self.start.gentle = !self.start.gentle;
+        } else {
+            let ms = self.start.audio_sync_ms;
+            self.start.audio_sync_ms = match code {
+                "KeyJ" => ms - 10,
+                "KeyK" => ms + 10,
+                _ => 0,
+            }
+            .clamp(SYNC_MIN_MS, SYNC_MAX_MS);
         }
         #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
         if self.ready && self.start.measure_m1 {
@@ -75,6 +91,7 @@ impl Drive {
             self.book.configure(Settings {
                 assist: self.start.assist,
                 gentle: self.start.gentle,
+                audio_sync_ms: self.start.audio_sync_ms,
                 first88: self.start.first88,
                 ..previous
             });
@@ -131,6 +148,37 @@ mod tests {
             book.restore(d.race.track(), &key, &bytes).unwrap();
         }
         book
+    }
+
+    #[test]
+    fn sync_is_limited_persistent_and_only_changes_at_rest() {
+        let mut d = Drive::new(Start::load().unwrap()).unwrap();
+        assert!(d.key("KeyK", true));
+        assert!(d.key("KeyK", false));
+        assert!(d.ready);
+        assert_eq!(d.hud().audio_sync_ms, 10);
+        for _ in 0..30 {
+            d.key("KeyK", true);
+        }
+        let mut start = Start::load().unwrap();
+        start.restore(&load(&mut d));
+        assert_eq!(start.audio_sync_ms, 200);
+        d.begin();
+        assert!(!d.key("KeyJ", true));
+        assert!(!d.key("Digit0", true));
+        assert_eq!(d.hud().audio_sync_ms, 200);
+        d.pause();
+        for _ in 0..40 {
+            d.key("KeyJ", true);
+        }
+        assert!(d.paused);
+        assert_eq!(d.hud().audio_sync_ms, -100);
+        assert_eq!(load(&mut d).settings().unwrap().audio_sync_ms, -100);
+        d.key("KeyQ", true);
+        assert_eq!(d.hud().audio_sync_ms, -100);
+        d.key("Digit0", true);
+        assert_eq!(d.hud().audio_sync_ms, 0);
+        assert_eq!(load(&mut d).settings().unwrap().audio_sync_ms, 0);
     }
 
     #[test]
