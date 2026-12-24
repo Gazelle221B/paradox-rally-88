@@ -64,8 +64,8 @@ impl Group {
             let (run, source) = if let Some((lap, run)) = local.next() {
                 (run, Some((lap + 1) as u16))
             } else {
-                // 1周目はまず3台を連ねられる。最後に、消える地点を持つ走りを選ぶ。
-                let optional = (id == 3 && !trial.fixed_ghosts)
+                // 初回は輪とノイズの印を続けて見せる。代償測定は全車クリーン。
+                let optional = (id == 1 && prior.is_empty() && !trial.fixed_ghosts)
                     .then(|| imperfect.take())
                     .flatten();
                 (
@@ -256,7 +256,9 @@ impl Race {
     }
 
     pub fn nitro_hint(&self) -> Option<(usize, bool)> {
-        if self.trial().no_nitro
+        if self.phase != Phase::Running
+            || self.arcade.as_ref().is_some_and(|a| a.reserved)
+            || self.trial().no_nitro
             || self.trial().ghosts_shown_only
             || self.car.gauge < 1. - 1e-9
             || self.car.nitro_left > self.tuning.reserve_ticks

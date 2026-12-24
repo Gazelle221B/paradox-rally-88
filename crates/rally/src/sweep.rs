@@ -142,7 +142,7 @@ fn move_between_edges(
 }
 
 /// 道を出た回から、下り坂でも、ニトロ中でも路外の上限を守る。
-fn limit_verge(car: &mut Car, tuning: &Tuning, road: &Road) {
+pub(crate) fn limit_verge(car: &mut Car, tuning: &Tuning, road: &Road) {
     if car.off_road(road) {
         let depth = ((car.n.abs() - road.half_width) / tuning.verge_width).min(1.);
         car.v = car.v.min(tuning.verge_speed * (1. - depth * depth));

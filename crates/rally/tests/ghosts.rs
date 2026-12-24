@@ -423,6 +423,24 @@ fn the_train_breaks_on_the_last_tick_of_grace_and_not_before() {
 }
 
 #[test]
+fn the_aim_must_reach_the_real_car_after_a_gate_reset() {
+    let mut s = Scene::new();
+    s.frame.car_dist -= 60.;
+    s.put(0, State::Target, 1.);
+    s.frame.lateral[0] = 0.;
+    for _ in 0..60 {
+        assert_eq!(s.step(0.).passed, 0);
+    }
+    assert_eq!(s.state(0), State::Target);
+    for _ in 0..240 {
+        if s.step(0.).smashed == Some(0) {
+            return;
+        }
+    }
+    panic!("復帰地点まで狙いが届かない");
+}
+
+#[test]
 fn a_broken_train_waits_out_the_cooldown_before_it_links_again() {
     let mut s = Scene::new();
     s.put(0, State::Link, 0.0);

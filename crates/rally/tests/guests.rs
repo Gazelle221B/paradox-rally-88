@@ -21,6 +21,7 @@ fn recorded_guests_reproduce_without_repairing_their_points() {
         let generated = guests::record(era).unwrap();
         assert_eq!(generated.len(), 5);
         assert_eq!(generated.iter().filter(|r| r.clean()).count(), 4);
+        assert_eq!(track.section(generated[4].miss_at().unwrap()).id, "H");
         assert!(generated.iter().all(|r| r.storable()));
         assert_eq!(wire::encode(&track, &generated).unwrap(), bytes);
         assert_eq!(wire::decode(&track, bytes).unwrap(), generated);
