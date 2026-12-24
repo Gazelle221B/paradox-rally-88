@@ -1,4 +1,10 @@
 // Local visual packs are enabled only by the loopback server's explicit marker.
+export function renderSize(width, height, dpr, light) {
+  const ratio = Math.min(dpr, (light ? 1280 : 2560) / Math.max(1, width),
+    (light ? 720 : 1440) / Math.max(1, height));
+  return [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
+}
+
 export async function loadNight(game, options = {}) {
   const doc = options.document ?? globalThis.document;
   const state = { loaded: false, hi: false, bytes: 0, hiBytes: 0, loadMs: 0, hiLoadMs: 0 };

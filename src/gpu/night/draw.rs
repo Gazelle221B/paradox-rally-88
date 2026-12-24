@@ -120,6 +120,9 @@ impl Draw<'_> {
                     continue;
                 }
                 let index = i as u32 + g.role;
+                if car && self.pass == Pass::Main {
+                    stats.car_triangles += g.count / 3;
+                }
                 submit(r, g.first..g.first + g.count, index..index + 1, stats);
             }
         }

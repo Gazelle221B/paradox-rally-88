@@ -183,6 +183,8 @@ pub struct Stats {
     pub hi: bool,
     pub reflection: bool,
     pub main_draws: u32,
+    /// 本画面の車だけ。影や反射に描いた分、小窓、相棒は含めない。
+    pub car_triangles: u32,
     pub texture_bytes: u64,
     pub geometry_bytes: u64,
     pub target_bytes: u64,
@@ -207,6 +209,7 @@ impl Stats {
         state["hi"] = self.hi.into();
         state["reflection"] = self.reflection.into();
         state["mainDraws"] = self.main_draws.into();
+        state["carTriangles"] = self.car_triangles.into();
         state["textureBytes"] = self.texture_bytes.into();
         state["geometryBytes"] = self.geometry_bytes.into();
         state["targetBytes"] = self.target_bytes.into();

@@ -66,6 +66,7 @@ fn drawing_budget_and_live_with_local_assets() {
                 continue;
             }
             assert_eq!(s.hi, !light);
+            assert_eq!(s.car_triangles, if light { 36_269 } else { 107_872 });
             assert_eq!(s.reflection, mirror);
             for (i, n) in [s.main_draws, s.draws, s.triangles].into_iter().enumerate() {
                 assert!(

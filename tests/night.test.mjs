@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadNight } from '../web/night.js';
+import { loadNight, renderSize } from '../web/night.js';
+test('render resolution respects the quality ceiling without stretching the view', () => {
+  assert.deepEqual(renderSize(3840, 2160, 1, false), [2560, 1440]);
+  assert.deepEqual(renderSize(1920, 1080, 1, true), [1280, 720]);
+  assert.deepEqual(renderSize(900, 900, 2, true), [720, 720]);
+  assert.deepEqual(renderSize(960, 540, 1.5, false), [1440, 810]);
+  assert.deepEqual(renderSize(0, 0, 1, true), [1, 1]);
+});
 function fixture({ enabled = true, high = true, light = false, bc = true, bad = false } = {}) {
   const calls = [], requests = [];
   const document = { baseURI: 'http://127.0.0.1:7388/', querySelector(selector) {
