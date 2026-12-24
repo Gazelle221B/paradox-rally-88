@@ -304,7 +304,7 @@ impl Fleet {
                     car.energy = 0.0;
                     out.smashes |= 1 << i;
                     out.smashed = out.smashed.or(Some(i));
-                } else if car.pos <= input.progress {
+                } else if car.pos <= input.car_dist {
                     car.state = State::Behind;
                     car.back_in = t.return_ticks;
                     out.passed |= 1 << i;

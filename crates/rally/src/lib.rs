@@ -343,11 +343,11 @@ impl Race {
                 // 車は動かないので、ゲートも通らない。
                 let car = &self.car;
                 self.laps.tick(&self.tuning, &self.track, car, car);
+                self.traffic_step(self.car.progress, false, false, false, false);
                 if mishap::wait(&mut self.car, &self.tuning) {
                     self.phase = Phase::Running;
                     self.emit(EventKind::Restarted);
                 }
-                self.traffic_step(self.car.progress, false, false, false, false);
             }
             Phase::Tunnel => {
                 self.tunnel_angle += controls.steer * self.tuning.tunnel_turn / self.tuning.hz;
@@ -392,7 +392,10 @@ impl Race {
                         .is_none_or(|hit| part <= hit.part)
             });
         let (struck, wreck) = if gate_first {
-            self.car.apply(track, &movement);
+            self.car.move_along(track, &movement);
+            // 次の周の壁は見ず、手前から続く路外の減速だけは落とさない。
+            sweep::limit_verge(&mut self.car, tuning, &track.road(era, before.s));
+            self.car.remember_progress();
             (None, None)
         } else if let Some(a) = &mut self.arcade {
             a.field.travel(&mut self.car, tuning, track, era, &movement)

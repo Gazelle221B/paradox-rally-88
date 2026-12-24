@@ -62,6 +62,7 @@ fn cross(race: &mut Race) {
 #[test]
 fn gate_skips_contacts_and_changes_guests_to_own_laps_newest_first() {
     let mut r = arcade(Trial::default());
+    assert!(r.fleet().unwrap().cars[1].miss_at.is_some());
     assert_eq!(
         r.fleet()
             .unwrap()
@@ -146,6 +147,24 @@ fn hint_and_aim_match_and_crash_cancels_the_reserved_bottle() {
 }
 
 #[test]
+fn the_last_blackout_frame_is_still_protected_from_a_push() {
+    let mut r = arcade(Trial::default());
+    r.phase = Phase::Blackout;
+    r.car.blackout = 1;
+    r.car.progress_v = 25.;
+    fleet(&mut r).cars[0].pos = 1.;
+    let expected = crate::mishap::restart_speed(&r.car, &r.tuning);
+    r.step(Controls::default());
+    assert_eq!(r.phase, Phase::Running);
+    assert_eq!(r.car.v, expected);
+    assert!(
+        r.events()
+            .iter()
+            .all(|e| !matches!(e.kind, EventKind::Traffic(o) if o.pushed.is_some()))
+    );
+}
+
+#[test]
 fn last_twelve_ticks_queue_once_and_aim_only_at_the_next_ignition() {
     for early in [false, true] {
         let mut r = arcade(Trial::default());
@@ -157,10 +176,16 @@ fn last_twelve_ticks_queue_once_and_aim_only_at_the_next_ignition() {
         });
         assert_ne!(r.fleet().unwrap().cars[0].state, State::Target);
         while r.car.nitro_left > 0 {
+            if !early {
+                assert!(r.nitro_hint().is_none());
+            }
             r.step(Controls::default());
         }
         assert_eq!(r.car.gauge, 1.);
         fleet(&mut r).cars[1].pos = r.car.progress + 14.;
+        if !early {
+            assert!(r.nitro_hint().is_none());
+        }
         r.step(Controls::default());
         assert_eq!(
             r.events().iter().any(|e| e.kind == EventKind::Targeted(1)),

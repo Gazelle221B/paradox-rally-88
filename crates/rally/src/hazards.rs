@@ -56,7 +56,7 @@ impl Field {
         }
         // 同じ事故地点は新しい周の札にまとめる。
         self.crashes
-            .retain(|&(_, s, x)| (s - dist).abs() > 4.5 || (x - n).abs() > 2.);
+            .retain(|&(_, s, x)| (s - dist).abs() > 4.5 || (x < 0.) != (n < 0.));
         self.crashes.push((lap, dist, n));
         if self.crashes.len() > 3 {
             self.crashes.remove(0);
@@ -138,7 +138,7 @@ impl Field {
             .filter(|(_, o)| !matches!(o.kind, Kind::Sign(_)))
             .filter_map(|(index, o)| {
                 rectangle(
-                    [car.dist, car.n],
+                    [car.s, car.n],
                     [step.ds, step.dn],
                     [o.s, o.n],
                     [
@@ -169,20 +169,25 @@ impl Field {
             return (sweep::travel(car, t, track, era, step), None);
         }
         if let Kind::Wreck(lap) = self.objects[hit.index].kind {
-            // 先着した残骸だけを壊す。失速後の速度を復帰用にも記録する。
+            // 残骸を取り除いてから、減速後の残りの区間でも壁や障害物を調べる。
             let removed = self.objects.remove(hit.index);
-            self.crashes.retain(|&(born, dist, _)| {
-                born != lap || (track.wrap(dist) - removed.s).abs() > 1e-9
+            self.crashes.retain(|&(born, dist, n)| {
+                born != lap
+                    || (track.wrap(dist) - removed.s).abs() > 1e-9
+                    || (n < 0.) != (removed.n < 0.)
             });
-            car.move_along(track, step);
-            car.v *= 1. - t.wreck_loss;
-            let road = track.road(era, car.s);
-            car.n = car
-                .n
-                .clamp(-sweep::reach(t, &road, -1.), sweep::reach(t, &road, 1.));
-            car.touching = false;
+            let kept = 1. - t.wreck_loss;
+            let v = step.v * kept;
+            let segment = |part| Move {
+                v,
+                ds: step.ds * part,
+                dn: step.dn * part,
+                dpsi: step.dpsi * part,
+            };
+            car.move_along(track, &segment(hit.part));
             car.remember_progress();
-            return (None, Some(lap));
+            let rest = segment((1. - hit.part) * kept);
+            return (self.travel(car, t, track, era, &rest).0, Some(lap));
         }
         let normal = hit.normal;
         let object = self.objects[hit.index];
@@ -196,7 +201,8 @@ impl Field {
         car.move_along(track, &partial);
         if hit.part == 0. {
             if normal[0] != 0. {
-                car.dist = object.s - normal[0] * (object.half_length + t.contact_length / 2.);
+                car.dist +=
+                    object.s - car.s - normal[0] * (object.half_length + t.contact_length / 2.);
                 car.s = track.wrap(car.dist);
             } else {
                 car.n = object.n - normal[1] * (object.half_width + t.car_width / 2.);
@@ -270,15 +276,14 @@ fn rectangle(
         return None;
     }
     if normal == [0., 0.] {
-        let axis = usize::from(dn.abs() > ds.abs());
-        normal[axis] = if axis == 0 { ds.signum() } else { dn.signum() };
-        if ds == 0. && dn == 0. {
-            let axis = usize::from(hy - (n - y).abs() < hx - (s - x).abs());
-            normal[axis] = if (if axis == 0 { s - x } else { n - y }) > 0. {
-                -1.
-            } else {
-                1.
-            };
+        // 面に沿って滑る次の回も、近い面からの接触。速度の大きい軸で
+        // 選ぶと、側面のこすりが次の回に正面衝突へ変わってしまう。
+        let axis = usize::from(hy - (n - y).abs() < hx - (s - x).abs());
+        let edge = if axis == 0 { s - x } else { n - y };
+        normal[axis] = if edge > 0. { -1. } else { 1. };
+        let inward = normal[axis] * if axis == 0 { ds } else { dn };
+        if inward <= 0. && (ds != 0. || dn != 0.) && edge.abs() >= [hx, hy][axis] - 1e-9 {
+            return None;
         }
     }
     Some((enter, normal))
@@ -303,6 +308,62 @@ mod tests {
         assert_eq!(
             rectangle([0., 0.], [0., 0.], [0., 0.], [1., 1.]).unwrap().0,
             0.
+        );
+    }
+    #[test]
+    fn rubbing_the_side_twice_does_not_turn_into_a_head_on_collision() {
+        for side in [-1., 1.] {
+            let start = [0., side];
+            let inward = [0.5, -side * 0.01];
+            let face = rectangle(start, inward, [0., 0.], [2., 1.]).unwrap();
+            assert_eq!(face, (0., [0., -side]));
+            for dn in [0., side * 0.01] {
+                assert!(rectangle(start, [0.5, dn], [0., 0.], [2., 1.]).is_none());
+            }
+        }
+    }
+    #[test]
+    fn wrecks_merge_on_the_same_shoulder_and_leave_the_opposite_one_alone() {
+        let (t, track) = setup();
+        let mut f = Field::new(&t, &track, Era::Y1980);
+        for n in [0.1, 3.8, -3.8] {
+            f.crash(1, 520., n);
+        }
+        f.next_lap(&t, &track, Era::Y1980, 2);
+        assert_eq!(f.crashes.len(), 2);
+        let mut car = Car::at(&track, 515., 20., 1.);
+        car.n = 3.;
+        let step = Move {
+            v: 20.,
+            ds: 4.,
+            dn: 0.,
+            dpsi: 0.,
+        };
+        assert_eq!(
+            f.travel(&mut car, &t, &track, Era::Y1980, &step),
+            (None, Some(1))
+        );
+        assert_eq!(f.crashes, vec![(1, 520., -3.8)]);
+    }
+    #[test]
+    fn hitting_a_wreck_does_not_hide_the_wall_in_the_rest_of_the_tick() {
+        let (t, track) = setup();
+        let era = Era::Y1980;
+        let mut f = Field::new(&t, &track, era);
+        f.crash(1, 520., 3.);
+        f.next_lap(&t, &track, era, 2);
+        let mut car = Car::at(&track, 520., 40., 1.);
+        car.n = sweep::reach(&t, &track.road(era, 520.), 1.) - 0.2;
+        car.psi = std::f64::consts::FRAC_PI_2;
+        let step = Move {
+            v: 40.,
+            ds: 0.,
+            dn: 0.6,
+            dpsi: 0.,
+        };
+        assert_eq!(
+            f.travel(&mut car, &t, &track, era, &step),
+            (Some(Cause::Crash), Some(1))
         );
     }
     #[test]

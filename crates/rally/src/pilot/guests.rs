@@ -13,11 +13,18 @@ pub fn record(era: Era) -> Result<Vec<Run>, String> {
         race.set_assist(Assist::Off, false);
         race.enable_recording();
         race.release();
+        let after_drop = race
+            .track()
+            .sections()
+            .iter()
+            .find(|s| s.id == "H")
+            .ok_or("落下の先の区間がありません")?
+            .start;
         let mut pilot = Pilot::new(Skill::Ideal, 88).with_lane(offset);
         let mut reset = false;
         for _ in 0..18_000 {
             let mut controls = pilot.controls(&race);
-            if i == 4 && !reset && race.car().progress >= 900. {
+            if i == 4 && !reset && race.car().progress >= after_drop {
                 controls.reset = true;
                 reset = true;
             }
