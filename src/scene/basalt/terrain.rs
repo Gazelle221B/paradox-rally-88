@@ -174,6 +174,23 @@ fn magma(mesh: &mut Mesh, corners: [Vec3; 4], glow: [f32; 4]) {
         v.attr[2] = glow;
     }
 }
+/// 溶岩の流れの芯。照り返しと火の粉が、同じ場所を使う。
+pub(crate) fn cores(track: &Track) -> Vec<Vec3> {
+    rivers(&mut Mesh::default(), track, &spots(track, Era::Ancient))
+}
+/// 溶岩に近い路面と岩へ、照り返しの強さ(0〜1)を入れる。
+pub(in crate::scene) fn warm(mesh: &mut Mesh, cores: &[Vec3]) {
+    for v in mesh.vertices.iter_mut().filter(|v| v.rgba[3] == 6) {
+        let at = Vec3::from_array(v.pos);
+        let near = cores
+            .iter()
+            .map(|c| c.distance_squared(at))
+            .fold(f32::MAX, f32::min)
+            .sqrt();
+        let glow = (-(near - 4.).max(0.) / 3.).exp();
+        v.attr[2] = if glow < 0.02 { 0. } else { glow };
+    }
+}
 const CRUST: f32 = 0.12;
 /// 道がこれより高い所には、土手を築かない。
 const HIGH: f32 = 7.;
@@ -181,8 +198,9 @@ const HIGH: f32 = 7.;
 fn skirt(top: f32) -> f32 {
     (top - GROUND) * 0.8 + 0.6
 }
-fn rivers(mesh: &mut Mesh, track: &Track, spots: &[Spot]) {
+fn rivers(mesh: &mut Mesh, track: &Track, spots: &[Spot]) -> Vec<Vec3> {
     let n = spots.len();
+    let mut cores = Vec::new();
     for side in [1f32, -1.] {
         // 内側の岸、流れの芯、外側の岸。
         let cut = |i: usize| -> Option<[Vec3; 3]> {
@@ -234,6 +252,8 @@ fn rivers(mesh: &mut Mesh, track: &Track, spots: &[Spot]) {
             if (spots[i].at.y - GROUND > HIGH) != (spots[(i + 1) % n].at.y - GROUND > HIGH) {
                 continue;
             }
+            cores.push(a[1]);
+            shore(mesh, [&a, &b], [i, (i + 1) % n], side);
             for k in 0..2 {
                 let glow = if k == 0 { [CRUST, 1.] } else { [1., CRUST] };
                 let mut quad = [a[k], b[k], b[k + 1], a[k + 1]];
@@ -257,7 +277,46 @@ fn rivers(mesh: &mut Mesh, track: &Track, spots: &[Spot]) {
                 if (quad[1] - quad[0]).cross(quad[3] - quad[0]).y < 0. {
                     quad.reverse();
                 }
+                let first = mesh.vertices.len();
                 mesh.face(Face(quad), paint([58, 50, 47], 6));
+                for (v, y) in mesh.vertices[first..].iter_mut().zip(quad.map(|q| q.y)) {
+                    v.attr[2] = if y > GROUND { 0.75 } else { 0.2 };
+                }
+            }
+        }
+    }
+    cores
+}
+/// 岸に積もった、冷えて割れた岩の縁。まっすぐな境目を隠す。
+fn shore(mesh: &mut Mesh, rows: [&[Vec3; 3]; 2], ids: [usize; 2], side: f32) {
+    for (outer, edge) in [(0usize, 0usize), (1, 2)] {
+        let line = [0, 1].map(|k| {
+            let (row, seed) = (
+                rows[k],
+                ids[k] * 6 + outer * 3 + usize::from(side > 0.) * 5000,
+            );
+            let into = row[1] - row[edge];
+            let wide = into.with_y(0.).length();
+            let into = into.normalize_or_zero();
+            let dice = |j: usize| super::land::noise(seed + j);
+            let tall = (0.10 + 0.42 * dice(0) * dice(1)) * (wide / 3.).min(1.);
+            let run = wide * (0.10 + 0.30 * dice(2));
+            [
+                row[edge] - Vec3::Y * 0.06,
+                row[edge] + into * run * 0.45 + Vec3::Y * tall,
+                row[edge] + into * run - Vec3::Y * 0.05,
+            ]
+        });
+        for k in 0..2 {
+            let mut quad = [line[0][k], line[1][k], line[1][k + 1], line[0][k + 1]];
+            if (quad[1] - quad[0]).cross(quad[3] - quad[0]).y < 0. {
+                quad.reverse();
+            }
+            let first = mesh.vertices.len();
+            mesh.face(Face(quad), paint([46, 40, 39], 6));
+            // 溶岩を向いた面ほど、赤く照らされる。
+            for v in &mut mesh.vertices[first..] {
+                v.attr[2] = if k == 1 { 1. } else { 0.3 };
             }
         }
     }
@@ -309,25 +368,38 @@ fn lakes(mesh: &mut Mesh, center: Vec3, spots: &[Spot]) {
 }
 /// 火口の壁を落ちる溶岩と、遠い火山の肌を下る流れ。
 fn falls(mesh: &mut Mesh, center: Vec3, cone: Vec3) {
-    let ribbon = |mesh: &mut Mesh, from: Vec3, to: Vec3, width: f32, toward: Vec3| {
-        let side = (to - from).cross(toward).normalize_or_zero() * width;
-        for (a, b, glow) in [(-1., 0., [CRUST * 2., 1.3]), (0., 1., [1.3, CRUST * 2.])] {
-            let mut quad = [
-                from + side * a,
-                to + side * a * 1.3,
-                to + side * b * 1.3,
-                from + side * b,
-            ];
-            let mut heat = [glow[0], glow[0], glow[1], glow[1]];
-            if (quad[1] - quad[0]).cross(quad[3] - quad[0]).dot(toward) < 0. {
-                quad.reverse();
-                heat.reverse();
+    // 折れ線に沿って、左右にうねりながら幅も変わる流れを敷く。上は細く、下で広がる。
+    let mut stream = |path: &[Vec3], width: f32, toward: Vec3, seed: usize| {
+        const CUTS: usize = 7;
+        let steps = (path.len() - 1) * CUTS;
+        let row = |k: usize| {
+            let (i, part) = ((k / CUTS).min(path.len() - 2), k as f32 / CUTS as f32);
+            let part = part - i as f32;
+            let run = path[i + 1] - path[i];
+            let side = run.cross(toward).normalize_or_zero();
+            let down = k as f32 / steps as f32;
+            let dice = |j: usize| super::land::noise(seed * 977 + k * 3 + j);
+            let bend = (down * 11. + seed as f32).sin() * width * 0.8 * (down * 6.).min(1.)
+                + (dice(0) - 0.5) * width * 0.5;
+            let wide = width * (0.45 + 0.75 * down) * (0.7 + 0.6 * dice(1));
+            let middle = path[i] + run * part + side * bend;
+            [middle - side * wide, middle, middle + side * wide]
+        };
+        for k in 0..steps {
+            let (a, b) = (row(k), row(k + 1));
+            for (j, glow) in [(0, [CRUST * 2., 1.2]), (1, [1.2, CRUST * 2.])] {
+                let mut quad = [a[j], b[j], b[j + 1], a[j + 1]];
+                let mut heat = [glow[0], glow[0], glow[1], glow[1]];
+                if (quad[1] - quad[0]).cross(quad[3] - quad[0]).dot(toward) < 0. {
+                    quad.reverse();
+                    heat.reverse();
+                }
+                magma(mesh, quad, heat);
             }
-            magma(mesh, quad, heat);
         }
     };
     // 壁の段(mesh の Layered scoria)の面に沿って下ろす。
-    for t in [0.35f32, 1.1, 1.9, 3.4, 4.3, 5.4] {
+    for (seed, t) in [0.35f32, 1.1, 1.9, 3.4, 4.3, 5.4].into_iter().enumerate() {
         let out = Vec3::new(t.sin(), 0., t.cos());
         let rough = (t * 7.).sin() * 8. + (t * 13.).cos() * 4.;
         let at = |step: usize| {
@@ -336,32 +408,35 @@ fn falls(mesh: &mut Mesh, center: Vec3, cone: Vec3) {
             center + out * (470. + k * 38. + rough) + Vec3::Y * (h + 2.5)
         };
         let slope = (Vec3::Y * 2. - out).normalize();
-        for step in 0..4 {
-            ribbon(mesh, at(step + 1), at(step), 9., slope);
-        }
-        let low = center + out * 425. + Vec3::Y * 6.;
-        ribbon(mesh, at(0), low, 11., slope);
+        let path = [
+            at(4),
+            at(3),
+            at(2),
+            at(1),
+            at(0),
+            center + out * 425. + Vec3::Y * 6.,
+        ];
+        stream(&path, 7., slope, seed);
     }
     let home = (center - cone).with_y(0.).normalize_or_zero();
-    for (turn, width) in [(-0.45f32, 7.), (0., 11.), (0.5, 6.)] {
-        let down = glam::Quat::from_rotation_y(turn) * home;
+    for (seed, (turn, width)) in [(-0.62f32, 4.), (-0.2, 8.), (0.16, 5.), (0.55, 6.)]
+        .into_iter()
+        .enumerate()
+    {
+        // 火口の縁から、少しずつ向きを変えて下る。
+        let at = |(r, h, more): (f32, f32, f32)| {
+            let down = glam::Quat::from_rotation_y(turn * more) * home;
+            cone + down * (r + 4.) + Vec3::Y * (h + 3.)
+        };
         let path = [
-            (27., 203.),
-            (44., 203.),
-            (94., 147.),
-            (169., 60.),
-            (262., 2.),
-        ];
-        for pair in path.windows(2) {
-            let at = |(r, h): (f32, f32)| cone + down * (r + 3.) + Vec3::Y * (h + 2.);
-            ribbon(
-                mesh,
-                at(pair[0]),
-                at(pair[1]),
-                width,
-                (down + Vec3::Y).normalize(),
-            );
-        }
+            (27., 203., 0.6),
+            (44., 203., 0.6),
+            (94., 147., 0.8),
+            (169., 60., 1.),
+            (262., 2., 1.1),
+        ]
+        .map(at);
+        stream(&path, width, (home + Vec3::Y).normalize(), seed + 20);
     }
 }
 #[cfg(test)]
@@ -371,7 +446,7 @@ mod tests {
     fn caldera_is_bounded_and_contains_basalt_and_lava() {
         let t = Track::new(&rally::tuning::Tuning::load().unwrap()).unwrap();
         let m = mesh(&t);
-        assert!(m.indices.len() / 3 < 14_000, "{}", m.indices.len() / 3);
+        assert!(m.indices.len() / 3 < 20_000, "{}", m.indices.len() / 3);
         assert!(
             m.vertices
                 .iter()

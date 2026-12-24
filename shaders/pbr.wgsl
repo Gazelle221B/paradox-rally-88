@@ -322,28 +322,61 @@ fn windows(p:vec3f,n:vec3f)->vec3f{
     let mask=select(0.,1.,a.x<0.34 && a.y<0.25 && abs(n.y)<0.2 && h>0.54);
     return mix(vec3f(1.,0.6,0.26),vec3f(0.28,0.57,0.92),step(0.78,h))*mask*h*0.62;
 }
-// 溶岩。黒く固まった殻の板がゆっくり流れ、割れ目から赤い光が漏れる。
-// heat は岸で0に近く、流れの芯で1。芯に近いほど殻が薄く、熱い所が広い。
-fn magma(at:vec3f,heat:f32,t:f32,d:f32)->vec3f{
-    let flat=at.xz+vec2f(at.y*0.6,-at.y*0.35);
-    let bend=vec2f(sin(flat.y*0.31+t*0.17),cos(flat.x*0.27-t*0.13))*0.9;
-    // 遠くでは板を大きくして、ちらつきを抑える。
-    let q=(flat+bend)*mix(0.62,0.16,smoothstep(40.,220.,d))+vec2f(t*0.09,t*0.05);
+// 溶岩。黒く固まった殻の板がゆっくり流れ、割れ目と、殻の無い流れの芯から光が漏れる。
+// 温度(0〜1)から色を決める。赤黒い、だいだい、黄色、白に近い黄の順に熱い。
+fn molten(heat:f32)->vec3f{
+    let k=sat(heat);
+    return vec3f(5.4*k*k, 2.9*k*k*k*k, 0.85*pow(k,9.))+vec3f(0.35,0.012,0.)*k;
+}
+fn swirl(p:vec2f)->f32{
+    let k=floor(p);
+    let f=fract(p);
+    let u=f*f*(3.-2.*f);
+    return mix(mix(district(k),district(k+vec2f(1.,0.)),u.x),
+        mix(district(k+vec2f(0.,1.)),district(k+1.),u.x),u.y);
+}
+// いちばん近い板の中心への向き(xy)、板の縁までの近さ、板の番号。
+fn plates(q:vec2f)->vec4f{
     let cell=floor(q);
-    var first=9.;
+    var best=vec4f(0.,0.,9.,0.);
     var second=9.;
     for(var i=0;i<9;i++){
         let k=cell+vec2f(f32(i%3)-1.,f32(i/3)-1.);
-        let r=length(k+vec2f(district(k),district(k+17.3))-q);
-        second=min(second,max(first,r));
-        first=min(first,r);
+        let to=k+vec2f(district(k),district(k+17.3))-q;
+        let r=length(to);
+        if(r<best.z){second=best.z;best=vec4f(to,r,district(k+5.7));}else{second=min(second,r);}
     }
-    let core=smoothstep(0.25,1.,heat);
-    let crack=1.-smoothstep(0.02,0.10+0.42*core,second-first);
-    let pulse=0.82+0.18*sin(flat.x*0.4+flat.y*0.3+t*0.8);
-    let hot=mix(vec3f(1.9,0.16,0.012),vec3f(6.2,2.05,0.22),crack*core*pulse);
-    let crust=vec3f(0.075,0.030,0.022)+vec3f(0.62,0.045,0.006)*core;
-    return mix(crust,hot,max(crack,core*0.30))*smoothstep(-0.1,0.2,heat);
+    return vec4f(best.xy,second-best.z,best.w);
+}
+// heat は岸で0に近く、流れの芯で1。芯に近いほど殻が薄い。
+fn magma(at:vec3f,heat:f32,t:f32,d:f32)->vec3f{
+    let flat=at.xz+vec2f(at.y*0.6,-at.y*0.35);
+    let far=smoothstep(35.,200.,d);
+    let drift=vec2f(t*0.16,t*0.09);
+    let bend=vec2f(swirl(flat*0.23-drift*0.4),swirl(flat*0.23+31.-drift*0.4))*3.4;
+    // 遠くでは板を大きくして、ちらつきを抑える。
+    let q=(flat+bend)*mix(0.52,0.14,far)-drift*0.6;
+    let plate=plates(q);
+    let core=smoothstep(0.30,1.05,heat);
+    // 殻の無い所。流れの筋を残した、明るい溶けた岩。
+    let open=smoothstep(0.50,0.72,swirl(flat*vec2f(0.16,0.19)-drift*0.5)*0.55+core*0.46);
+    let crack=1.-smoothstep(0.015,0.05+0.20*core,plate.z);
+    let seep=1.-smoothstep(0.0,0.26+0.30*core,plate.z);
+    let pulse=0.86+0.14*sin(flat.x*0.5+flat.y*0.35+t*1.1);
+    let streak=swirl((flat+bend*1.4)*1.7-drift*3.)*0.6+swirl((flat+bend)*4.3-drift*5.)*0.4;
+    var hot=max(crack*(0.50+0.38*core),seep*(0.20+0.26*core));
+    hot=max(hot,open*(0.60+0.36*streak))*pulse;
+    // 殻は、中央が盛り上がった板。近くでは、しわの寄った縄の模様を足す。
+    let fine=1.-smoothstep(12.,45.,d);
+    let rope=sin((plate.x*0.8+plate.y)*21.+swirl(q*4.)*7.)*fine;
+    let n=normalize(vec3f(-plate.x*0.9+rope*0.16,1.,-plate.y*0.9+rope*0.12));
+    let sheen=pow(sat(dot(n,normalize(g.sun.xyz+vec3f(0.,0.5,0.)))),14.);
+    let rock=mix(vec3f(0.030,0.024,0.024),vec3f(0.075,0.058,0.052),plate.w);
+    let grit=mix(1.,0.45+1.1*swirl(flat*7.)*(0.6+0.8*swirl(flat*19.)),fine);
+    let crust=rock*(0.40+0.9*sat(dot(n,g.sun.xyz)))*(0.8+0.35*rope)*grit+vec3f(0.050,0.042,0.038)*sheen*grit;
+    let shell=(1.-crack)*(1.-open);
+    let warm=vec3f(0.24,0.014,0.002)*core*(0.12+0.88*seep*seep)*grit;
+    return crust*shell+warm*shell+molten(hot)*smoothstep(-0.05,0.25,heat);
 }
 @fragment fn street_fs(s:Surface)->@location(0) vec4f{
     let dx=dpdx(s.uv);
@@ -362,7 +395,8 @@ fn magma(at:vec3f,heat:f32,t:f32,d:f32)->vec3f{
         // Project onto the tangent plane at steep cuts instead of normalizing a zero vector.
         let side=select(vec3f(1.,0.,0.),vec3f(0.,0.,1.),abs(n.x)>0.89);
         let rocky=map_normal(n,vec4f(side,1.),grain*0.44);
-        let is_road=s.kind==3.;
+        // 路面だけが明るい灰色。路外と道の台は、外の岩と同じ色にする。
+        let is_road=s.kind==3. && s.rgb.r>0.25;
         // 走る面は少し磨れた灰色、外は赤みのある焦げた岩。
         let pigment=select(vec3f(0.80,0.60,0.50),vec3f(1.04,1.,0.97),is_road);
         let base=(ash*select(0.34,0.46,is_road)+s.rgb*0.05)*pigment;
@@ -370,7 +404,10 @@ fn magma(at:vec3f,heat:f32,t:f32,d:f32)->vec3f{
         let delta=s.world-night.car.xyz;
         let local=vec2f(dot(delta,cross(night.forward.xyz,n)),dot(delta,night.forward.xyz));
         let contact=1.-0.75*(1.-smoothstep(0.32,0.98,length(max(abs(local)-vec2f(0.46,1.49),vec2f(0.)))));
-        return vec4f(haze(dry*contact,-v,d),0.);
+        // 近くの溶岩の照り返し。強さは、溶岩までの近さとして頂点に入っている。
+        let flicker=0.86+0.14*sin(g.eye.w*select(2.3,0.5,g.film.w>0.5)+s.world.x*0.31+s.world.z*0.27);
+        let ember=base*vec3f(6.5,1.35,0.16)*s.light*flicker*(0.55+0.45*rocky.y);
+        return vec4f(haze(dry*contact+ember,-v,d),0.);
     }
     if(daylight() && s.id==9u && s.light>0.){
         let t=g.eye.w*select(1.,0.22,g.film.w>0.5);

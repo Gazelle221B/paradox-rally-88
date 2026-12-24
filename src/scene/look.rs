@@ -33,6 +33,15 @@ const fn matte(r: u8, g: u8, b: u8) -> Paint {
     Paint::matte([r, g, b])
 }
 
+/// 古代の岩。路面と同じ岩の肌で描き、溶岩の照り返しを受ける。
+const fn rock(r: u8, g: u8, b: u8) -> Paint {
+    Paint {
+        rgb: [r, g, b],
+        glow: 0.,
+        material: 6,
+    }
+}
+
 const Y1980: Look = Look {
     road: [matte(58, 60, 68), matte(65, 67, 75)],
     line: matte(236, 234, 226),
@@ -64,11 +73,11 @@ const ANCIENT: Look = Look {
     line: matte(176, 146, 106),
     dash: matte(120, 92, 66),
     kerb: [matte(92, 58, 42), matte(224, 208, 176)],
-    verge: [matte(84, 74, 61), matte(101, 85, 61)],
-    wall: [matte(61, 58, 56), matte(72, 64, 56)],
+    verge: [rock(84, 70, 60), rock(84, 70, 60)],
+    wall: [rock(61, 58, 56), rock(72, 64, 56)],
     wall_top: matte(121, 99, 73),
-    deck: matte(64, 59, 55),
-    pillar: matte(104, 82, 68),
+    deck: rock(64, 59, 55),
+    pillar: rock(84, 70, 62),
     arch: matte(124, 98, 80),
     board: Paint::light([232, 206, 150], 0.25),
     arrow: matte(116, 30, 20),
@@ -78,7 +87,7 @@ const ANCIENT: Look = Look {
     lamp: Paint::light([255, 150, 60], 1.6),
     ground: [matte(96, 90, 62), matte(103, 96, 66)],
     ridge: [matte(98, 66, 50), matte(86, 60, 66)],
-    block: [matte(98, 78, 66), matte(112, 92, 76), matte(84, 70, 64)],
+    block: [rock(98, 78, 66), rock(112, 92, 76), rock(84, 70, 64)],
 };
 
 pub(super) fn look(era: Era) -> &'static Look {

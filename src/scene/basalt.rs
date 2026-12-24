@@ -4,7 +4,8 @@ use super::{land, vec3};
 use crate::view::Camera;
 use glam::{Mat4, Vec3};
 use rally::track::{Era, Track};
-pub(super) use terrain::mesh;
+pub(crate) use terrain::cores;
+pub(super) use terrain::{mesh, warm};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Prop {
