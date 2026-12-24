@@ -201,6 +201,11 @@ impl Drive {
             "steer": c.steer, "slip": c.slip, "curvature": road.curvature,
             "speed": c.v, "mph": c.v / MPH, "shownMph": shown_mph(c.v),
             "gauge": c.gauge, "nitro": c.nitro_left, "practice": self.practice,
+            "contact": c.touching, "blackout": c.blackout, "resetHint": self.race.reset_hint(),
+            "mishap": self.race.last_mishap().map(|m| json!({
+                "cause": format!("{:?}", m.cause), "lap": m.lap,
+                "dist": m.before.dist, "mph": m.before.v / MPH,
+            })),
             "gate": self.race.last_passage().map(|p| json!({
                 "lap": p.lap, "success": p.success, "mph": p.speed / MPH,
                 "seconds": p.seconds, "totalMillis": p.total_millis,

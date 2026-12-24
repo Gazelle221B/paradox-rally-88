@@ -9,11 +9,14 @@ pub mod tuning;
 pub mod car;
 pub mod envelope;
 pub mod lap;
+pub mod mishap;
 pub mod nitro;
 pub mod rail;
+pub mod sweep;
 
 use car::{Car, bounded};
 use lap::{Laps, Passage};
+use mishap::{Cause, Mishap};
 use track::{Era, Track};
 use tuning::Tuning;
 
@@ -36,7 +39,7 @@ pub struct Controls {
     pub analog: bool,
     pub drift: bool,
     pub nitro: bool,
-    /// M0 の 7(復帰)で読む。いまは何も起きない。
+    /// 走っている間だけ効く。
     pub reset: bool,
     /// 走りには効かない。
     pub horn: bool,
@@ -60,7 +63,7 @@ pub enum Phase {
     /// 1周目の前。[`Race::release`] を待つ。
     Countdown,
     Running,
-    /// 事故のあとの暗転。時計は進む。入る所と出る所は、M0 の 7 で足す。
+    /// クラッシュ、落下、復帰のあと。時計は進むが、入力は効かない。残りは [`Car::blackout`]。
     Blackout,
     /// 周のあいだ。時計は止まり、[`Race::release`] を待つ。周の番号と時代は、もう次の周の物。
     Tunnel,
@@ -82,6 +85,14 @@ pub enum EventKind {
     BowlEntered,
     /// 最終直線に入った。周に1度だけ。
     FinalStraightEntered,
+    /// 壁に触れ始めた。触れている間は [`Car::touching`]。
+    ScrapeStarted,
+    /// 壁から離れた。事故とゲートで終わったときも出る。
+    ScrapeEnded,
+    /// クラッシュ、落下、復帰。車は、もう戻る位置にいて、暗転に入っている。
+    Mishap(Mishap),
+    /// 暗転が終わった。車には、戻ったときの速さが入っている。
+    Restarted,
     Gate(Passage),
     /// ゴール。最後の周の `Gate` のすぐあとに出る。
     Finished,
@@ -110,6 +121,9 @@ pub struct Race {
     /// トンネルの筒の壁に沿った角度(ラジアン)。左が正で、床が 0。
     tunnel_angle: f64,
     last_passage: Option<Passage>,
+    last_mishap: Option<Mishap>,
+    /// 前へ進まない回が、続いている数。
+    stuck: u16,
     steps: u32,
     events: Vec<Event>,
     next_event: u32,
@@ -129,6 +143,8 @@ impl Race {
             phase: Phase::Countdown,
             tunnel_angle: 0.0,
             last_passage: None,
+            last_mishap: None,
+            stuck: 0,
             steps: 0,
             events: Vec::with_capacity(MAX_EVENTS),
             next_event: 0,
@@ -185,6 +201,16 @@ impl Race {
         self.last_passage
     }
 
+    /// 最後に起きたクラッシュ、落下、復帰。前の周の物も残る。
+    pub fn last_mishap(&self) -> Option<Mishap> {
+        self.last_mishap
+    }
+
+    /// 「R で復帰」を出すか。止まっているか逆走している時間が、【復帰の案内までの時間】続いたとき。
+    pub fn reset_hint(&self) -> bool {
+        self.stuck >= self.tuning.reset_hint_ticks
+    }
+
     /// トンネルの筒の壁に沿った角度(ラジアン)。左が正で、床が 0。1回転しても巻き直さない。
     pub fn tunnel_angle(&self) -> f64 {
         self.tunnel_angle
@@ -206,6 +232,7 @@ impl Race {
         match self.phase {
             Phase::Countdown => {}
             Phase::Tunnel => {
+                // 縁の無い時代でも、車の側面が道に収まる所へ出す。
                 let half = self.track.road(self.era(), self.car.s).half_width;
                 let reach = half - self.tuning.car_width / 2.0;
                 self.car.n = libm::sin(self.tunnel_angle) * reach;
@@ -227,6 +254,10 @@ impl Race {
                 // 車は動かないので、ゲートも通らない。
                 let car = &self.car;
                 self.laps.tick(&self.tuning, &self.track, car, car);
+                if mishap::wait(&mut self.car, &self.tuning) {
+                    self.phase = Phase::Running;
+                    self.emit(EventKind::Restarted);
+                }
             }
             Phase::Tunnel => {
                 self.tunnel_angle += controls.steer * self.tuning.tunnel_turn / self.tuning.hz;
@@ -249,8 +280,14 @@ impl Race {
         let before = self.car;
         let era = self.era();
         let boost = nitro::burn(&mut self.car, &self.tuning);
-        self.car
+        let struck = self
+            .car
             .advance(&self.tuning, &self.track, era, controls, boost);
+        self.stuck = if self.car.dist > before.dist {
+            0
+        } else {
+            self.stuck.saturating_add(1)
+        };
         // 3. ゲート。通った回は、4 から 10 をしない。
         let passage = self
             .laps
@@ -259,13 +296,39 @@ impl Race {
             self.pass_gate(passage);
         } else {
             self.enter_section(&before);
+            // 4. クラッシュ、落下、復帰。復帰は入力の段で決まるので、同じ回の当たりより先。
+            let asked = controls.reset.then_some(Cause::Reset);
+            if let Some(cause) = asked.or(struck) {
+                self.settle(cause);
+            }
+        }
+        // 11. 触れている間と、効いている間の、始めと終わり
+        if self.car.touching && !before.touching {
+            self.emit(EventKind::ScrapeStarted);
+        }
+        if before.touching && !self.car.touching {
+            self.emit(EventKind::ScrapeEnded);
         }
         if before.nitro_left > 0 && self.car.nitro_left == 0 {
             self.emit(EventKind::NitroEnded);
         }
     }
 
+    fn settle(&mut self, cause: Cause) {
+        let mishap = Mishap {
+            cause,
+            lap: self.laps.number(),
+            before: self.car,
+        };
+        mishap::settle(&mut self.car, &self.tuning, &self.track, cause);
+        self.last_mishap = Some(mishap);
+        self.stuck = 0;
+        self.phase = Phase::Blackout;
+        self.emit(EventKind::Mishap(mishap));
+    }
+
     fn pass_gate(&mut self, passage: Passage) {
+        self.stuck = 0;
         self.car = passage.carry(&self.tuning, &self.track, &self.car);
         self.last_passage = Some(passage);
         self.emit(EventKind::Gate(passage));
@@ -313,11 +376,14 @@ mod tests {
         Race::new(Tuning::load().unwrap(), Era::Y1980).unwrap()
     }
 
-    /// 入る所がまだ無いので、段階を直接入れて見る。
     #[test]
     fn the_clock_runs_during_a_blackout_but_the_car_does_not() {
         let mut race = race();
-        race.phase = Phase::Blackout;
+        race.release();
+        race.step(Controls {
+            reset: true,
+            ..Controls::default()
+        });
         let car = race.car;
         let all = Controls {
             throttle: 1.0,
@@ -329,7 +395,14 @@ mod tests {
             assert!(race.step(all).is_empty());
         }
         race.release();
-        assert_eq!((race.car, race.laps.ticks()), (car, 90));
+        assert_eq!(
+            Car {
+                blackout: 120,
+                ..race.car
+            },
+            car
+        );
+        assert_eq!((race.car.blackout, race.laps.ticks()), (30, 91));
         assert_eq!(race.phase, Phase::Blackout);
     }
 

@@ -3,6 +3,7 @@
 use rally::car::{Car, steer_range};
 use rally::envelope::Envelope;
 use rally::lap::Passage;
+use rally::mishap::{Cause, Mishap};
 use rally::track::{Era, Track};
 use rally::tuning::{MPH, Table, Tuning};
 use rally::{Controls, Event, EventKind, Phase, Race};
@@ -428,6 +429,13 @@ fn passage_bits(passage: &Passage) -> Vec<u64> {
     ]
 }
 
+fn mishap_bits(mishap: &Mishap) -> Vec<u64> {
+    let Mishap { cause, lap, before } = mishap;
+    let mut bits = vec![*cause as u64, u64::from(*lap)];
+    bits.extend(car_bits(before));
+    bits
+}
+
 fn event_bits(events: &[Event]) -> Vec<u64> {
     let mut bits = Vec::new();
     for event in events {
@@ -443,13 +451,20 @@ fn event_bits(events: &[Event]) -> Vec<u64> {
                 bits.extend(passage_bits(&passage));
             }
             EventKind::Finished => bits.push(7),
+            EventKind::ScrapeStarted => bits.push(8),
+            EventKind::ScrapeEnded => bits.push(9),
+            EventKind::Mishap(mishap) => {
+                bits.push(10);
+                bits.extend(mishap_bits(&mishap));
+            }
+            EventKind::Restarted => bits.push(11),
         }
     }
     bits
 }
 
-/// 動く状態の全部。小数は、ビットの並びのまま。`Car` に値を足すと、ここが通らなくなるので、忘れない。
-fn bits(race: &Race) -> Vec<u64> {
+/// 小数は、ビットの並びのまま。`Car` に値を足すと、ここが通らなくなるので、忘れない。
+fn car_bits(car: &Car) -> [u64; 13] {
     let Car {
         s,
         n,
@@ -462,9 +477,10 @@ fn bits(race: &Race) -> Vec<u64> {
         progress_v,
         nitro_left,
         gauge,
-    } = *race.car();
-    let laps = race.laps();
-    let mut bits = vec![
+        touching,
+        blackout,
+    } = *car;
+    [
         s.to_bits(),
         n.to_bits(),
         psi.to_bits(),
@@ -476,6 +492,16 @@ fn bits(race: &Race) -> Vec<u64> {
         progress_v.to_bits(),
         gauge.to_bits(),
         nitro_left.into(),
+        touching.into(),
+        blackout.into(),
+    ]
+}
+
+/// 動く状態の全部。
+fn bits(race: &Race) -> Vec<u64> {
+    let laps = race.laps();
+    let mut bits = car_bits(race.car()).to_vec();
+    bits.extend([
         laps.number().into(),
         laps.ticks().into(),
         laps.total_millis().into(),
@@ -484,7 +510,9 @@ fn bits(race: &Race) -> Vec<u64> {
         race.era() as u64,
         race.tunnel_angle().to_bits(),
         race.dropped_events().into(),
-    ];
+        race.reset_hint().into(),
+    ]);
+    bits.extend(race.last_mishap().iter().flat_map(mishap_bits));
     bits.extend(race.last_passage().iter().flat_map(passage_bits));
     bits
 }
@@ -492,7 +520,7 @@ fn bits(race: &Race) -> Vec<u64> {
 /// 1回の入力と、そのあとに `release` を呼ぶか。
 type Script = Vec<(Controls, bool)>;
 
-/// 5周ぶんの入力の列。ドリフト、ニトロ、キーとスティック、筒の中の舵を混ぜる。
+/// 5周ぶんの入力の列。ドリフト、ニトロ、復帰、キーとスティック、壁へ切る所、筒の中の舵を混ぜる。
 fn script() -> Script {
     let mut race = Race::new(tuning(), Era::Y1980).unwrap();
     let driver = Driver::new(&race);
@@ -509,6 +537,12 @@ fn script() -> Script {
             // キーは、切るか切らないか。
             controls.analog = false;
             controls.steer = controls.steer.signum() * f64::from(controls.steer.abs() > 0.05);
+        }
+        // 右の壁へ寄せてから、道の幅いっぱいを使って、左の壁へ切り込む。
+        match i % 1900 {
+            1700..1780 => controls.steer = -1.0,
+            1780..1900 => controls.steer = 1.0,
+            _ => {}
         }
         if waiting {
             controls.steer = [0.3, 1.0, -0.7][i % 3];
@@ -552,12 +586,24 @@ fn s7_the_same_input_gives_the_same_bits_every_step() {
     }
     // 入力の列に、見たい物が実際に入っている。
     let any = |wanted: &dyn Fn(&[u64]) -> bool| frames.iter().any(|(bits, _)| wanted(bits));
-    for phase in [Phase::Countdown, Phase::Tunnel, Phase::Finished] {
-        assert!(any(&|bits| bits[15] == phase as u64), "{phase:?}");
+    for phase in [
+        Phase::Countdown,
+        Phase::Blackout,
+        Phase::Tunnel,
+        Phase::Finished,
+    ] {
+        assert!(any(&|bits| bits[17] == phase as u64), "{phase:?}");
     }
+    assert!(any(&|bits| bits[11] != 0), "こすり");
+    let caused = |cause: Cause| {
+        let wanted = |events: &[u64]| events.get(2..4) == Some(&[10, cause as u64]);
+        frames.iter().any(|(_, events)| wanted(events))
+    };
+    assert!(caused(Cause::Crash), "クラッシュ");
+    assert!(caused(Cause::Reset), "復帰");
     assert!(any(&|bits| bits[10] > 0), "ニトロ");
     assert!(any(&|bits| f64::from_bits(bits[4]) != 0.0), "ドリフト");
-    assert!(any(&|bits| f64::from_bits(bits[17]) != 0.0), "筒の中の舵");
+    assert!(any(&|bits| f64::from_bits(bits[19]) != 0.0), "筒の中の舵");
 }
 
 /// 状態を取り出して入れ直しても、続きは1ビットも変わらない。取り出したあとに元を進めても、影響しない。
@@ -566,7 +612,7 @@ fn s7_a_restored_state_continues_with_the_same_bits() {
     let script = script();
     let mut race = Race::new(tuning(), Era::Y1980).unwrap();
     let frames = play(&mut race.clone(), &script);
-    // 半端な間隔で切り、カウント、走行、トンネルの途中を含める。
+    // 半端な間隔で切り、カウント、走行、暗転、トンネルの途中を含める。
     let (mut done, mut cut) = (0, Vec::new());
     while done < script.len() {
         let next = (done + 97).min(script.len());
@@ -578,7 +624,12 @@ fn s7_a_restored_state_continues_with_the_same_bits() {
         assert!(resumed == frames[done..next], "{done} 回目から");
         done = next;
     }
-    for phase in [Phase::Countdown, Phase::Running, Phase::Tunnel] {
+    for phase in [
+        Phase::Countdown,
+        Phase::Running,
+        Phase::Blackout,
+        Phase::Tunnel,
+    ] {
         assert!(cut.contains(&phase), "{phase:?}");
     }
 }

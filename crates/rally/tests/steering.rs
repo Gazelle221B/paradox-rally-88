@@ -1,9 +1,9 @@
 //! 舵、ドリフト、曲がる力の上限、左右の動き。
 
-use rally::Controls;
 use rally::car::{Boost, Car, Pedals, corner_force, drift_force, steer_range};
 use rally::track::{Era, Track};
 use rally::tuning::{MPH, Table, Tuning};
+use rally::{Controls, Race};
 use std::f64::consts::PI;
 
 const GAS: Controls = Controls {
@@ -317,33 +317,43 @@ fn without_steering_the_car_moves_as_on_the_rail() {
     }
 }
 
-/// 【暫定】壁の処理が入るまでの、位置の式が壊れないための歯止め。
+/// どう切り続けても、どの時代でも、走れる範囲の外で回が終わることはない。
 #[test]
 fn the_car_stays_on_the_drivable_width() {
     let (tuning, track) = setup();
     for era in Era::ALL {
-        let verge = if era == Era::Ancient { 6.0 } else { 0.0 };
         for (steer, drift) in [(1.0, false), (-1.0, false), (1.0, true), (0.0, false)] {
-            let mut car = Car::start(&track, &tuning);
+            let mut race = Race::new(tuning, era).unwrap();
             let controls = Controls {
                 steer,
                 drift,
+                nitro: true,
                 ..GAS
             };
             for _ in 0..60 * 60 {
-                car.advance(&tuning, &track, era, &controls, NITRO);
-                let limit = track.road(era, car.s).half_width + verge - 1.0;
+                race.release();
+                race.step(controls);
+                let car = race.car();
+                let limit = track.road(race.era(), car.s).half_width
+                    + match race.era() {
+                        Era::Ancient => 6.0 - 1.0,
+                        Era::FarFuture => 0.0,
+                        _ => -1.0,
+                    };
                 assert!(car.n.abs() <= limit, "{era:?} {car:?}");
                 assert!(car.psi.is_finite() && car.dist.is_finite());
             }
+            // 進まなくなることもない。
+            assert!(race.car().progress > 100.0 || race.laps().number() > 1);
         }
     }
-    // 縁に当たったら、来た向きのまま、縁と平行になる。A の途中は幅が変わらないので 0 度と 180 度。
+    // こすったら、来た向きのまま、壁と平行になる。A の途中は幅が変わらないので 0 度と 180 度。
     for (psi, along) in [(1.0, 0.0), (2.5, PI)] {
         for side in [1.0, -1.0] {
-            let mut car = Car::at(&track, 100.0, 30.0, 0.0);
+            let mut car = Car::at(&track, 100.0, 13.0, 0.0);
             (car.n, car.psi) = (side * 5.4, side * psi);
-            car.advance(&tuning, &track, Era::Y1980, &GAS, Boost::NONE);
+            let cause = car.advance(&tuning, &track, Era::Y1980, &GAS, Boost::NONE);
+            assert_eq!((cause, car.touching), (None, true));
             assert_eq!((car.n, car.psi), (side * 5.5, side * along));
         }
     }
