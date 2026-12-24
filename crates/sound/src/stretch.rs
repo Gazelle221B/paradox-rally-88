@@ -61,8 +61,10 @@ impl Stretch {
         }
         if self.frame.is_multiple_of(HOP) {
             let expected = self.last_source + HOP as f64 * self.step;
-            let selected = if (want - expected).abs() < 0.000001 {
-                want
+            let selected = if (want - expected).abs() <= f64::from(SEARCH) * 0.25 {
+                // Preserve continuous PCM for sub-2.1 ms drift. For near-equal
+                // tempi an alignment search on each hop adds work and jitter.
+                expected
             } else {
                 self.choose(want, &mut source)
             };

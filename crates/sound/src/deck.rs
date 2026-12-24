@@ -400,6 +400,29 @@ impl Track {
             .copied()
             .unwrap_or(0)
     }
+    /// Cross into the pre-roll of the repeated peak over the last 5 ms.
+    /// The first frame of the next peak, and all other PCM, stay untouched.
+    pub(crate) fn playback(&self, position: f64) -> StemFrame {
+        let pos = self.grid.wrap(position);
+        let left = self.grid.loop_end() as f64 - pos;
+        let mut a = self.sample(pos);
+        let head = self.grid.loop_start() as f64;
+        if left < 240. && head >= 240. {
+            let b = self.sample(head - left);
+            let t = (left / 240.) as f32;
+            let fade = |x: &mut [f32; 2], y: [f32; 2]| {
+                for c in 0..2 {
+                    x[c] = y[c] + (x[c] - y[c]) * t;
+                }
+            };
+            fade(&mut a.vocals, b.vocals);
+            fade(&mut a.backing, b.backing);
+            fade(&mut a.drums, b.drums);
+            fade(&mut a.bass, b.bass);
+            fade(&mut a.other, b.other);
+        }
+        a
+    }
     #[cfg(test)]
     pub(crate) fn fixture(meta: SongMeta, frames: usize) -> Self {
         let grid = meta.grid();

@@ -1,9 +1,9 @@
 //! 音を作る。命令を受けて、音と印を返す。音の機器、ブラウザ、走りの計算を知らない。
 //!
-//! Pure-Rust, sample-accurate audio engine for PARADOX RALLY 88 (M0).
+//! Pure-Rust, sample-accurate audio engine for PARADOX RALLY 88.
 //!
 //! - Renders interleaved stereo `f32` at any device sample rate (`8_000..=384_000 Hz`).
-//! - Zero external audio files, zero real-time clocks, zero runtime heap allocations.
+//! - Optional predecoded songs, no wall clock, no heap allocation while rendering.
 //! - Exact rational sample clock with zero cumulative drift across hours.
 //! - Bit-for-bit identical output and timing marks regardless of render buffer chunking.
 #![forbid(unsafe_code)]
@@ -13,11 +13,15 @@ pub mod deck;
 mod dsp;
 mod engine;
 mod hits;
+#[cfg(test)]
+mod m2_tests;
 mod mark;
+mod player;
 mod road;
 mod song;
 mod space;
 pub mod stretch;
+mod vocal;
 
 pub use blend::BlendKind;
 pub use engine::{EngineState, Surface};
@@ -30,9 +34,12 @@ use dsp::{ease, flush, sanitize_nonneg, sanitize_unit};
 use engine::Engine;
 use hits::Hits;
 use mark::MarkQueue;
+use player::Player;
 use road::Road;
 use song::{BeatClock, BeatSynth};
 use space::Output;
+use std::sync::Arc;
+use vocal::Vocal;
 
 /// Maximum pending scheduled commands held inside [`Mixer`] (matches `docs/tech/audio.md`).
 pub const MAX_COMMANDS: usize = 256;
@@ -114,17 +121,48 @@ impl Default for Levels {
 pub enum Command {
     /// Starts lap 1 / retry: 3-beat count-in, then starts the song at beat 0 (bar 0).
     /// Bumps generation by 1 when `generation` is `None`, or sets it to `Some(g)`.
-    Start { generation: Option<u32> },
+    Start {
+        generation: Option<u32>,
+    },
     /// Pauses playback: 10 ms fade-out, stops song and vehicle audio, bumps/sets generation.
-    Pause { generation: Option<u32> },
+    Pause {
+        generation: Option<u32>,
+    },
     /// Resumes from pause: 3-beat count-in, then continues from the beat immediately before pause.
     Resume,
     /// Stops playback and returns to idle silence, bumping/setting generation.
-    Stop { generation: Option<u32> },
+    Stop {
+        generation: Option<u32>,
+    },
     /// Explicitly updates the active mark generation (e.g. after audio device reopen).
     SetGeneration(u32),
     /// Restores the beat clock on a fresh device without another count-in.
-    Continue { generation: u32, beat: u64 },
+    Continue {
+        generation: u32,
+        beat: u64,
+    },
+    /// Restore the zero-based lap before Continue on a new device.
+    Lap {
+        lap: u8,
+        origin: u64,
+    },
+    /// The newest train size is sampled at the next musical grid line.
+    Links(u8),
+    /// Acknowledge the presentation change separately from the vocal envelope.
+    Overdrive(bool),
+    /// Course break depth and filter opening, both 0..1.
+    Shape {
+        depth: f32,
+        open: f32,
+    },
+    /// Begin introducing the next deck, followed by monotonic progress to the gate.
+    Blend(BlendKind),
+    Progress(f32),
+    /// Linked cars grouped by the era of their recording.
+    Motif {
+        eighties: u8,
+        ancient: u8,
+    },
     /// Reports a gate crossing and schedules the tunnel exit on the first bar >= specified time.
     Gate(GateInfo),
     /// Releases a waiting tunnel (`GateInfo.wait == true`) to exit on the next bar boundary.
@@ -132,7 +170,11 @@ pub enum Command {
     /// Updates continuous vehicle telemetry (engine, tire, wind).
     Engine(EngineState),
     /// Fires a synthesized one-shot sound effect.
-    Hit { kind: HitKind, pan: f32, gain: f32 },
+    Hit {
+        kind: HitKind,
+        pan: f32,
+        gain: f32,
+    },
     /// Updates master/music/sfx levels (`0.0..=1.0`).
     Level(Levels),
     /// Enables or disables audible M0 beat-only clicks (clock and marks still advance).
@@ -149,6 +191,10 @@ impl Command {
             Command::Level(_) => Some(2),
             Command::BeatClick(_) => Some(3),
             Command::SnapWindow(_) => Some(4),
+            Command::Links(_) => Some(5),
+            Command::Shape { .. } => Some(6),
+            Command::Progress(_) => Some(7),
+            Command::Motif { .. } => Some(8),
             _ => None,
         }
     }
@@ -234,6 +280,11 @@ pub struct Mixer {
     generation: u32,
     seq: u64,
     clock: BeatClock,
+    player: Option<Box<Player>>,
+    voice: Vocal,
+    paused_at: u64,
+    next_beat_frame: u64,
+    half: Option<(u64, u64)>,
     play: PlayState,
     tunnel: TunnelState,
     beat_click_enabled: bool,
@@ -281,6 +332,11 @@ impl Mixer {
             generation: 0,
             seq: 0,
             clock: BeatClock::new(song, rate),
+            player: None,
+            voice: Vocal::default(),
+            paused_at: 0,
+            next_beat_frame: 0,
+            half: None,
             play: PlayState::Idle,
             tunnel: TunnelState::None,
             beat_click_enabled: true,
@@ -303,6 +359,31 @@ impl Mixer {
             hits: Hits::new(rate_f),
             output: Output::new(rate_f),
         }
+    }
+
+    /// Both eras are decoded before the feeder starts. Opening a new output shares the PCM.
+    pub fn with_tracks(sample_rate: u32, tracks: [Arc<deck::Track>; 2]) -> Self {
+        let mut mixer = Self::new(sample_rate);
+        let mut player = Box::new(Player::new(mixer.rate, tracks));
+        player.select(&mut mixer.clock, 0, 0);
+        mixer.player = Some(player);
+        mixer.beat_click_enabled = false;
+        mixer
+    }
+
+    pub fn lab_active(&self) -> bool {
+        self.player.as_ref().is_some_and(|p| p.lab_active())
+    }
+
+    /// Switch to the three-band path on a slow device.
+    pub fn lighten(&mut self) {
+        if let Some(player) = &mut self.player {
+            player.lighten();
+        }
+    }
+
+    pub fn vocal_stage(&self) -> u8 {
+        self.voice.stage
     }
 
     /// Device sample rate in Hz.
@@ -581,7 +662,14 @@ impl Mixer {
             self.step_envelopes();
 
             // 4. Synthesize one stereo sample from each bus.
-            let (song_l, song_r, count_l, count_r) = self.beat_synth.sample();
+            let (mut song_l, mut song_r, count_l, count_r) = self.beat_synth.sample();
+            if let Some(player) = &mut self.player
+                && (matches!(self.play, PlayState::Playing { .. }) || self.pause_step < 0.)
+            {
+                let music = player.sample(self.frame, self.voice.weights(self.frame));
+                song_l += music[0];
+                song_r += music[1];
+            }
             let (eng_l, eng_r) = self.engine.sample();
             let (road_l, road_r) = self.road.sample();
             let (race_hit_l, race_hit_r, direct_hit_l, direct_hit_r) = self.hits.sample();
@@ -703,6 +791,11 @@ impl Mixer {
                 self.cancel_earlier_music_commands(entry.seq);
                 self.tunnel = TunnelState::None;
                 self.beat_synth.set_filter(18_000.0, 0.01);
+                self.voice = Vocal::default();
+                self.half = None;
+                if let Some(p) = &mut self.player {
+                    p.select(&mut self.clock, 0, 0);
+                }
                 self.clock.start_count_in(f, 0);
                 let exit_frame = self.clock.frame_of_step(3);
                 self.play = PlayState::CountIn {
@@ -731,6 +824,10 @@ impl Mixer {
                 self.generation = generation.unwrap_or_else(|| self.generation.wrapping_add(1));
                 self.cancel_earlier_music_commands(entry.seq);
                 let tunnel_snapshot = self.snapshot_tunnel_for_pause(f);
+                if !self.is_paused() {
+                    self.paused_at = f;
+                }
+                self.half = None;
                 match self.play {
                     PlayState::Playing { .. } => {
                         let resume_beat = self.clock.beat_at_or_before(f);
@@ -765,6 +862,10 @@ impl Mixer {
                 {
                     self.clock.start_count_in(f, resume_beat);
                     let resume_frame = self.clock.frame_of_step(3);
+                    self.voice.rebase(self.paused_at, resume_frame);
+                    if let Some(p) = &mut self.player {
+                        p.resume();
+                    }
                     self.play = PlayState::CountIn {
                         resume_beat,
                         next_step: 0,
@@ -852,8 +953,47 @@ impl Mixer {
             Command::Continue { generation, beat } => {
                 self.generation = generation;
                 self.clock.continue_at(f, beat);
+                self.next_beat_frame = f;
+                self.half = None;
                 self.play = PlayState::Playing { next_beat: beat };
                 self.begin_pause_fade_in();
+            }
+            Command::Lap { lap, origin } => {
+                if let Some(p) = &mut self.player {
+                    p.select(&mut self.clock, lap.min(4), origin);
+                }
+            }
+            Command::Links(n) => {
+                let n = n.min(4);
+                if n < self.voice.links {
+                    self.hits.fire(HitKind::BreakNoise, 0., 1.);
+                    self.emit(f, MarkKind::Break);
+                }
+                self.voice.links = n;
+            }
+            // Its Done mark drives the visual cue even when Links returns to the old value.
+            Command::Overdrive(_) => {}
+            Command::Shape { depth, open } => {
+                if let Some(p) = &mut self.player {
+                    p.shape(depth, open);
+                }
+            }
+            Command::Blend(kind) => {
+                if matches!(self.tunnel, TunnelState::None)
+                    && let Some(p) = &mut self.player
+                {
+                    p.begin(kind);
+                }
+            }
+            Command::Progress(v) => {
+                if let Some(p) = &mut self.player {
+                    p.progress(v);
+                }
+            }
+            Command::Motif { eighties, ancient } => {
+                if let Some(p) = &mut self.player {
+                    p.motifs = [eighties.min(4), ancient.min(4)];
+                }
             }
             Command::Gate(info) => {
                 self.handle_gate(f, info);
@@ -933,6 +1073,9 @@ impl Mixer {
     }
 
     fn handle_gate(&mut self, frame: u64, info: GateInfo) {
+        if let Some(player) = &mut self.player {
+            player.gate(info);
+        }
         self.hits.fire(
             if info.success {
                 HitKind::GateSuccess
@@ -963,6 +1106,11 @@ impl Mixer {
             .map_or(default_secs, |s| sanitize_nonneg(s, default_secs, 30.0));
         let tunnel_frames = (tunnel_secs as f64 * self.rate as f64).ceil() as u64;
         let earliest = info.heard_frame.saturating_add(tunnel_frames).max(frame);
+        if info.success
+            && let Some(bpm) = self.player.as_ref().and_then(|p| p.ramp_target())
+        {
+            self.clock.ramp_to(frame, earliest, bpm);
+        }
         let kind = if info.success {
             ExitKind::WarpSuccess
         } else {
@@ -1052,7 +1200,13 @@ impl Mixer {
                 }
             }
             PlayState::Playing { next_beat } => {
-                if self.clock.frame_of_beat(next_beat) == f {
+                if let Some((half_frame, beat)) = self.half
+                    && f == half_frame
+                {
+                    self.half = None;
+                    self.vocal_grid(f, beat, true);
+                }
+                if self.next_beat_frame == f {
                     self.play = PlayState::Playing {
                         next_beat: next_beat + 1,
                     };
@@ -1063,11 +1217,6 @@ impl Mixer {
     }
 
     fn on_song_beat(&mut self, frame: u64, beat: u64, is_start_drop: bool, emit_anchor: bool) {
-        let meter = self.clock.song().meter as u64;
-        let in_bar = (beat % meter) as u8;
-        let next_frame = self.clock.frame_of_beat(beat + 1);
-        let next_len = (next_frame - frame) as u32;
-
         // Check tunnel exit on this exact beat.
         let mut is_warp_drop = false;
         let mut is_warp_exit = false;
@@ -1075,18 +1224,39 @@ impl Mixer {
             && beat == exit_beat
         {
             is_warp_exit = true;
+            if let Some(p) = &mut self.player {
+                p.exit(&mut self.clock, frame, beat, success);
+            }
             if success {
+                self.voice.reward_until = beat + 2 * u64::from(self.song().meter);
                 is_warp_drop = true;
                 self.beat_synth.set_filter(18_000.0, 0.02);
                 self.hits.fire(HitKind::WarpDrop, 0.0, 1.0);
             } else {
                 // Missed warp opens filter smoothly over 4 bars.
-                let four_bars_secs = (4.0 * meter as f32 * 60.0) / (self.clock.song().bpm as f32);
+                let four_bars_secs =
+                    (4.0 * self.song().meter as f32 * 60.0) / (self.clock.song().bpm as f32);
                 self.beat_synth.set_filter(18_000.0, four_bars_secs);
             }
             self.tunnel = TunnelState::None;
         }
 
+        let jumped = self
+            .player
+            .as_mut()
+            .is_some_and(|p| p.finish_lap(&mut self.clock, frame, beat));
+        let in_bar = self.clock.in_bar(beat) as u8;
+        let next_frame = self.clock.frame_of_beat(beat + 1);
+        let next_len = (next_frame - frame) as u32;
+        self.next_beat_frame = next_frame;
+        self.half = self
+            .song()
+            .half_beat_grid()
+            .then(|| (self.clock.midpoint(beat), beat));
+        if let Some(p) = &mut self.player {
+            p.beat(&self.clock, beat, frame, next_frame, self.tunnel);
+        }
+        self.vocal_grid(frame, beat, false);
         if self.beat_click_enabled {
             if is_start_drop || is_warp_drop {
                 self.beat_synth.trigger_drop();
@@ -1103,9 +1273,29 @@ impl Mixer {
                 next_len,
             },
         );
-        if emit_anchor || is_warp_exit {
+        if emit_anchor || is_warp_exit || jumped || self.clock.loops_at(beat) {
             let song_sample = self.clock.song_sample_of_beat(beat);
             self.emit(frame, MarkKind::Anchor { song_sample });
+        }
+    }
+
+    fn vocal_grid(&mut self, frame: u64, beat: u64, half: bool) {
+        if self.tunnel != TunnelState::None
+            || self.voice.links == self.voice.stage && self.voice.reward_until == 0
+        {
+            return;
+        }
+        let end = if half {
+            self.clock.midpoint(beat + 1)
+        } else {
+            self.clock
+                .frame_of_beat(beat + if self.song().half_beat_grid() { 1 } else { 2 })
+        };
+        if let Some(links) = self
+            .voice
+            .update(frame, beat, u64::from(self.rate).div_ceil(50), end)
+        {
+            self.emit(frame, MarkKind::Stage { links });
         }
     }
 

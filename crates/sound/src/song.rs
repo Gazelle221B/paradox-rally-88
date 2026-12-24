@@ -1,5 +1,9 @@
 //! Sample-accurate beat clock (zero fractional drift) and M0 135 BPM beat-only song synthesizer.
+mod map;
+use crate::deck::{BeatGrid, Track};
 use crate::dsp::{Svf, ease, fall, flush, mix, sine, wrap};
+use map::Mapping;
+use std::sync::Arc;
 
 /// Reference sample rate for song sample anchors (`song.json`).
 pub const SONG_RATE: u32 = 48_000;
@@ -69,8 +73,9 @@ impl Default for BeatSong {
 /// Every beat position is computed from an integer anchor frame using `u128` ceiling
 /// division: `anchor + ceil(step * 60 * rate / bpm)`. Because positions are never updated
 /// by repeatedly adding a rounded step, fractional error never accumulates even across hours.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(crate) struct BeatClock {
+    map: Option<Mapping>,
     song: BeatSong,
     rate: u32,
     /// Device frame corresponding to step 0 (the start of the current count-in or idle anchor).
@@ -84,6 +89,7 @@ pub(crate) struct BeatClock {
 impl BeatClock {
     pub const fn new(song: BeatSong, rate: u32) -> Self {
         Self {
+            map: None,
             song,
             rate,
             anchor_frame: 0,
@@ -94,6 +100,87 @@ impl BeatClock {
 
     pub const fn song(&self) -> BeatSong {
         self.song
+    }
+
+    pub fn select(&mut self, track: Arc<Track>, peak: usize, origin: u64) {
+        let bpm = track.meta().bpm;
+        // Keep the exact threshold even for measurements just below 100.
+        let count_bpm = if bpm < 100. {
+            bpm.round().min(99.)
+        } else {
+            bpm.round()
+        };
+        self.song = BeatSong::new(count_bpm as u32, track.grid().meter as u8);
+        self.map = Some(Mapping::new(track, peak, origin));
+    }
+
+    pub fn in_bar(&self, beat: u64) -> u64 {
+        self.map
+            .as_ref()
+            .map_or_else(|| beat % u64::from(self.song.meter), |map| map.in_bar(beat))
+    }
+
+    pub fn quiet(&self, beat: u64) -> bool {
+        self.map.as_ref().is_some_and(|map| map.quiet(beat))
+    }
+
+    pub fn loops_at(&self, beat: u64) -> bool {
+        self.map.as_ref().is_some_and(|map| map.loops_at(beat))
+    }
+
+    pub fn ramp_to(&mut self, frame: u64, earliest: u64, bpm: f64) {
+        let first = self.beat_at_or_before(frame).saturating_add(1);
+        let length = earliest.saturating_sub(self.frame_of_beat(first));
+        if let Some(map) = &mut self.map {
+            map.ramp(
+                first,
+                length * u64::from(SONG_RATE) / u64::from(self.rate),
+                bpm,
+            );
+        }
+    }
+
+    /// Keep the fractional device-frame remainder across every normal beat.
+    /// A retimed interval is instead read by WSOLA on its own beat grid.
+    pub fn read_head(&self, beat: u64) -> (f64, Option<f64>) {
+        let map = self.map.as_ref().expect("player always selects a track");
+        let pos = map.source(beat) as f64;
+        if map.retimed(beat) {
+            let source = map.elapsed(beat + 1) - map.elapsed(beat);
+            let frames = self.frame_of_beat(beat + 1) - self.frame_of_beat(beat);
+            return (pos, Some(source as f64 / frames.max(1) as f64));
+        }
+        let elapsed = self.frame_of_beat(beat) - self.frame_of_beat(self.base_beat);
+        let samples = map.elapsed(beat) - map.elapsed(self.base_beat);
+        let remainder =
+            elapsed as f64 * f64::from(SONG_RATE) / f64::from(self.rate) - samples as f64;
+        (pos + remainder, None)
+    }
+
+    fn recorded_step(&self, step: u64, half: bool) -> Option<u64> {
+        let map = self.map.as_ref()?;
+        if step < self.song_start_step {
+            return None;
+        }
+        let beat = self.base_beat.saturating_add(step - self.song_start_step);
+        let start = map.time(self.base_beat);
+        let here = map.time(beat);
+        let count =
+            (self.song_start_step * 60 * u64::from(self.rate)).div_ceil(u64::from(self.song.bpm));
+        let offset = if half {
+            let sum =
+                u128::from(here - start) + u128::from(map.time(beat.saturating_add(1)) - start);
+            (sum * u128::from(self.rate))
+                .div_ceil(u128::from(SONG_RATE) * 2)
+                .min(u128::from(u64::MAX)) as u64
+        } else {
+            BeatGrid::device_frame(here - start, self.rate)
+        };
+        Some(
+            self.anchor_frame
+                .saturating_add(count)
+                .saturating_add(offset),
+        )
     }
 
     /// Re-anchors the clock for a 3-beat count-in starting at `start_frame`,
@@ -113,7 +200,10 @@ impl BeatClock {
 
     /// Exact device frame of beat step `step` relative to `anchor_frame` (ceiling division).
     #[inline]
-    pub const fn frame_of_step(&self, step: u64) -> u64 {
+    pub fn frame_of_step(&self, step: u64) -> u64 {
+        if let Some(frame) = self.recorded_step(step, false) {
+            return frame;
+        }
         let num = (step as u128) * 60u128 * (self.rate as u128);
         let den = self.song.bpm as u128;
         let offset = num.div_ceil(den) as u64;
@@ -122,7 +212,10 @@ impl BeatClock {
 
     /// Exact device frame of half-beat index `half_step` relative to `anchor_frame`.
     #[inline]
-    pub const fn frame_of_half_step(&self, half_step: u64) -> u64 {
+    pub fn frame_of_half_step(&self, half_step: u64) -> u64 {
+        if let Some(frame) = self.recorded_step(half_step / 2, !half_step.is_multiple_of(2)) {
+            return frame;
+        }
         let num = (half_step as u128) * 30u128 * (self.rate as u128);
         let den = self.song.bpm as u128;
         let offset = num.div_ceil(den) as u64;
@@ -131,14 +224,23 @@ impl BeatClock {
 
     /// Exact device frame of a musical song beat `beat` (`beat >= self.base_beat`).
     #[inline]
-    pub const fn frame_of_beat(&self, beat: u64) -> u64 {
+    pub fn frame_of_beat(&self, beat: u64) -> u64 {
         let delta = beat.saturating_sub(self.base_beat);
         self.frame_of_step(self.song_start_step.saturating_add(delta))
     }
 
+    pub fn midpoint(&self, beat: u64) -> u64 {
+        self.frame_of_half_step(
+            (self.song_start_step + beat.saturating_sub(self.base_beat)) * 2 + 1,
+        )
+    }
+
     /// Exact 48 kHz song sample position of song beat `beat`.
     #[inline]
-    pub const fn song_sample_of_beat(&self, beat: u64) -> u64 {
+    pub fn song_sample_of_beat(&self, beat: u64) -> u64 {
+        if let Some(map) = &self.map {
+            return map.source(beat);
+        }
         let num = (beat as u128) * 60u128 * (SONG_RATE as u128);
         let den = self.song.bpm as u128;
         num.div_ceil(den) as u64
@@ -150,6 +252,20 @@ impl BeatClock {
             return 0;
         }
         let delta = (target_frame - self.anchor_frame) as u128;
+        if self.map.is_some() {
+            // Validated recorded beats are at least 100 ms apart.
+            let mut lo = 0;
+            let mut hi = (delta * 10 / u128::from(self.rate)) as u64 + 4;
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if self.frame_of_step(mid) < target_frame {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            return lo;
+        }
         let num = delta * (self.song.bpm as u128);
         let den = 60u128 * (self.rate as u128);
         // Estimate floor and step forward by at most 1-2 to satisfy ceiling condition exactly.
@@ -165,6 +281,14 @@ impl BeatClock {
 
     /// Smallest half-beat step `h` such that `frame_of_half_step(h) >= target_frame`.
     fn next_half_step_at_or_after(&self, target_frame: u64) -> u64 {
+        if self.map.is_some() {
+            let whole = self.next_step_at_or_after(target_frame) * 2;
+            return if whole > 0 && self.frame_of_half_step(whole - 1) >= target_frame {
+                whole - 1
+            } else {
+                whole
+            };
+        }
         if target_frame <= self.anchor_frame {
             return 0;
         }
@@ -195,10 +319,14 @@ impl BeatClock {
     /// Next bar/section boundary (in song beats) at or after `frame`.
     /// Returns `(song_beat_index, device_frame)`.
     pub fn next_bar_at_or_after(&self, frame: u64) -> (u64, u64) {
-        let section = self.song.section_beats();
+        let section = if self.map.as_ref().is_some_and(Mapping::subdivide) {
+            2
+        } else {
+            self.song.section_beats()
+        };
         let step = self.next_step_at_or_after(frame).max(self.song_start_step);
         let mut beat = self.base_beat + (step - self.song_start_step);
-        let rem = beat % section;
+        let rem = self.in_bar(beat) % section;
         if rem != 0 {
             beat += section - rem;
         }
