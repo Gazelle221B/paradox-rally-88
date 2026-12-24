@@ -221,6 +221,7 @@ pub fn era(
             &[(plain(cap), "1980", color), (plain(cap * 0.72), "S", color)],
         ),
         Look::Ancient => letters::write(ink, plain(cap), at, align, "ANCIENT", color, rim),
+        Look::Modern => letters::write(ink, plain(cap), at, align, "MODERN", color, rim),
         Look::Near => letters::write(ink, plain(cap), at, align, "2088", color, rim),
         Look::Far => letters::write(ink, plain(cap), at, align, "ORBIT", color, rim),
     }

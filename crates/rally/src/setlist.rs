@@ -58,6 +58,7 @@ mod tests {
             vec![Y1980, Ancient, Modern, FarFuture],
             vec![Y1980, Ancient, NearFuture, FarFuture],
             vec![Y1980, Ancient, Medieval, Modern, FarFuture],
+            vec![Y1980, Ancient, Modern, NearFuture, FarFuture],
             Era::ALL.to_vec(),
         ];
         for pool in pools {
@@ -85,6 +86,7 @@ mod tests {
                 seen.len(),
                 match pool.len() {
                     2 | 4 => 1,
+                    5 if pool.contains(&NearFuture) => 2,
                     5 => 4,
                     7 => 36,
                     _ => unreachable!(),

@@ -43,7 +43,7 @@ try {
       };
       await onLap(5);
       const entry = await page.evaluate(() => window.observePr88());
-      assert.equal(entry.era, ['y1980', 'ancient', 'nearfut', 'ancient', 'farfut'][lap - 1]);
+      assert.equal(entry.era, ['y1980', 'ancient', 'nearfut', 'modern', 'farfut'][lap - 1]);
       if (assets) {
         assert.equal(entry.hi, true);
         assert.equal(entry.carTriangles, 107872, 'ワープ後の自車が #2 と一致しません');

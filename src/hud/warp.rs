@@ -94,6 +94,7 @@ fn road(look: Look) -> &'static str {
     match look {
         Look::Ancient => "LOOSE LAVA  /  LOW GRIP",
         Look::Y1980 => "WET ASPHALT  /  MID GRIP",
+        Look::Modern => "DRY TARMAC  /  HIGH GRIP",
         Look::Near => "RAIN SKYWAY  /  HIGH GRIP",
         Look::Far => "LIGHT ROAD  /  MAX GRIP  /  NO RAILS",
     }
@@ -147,7 +148,13 @@ mod tests {
     #[test]
     fn launch_numbers_and_gentle_captions_stay_in_safe_zones() {
         for size in [(1280, 720), (1920, 1080), (800, 600), (390, 844)] {
-            for look in [Look::Y1980, Look::Ancient, Look::Near, Look::Far] {
+            for look in [
+                Look::Y1980,
+                Look::Ancient,
+                Look::Modern,
+                Look::Near,
+                Look::Far,
+            ] {
                 for number in [0, 1, 2, 3, 255] {
                     let mut ink = Ink::default();
                     ink.begin(size);
@@ -178,7 +185,13 @@ mod tests {
     #[test]
     fn transition_captions_fit_without_screen_cover() {
         for size in [(1280, 720), (1920, 1080), (800, 600), (390, 844)] {
-            for look in [Look::Y1980, Look::Ancient, Look::Near, Look::Far] {
+            for look in [
+                Look::Y1980,
+                Look::Ancient,
+                Look::Modern,
+                Look::Near,
+                Look::Far,
+            ] {
                 for success in [false, true] {
                     for next in [None, Some(look)] {
                         let mut ink = Ink::default();

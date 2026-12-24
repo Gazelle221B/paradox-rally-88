@@ -45,8 +45,8 @@ pub(super) struct Mood {
     wet: f32,
 }
 pub(super) struct Look {
-    /// 1980年代、近未来、超未来。
-    moods: [Mood; 3],
+    /// 1980年代、近未来、超未来、現代。
+    moods: [Mood; 4],
     chassis: Mat4,
     pivots: [Vec3; 5],
 }
@@ -89,6 +89,7 @@ impl Look {
                 Mood::read(include_str!("../../../data/eras/1980/look.json"))?,
                 Mood::read(include_str!("../../../data/eras/nearfut/look.json"))?,
                 Mood::read(include_str!("../../../data/eras/farfut/look.json"))?,
+                Mood::read(include_str!("../../../data/eras/modern/look.json"))?,
             ],
             chassis: Mat4::from_translation(vec(&car["translation"])?)
                 * Mat4::from_rotation_y(scalar(&car["yaw_degrees"])?.to_radians()),
@@ -99,6 +100,7 @@ impl Look {
         &self.moods[match era {
             Era::NearFuture => 1,
             Era::FarFuture => 2,
+            Era::Modern => 3,
             _ => 0,
         }]
     }
@@ -210,6 +212,7 @@ impl Uniform {
         // `shaders/pbr.wgsl` の daylight / caldera / skyway / orbit と同じ番号。
         let setting = match frame.era {
             _ if frame.warp => 1.,
+            Era::Modern => 1.,
             Era::NearFuture => 3.,
             Era::FarFuture => 4.,
             _ if frame.volcanic => 2.,

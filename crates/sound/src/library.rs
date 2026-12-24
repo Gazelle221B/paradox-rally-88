@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 /// Laps in one race. The player keeps one song index for each.
 pub const LAPS: usize = 5;
 /// The first slots hold one song per era. Linked cars borrow their drums.
-pub const ERAS: usize = 4;
+pub const ERAS: usize = 5;
 
 #[derive(Debug, Default)]
 pub struct Library {

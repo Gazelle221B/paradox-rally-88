@@ -39,7 +39,7 @@ impl Motion {
 pub struct Traffic {
     car: ModelId,
     passenger: [ModelId; 2],
-    blocks: [ModelId; 7],
+    blocks: [ModelId; 8],
     labels: [ModelId; 8],
     band: ModelId,
     motion: [Motion; 4],
@@ -73,6 +73,28 @@ impl Traffic {
         let blocks = std::array::from_fn(|kind| {
             if kind == 6 {
                 return models.add(&super::skyway::drone(), true);
+            }
+            if kind == 7 {
+                // 現代の峠の対向車。白い車体と前照灯で遠くから見分けられる。
+                let mut m = Mesh::default();
+                m.cuboid(
+                    &Mat4::from_translation(Vec3::Y * 0.6),
+                    Vec3::new(1., 0.6, 1.),
+                    Paint::gloss([232, 236, 242]),
+                );
+                m.cuboid(
+                    &Mat4::from_translation(Vec3::new(0., 1.5, -0.08)),
+                    Vec3::new(0.76, 0.3, 0.52),
+                    Paint::gloss([24, 34, 44]),
+                );
+                for x in [-0.62, 0.62] {
+                    m.cuboid(
+                        &Mat4::from_translation(Vec3::new(x, 0.62, 1.02)),
+                        Vec3::new(0.18, 0.16, 0.025),
+                        Paint::light([255, 248, 224], 2.2),
+                    );
+                }
+                return models.add(&m, true);
             }
             let mut m = Mesh::default();
             let color = match kind {
@@ -205,6 +227,7 @@ impl Traffic {
                 Kind::Wreck(_) => 4,
                 Kind::Sign(_) => 5,
                 Kind::Drone => 6,
+                Kind::Oncoming => 7,
             };
             stage.place(
                 self.blocks[kind],

@@ -18,6 +18,10 @@ fn recorded_guests_reproduce_without_repairing_their_points() {
             include_bytes!("../../../data/guests/ancient.pr88run").as_slice(),
         ),
         (
+            Era::Modern,
+            include_bytes!("../../../data/guests/modern.pr88run").as_slice(),
+        ),
+        (
             Era::NearFuture,
             include_bytes!("../../../data/guests/nearfut.pr88run").as_slice(),
         ),

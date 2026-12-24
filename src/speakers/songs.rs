@@ -6,16 +6,18 @@ use sound::{
 };
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// 先頭の4つは、時代ごとの1曲目。連結した過去車の印の楽器にも使う(`docs/features/music/design.md`)。
-const SONGS: [(&str, Era); 8] = [
+/// 先頭の5つは、時代ごとの1曲目。連結した過去車の印の楽器にも使う(`docs/features/music/design.md`)。
+const SONGS: [(&str, Era); 10] = [
     ("eighties", Era::Y1980),
     ("ancient", Era::Ancient),
     ("nearfuture", Era::NearFuture),
     ("future", Era::FarFuture),
+    ("modern", Era::Modern),
     ("hinrg", Era::Y1980),
     ("ancient2", Era::Ancient),
     ("nearfuture-ja", Era::NearFuture),
     ("electroclash", Era::FarFuture),
+    ("ukgarage", Era::Modern),
 ];
 /// 起動の前に読み終える曲の数。
 const FIRST: usize = 2;
@@ -29,7 +31,8 @@ pub(crate) fn motif(era: Era) -> usize {
         Era::Ancient | Era::Medieval | Era::EarlyModern => 1,
         Era::NearFuture => 2,
         Era::FarFuture => 3,
-        Era::Y1980 | Era::Modern => 0,
+        Era::Modern => 4,
+        Era::Y1980 => 0,
     }
 }
 
@@ -167,7 +170,7 @@ pub fn add(id: &str, bytes: Vec<u8>) -> Result<(), wasm_bindgen::JsError> {
 mod tests {
     use super::*;
     use Era::*;
-    const TOUR: [Era; 5] = [Y1980, Ancient, NearFuture, Ancient, FarFuture];
+    const TOUR: [Era; 5] = [Y1980, Ancient, NearFuture, Modern, FarFuture];
 
     #[test]
     fn malformed_and_oversized_packs_fail() {
@@ -177,22 +180,23 @@ mod tests {
 
     #[test]
     fn each_lap_plays_its_own_era_and_the_next_race_changes_every_song() {
-        let first = plan(0xff, 0, TOUR);
-        assert_eq!(first, [0, 1, 2, 5, 3]);
-        let second = plan(0xff, 1, TOUR);
+        let first = plan(0x3ff, 0, TOUR);
+        assert_eq!(first, [0, 1, 2, 4, 3]);
+        let second = plan(0x3ff, 1, TOUR);
+        assert_eq!(second, [5, 6, 7, 9, 8]);
         for ((a, b), era) in first.into_iter().zip(second).zip(TOUR) {
             assert_ne!(a, b);
             assert!([a, b].iter().all(|&i| SONGS[usize::from(i)].1 == era));
         }
-        assert_eq!(plan(0xff, 2, TOUR), first);
+        assert_eq!(plan(0x3ff, 2, TOUR), first);
     }
 
     #[test]
     fn missing_songs_are_covered_by_loaded_ones() {
-        // 2曲だけ読めた時点の並び。未来の周にも、読めている曲を当てる。
+        // 2曲だけ読めた時点の並び。未来と現代の周にも、読めている曲を当てる。
         for turn in 0..4 {
             let songs = plan(0b11, turn, TOUR);
-            assert_eq!([songs[0], songs[1], songs[3]], [0, 1, 1]);
+            assert_eq!([songs[0], songs[1]], [0, 1]);
             assert!(songs.iter().all(|&i| i < 2));
         }
         assert_eq!(plan(0, 3, TOUR), [0; 5]);

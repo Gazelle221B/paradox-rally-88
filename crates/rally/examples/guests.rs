@@ -13,6 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (era, name) in [
         (Era::Y1980, "y1980"),
         (Era::Ancient, "ancient"),
+        (Era::Modern, "modern"),
         (Era::NearFuture, "nearfut"),
         (Era::FarFuture, "farfut"),
     ] {

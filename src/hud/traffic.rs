@@ -180,6 +180,7 @@ pub(super) fn draw(ink: &mut Ink, p: &Palette, t: &Traffic) {
         let color = match mark.look {
             super::Look::Y1980 => [104, 239, 255, 255],
             super::Look::Ancient => [255, 191, 85, 255],
+            super::Look::Modern => [156, 240, 88, 255],
             super::Look::Near => [88, 255, 178, 255],
             super::Look::Far => [190, 160, 255, 255],
         };

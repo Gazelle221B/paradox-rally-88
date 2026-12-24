@@ -22,6 +22,8 @@ pub enum Look {
     Y1980,
     /// 古代。青緑、金の砂、墨。
     Ancient,
+    /// 現代。新緑、朝の山吹、深緑。
+    Modern,
     /// 近未来。橙、青緑の光、夜の藍。
     Near,
     /// 超未来。紫、氷の白、宇宙の黒。
@@ -32,7 +34,8 @@ impl From<rally::track::Era> for Look {
         use rally::track::Era::*;
         match era {
             Ancient | Medieval | EarlyModern => Self::Ancient,
-            Y1980 | Modern => Self::Y1980,
+            Y1980 => Self::Y1980,
+            Modern => Self::Modern,
             NearFuture => Self::Near,
             FarFuture => Self::Far,
         }
@@ -178,6 +181,12 @@ impl Look {
                 paper: [250, 236, 200, 255],
                 accent: [226, 172, 84, 255],
                 hot: [58, 214, 186, 255],
+            },
+            Look::Modern => &Palette {
+                ink: [16, 28, 26, 255],
+                paper: [248, 252, 246, 255],
+                accent: [46, 184, 114, 255],
+                hot: [255, 198, 42, 255],
             },
             Look::Near => &Palette {
                 ink: [10, 18, 30, 255],
