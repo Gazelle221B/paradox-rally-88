@@ -1,7 +1,8 @@
 //! 「この速さなら、先のコーナーを限界で抜けられる」という上限の表。
 //! 検算(`tools/balance/track.py`)の `envelope` と同じ作り方で、自動ブレーキと自動運転も使う。
 
-use crate::car::{brake_force, corner_force};
+use crate::Controls;
+use crate::car::{Boost, Car, Pedals, brake_force, corner_force};
 use crate::track::{Era, Track};
 use crate::tuning::Tuning;
 
@@ -19,6 +20,13 @@ pub struct Envelope {
 impl Envelope {
     /// ゲートの先はトンネルなので、次の周の第1コーナーは見ない。
     pub fn new(tuning: &Tuning, track: &Track, era: Era) -> Self {
+        Self::eased(tuning, track, era, 1.0, 1.0)
+    }
+
+    /// 限界に余裕を持たせた上限。`corner` はコーナーの速さに、`brake` は落とすのに使う
+    /// ブレーキの強さに掛ける割合。
+    pub fn eased(tuning: &Tuning, track: &Track, era: Era, corner: f64, brake: f64) -> Self {
+        let (ease, force) = (corner * corner, brake);
         let mut next = OPEN * OPEN;
         let mut points = vec![(track.length(), next)];
         for section in track.sections().iter().rev() {
@@ -26,9 +34,9 @@ impl Envelope {
             let corner = if road.curvature == 0.0 {
                 OPEN * OPEN
             } else {
-                corner_force(tuning, &road, road.curvature) / road.curvature.abs()
+                ease * corner_force(tuning, &road, road.curvature) / road.curvature.abs()
             };
-            let brake = brake_force(tuning, &road) + tuning.gravity * road.grade;
+            let brake = force * brake_force(tuning, &road) + tuning.gravity * road.grade;
             let count = (section.length / SPACING).round().max(1.0) as usize;
             let spacing = section.length / count as f64;
             for i in (0..count).rev() {
@@ -51,5 +59,22 @@ impl Envelope {
             Some((end, there)) => (here + (there - here) * (dist - start) / (end - start)).sqrt(),
             None => OPEN,
         }
+    }
+
+    /// 入力のとおりに1回進むと上限を超えるなら、上限の速さに合わせる踏み方を返す。
+    /// `boost` は、この回に効く倍率。
+    pub(crate) fn hold(
+        &self,
+        tuning: &Tuning,
+        track: &Track,
+        era: Era,
+        car: &Car,
+        controls: &Controls,
+        boost: Boost,
+    ) -> Option<Pedals> {
+        let step = { *car }.steer_for(tuning, track, era, controls, boost);
+        let limit = self.speed(car.dist + step.ds);
+        let road = track.road(era, car.s);
+        (step.v > limit).then(|| car.pedals_for(tuning, &road, boost, limit))
     }
 }

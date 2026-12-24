@@ -1,0 +1,52 @@
+// W-1 (a) 自動運転。開発版で1周(引数 --five なら両時代を交互に5周)。
+// キーで開始したあとは、読み取りと画面の記録だけ。計算や時計を早送りしない。
+import assert from 'node:assert/strict';
+import { smoke } from './browser-fixture.mjs';
+import { serve } from './serve.mjs';
+
+const laps = process.argv.includes('--five') ? 5 : 1;
+const app = await serve();
+try {
+  await smoke(app.url, async ({ open, ready, shot, query }) => {
+    const args = '&pilot=ideal&assist=easy&first88=off&laps=' + laps;
+    const { page } = await open(query + args + (process.argv.includes('--sound') ? '' : '&mute'));
+    const start = await ready(page);
+    assert.equal(start.pilot, true, '開発版で実行してください');
+    assert.equal(start.assist, 'easy');
+    assert.equal(start.first88, false);
+    await page.keyboard.press('Enter');
+    const begin = performance.now();
+    for (let lap = 1; lap <= laps; lap++) {
+      const onLap = async dist => {
+        await page.waitForFunction(([lap, dist]) => {
+          const s = window.observePr88();
+          return s.phase === 'running' && s.lap === lap && s.dist > dist;
+        }, [lap, dist], { timeout: 95000 });
+      };
+      await onLap(5);
+      const entry = await page.evaluate(() => window.observePr88());
+      assert.equal(entry.era, lap % 2 === 1 ? 'y1980' : 'ancient');
+      if (process.env.PR88_EVIDENCE) {
+        for (const dist of [300, 800, 1350, start.length - 100]) {
+          await onLap(dist);
+          await shot(page, 'lap-' + lap + '-' + Math.round(dist));
+        }
+      }
+      await page.waitForFunction(lap => window.observePr88().gate?.lap === lap, lap, { timeout: 95000 });
+      const s = await page.evaluate(() => window.observePr88());
+      assert.equal(s.mishap, null);
+      assert.equal(s.gate.success, true);
+      assert.equal(s.warped, (1 << lap) - 1);
+      assert.equal(s.phase, lap === laps ? 'finished' : 'tunnel');
+      console.log('LAP', JSON.stringify({ era: entry.era, ...s.gate, practice: s.practice, gaps: s.gaps }));
+      await shot(page, 'lap-' + lap + '-gate');
+    }
+    await page.waitForFunction(() => window.observePr88().result);
+    const s = await page.evaluate(() => window.observePr88());
+    await shot(page, 'result');
+    const fps = (s.frame - start.frame) * 1000 / (performance.now() - begin);
+    console.log('W-1 (a)', JSON.stringify({ fps, ...s }));
+  });
+} finally {
+  await app.close();
+}
