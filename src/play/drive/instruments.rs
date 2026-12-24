@@ -75,6 +75,14 @@ impl Drive {
         Hud {
             traffic: crate::hud::Traffic::new(&self.race),
             gentle: self.start.gentle,
+            assist_mode: match self.start.assist {
+                rally::assist::Assist::Easy => 0,
+                rally::assist::Assist::Normal => 1,
+                rally::assist::Assist::Off => 2,
+            },
+            can_assist: self.ready && !self.start.trial().fixed_ghosts,
+            new_best: self.best,
+            best_lap: self.book.best(self.race.era()),
             look,
             scene,
             mph: shown_mph(c.v),
@@ -179,5 +187,32 @@ mod tests {
         assert_eq!(d.hud().total_millis, before + 500);
         d.begin();
         assert!(matches!(d.hud().scene, Scene::Count { guide: false, .. }));
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+    use crate::start::Start;
+    #[test]
+    fn 実際の設定キーの結果と変更できる場面を表示へ渡す() {
+        let mut d = Drive::new(Start::load().unwrap()).unwrap();
+        assert!(d.hud().can_assist);
+        assert_eq!(d.hud().assist_mode, 0);
+        d.key("KeyH", true);
+        assert_eq!(d.hud().assist_mode, 1);
+        d.key("KeyH", false);
+        d.key("KeyL", true);
+        assert!(d.hud().gentle);
+        d.key("KeyL", false);
+        d.ready = false;
+        d.paused = true;
+        assert!(!d.hud().can_assist);
+        d.key("KeyH", true);
+        assert_eq!(d.hud().assist_mode, 1);
+        d.key("KeyL", true);
+        assert!(!d.hud().gentle);
+        d.best = true;
+        assert!(d.hud().new_best);
     }
 }

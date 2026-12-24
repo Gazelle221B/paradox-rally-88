@@ -115,7 +115,13 @@ fn おかしな値でも_数でない位置を出さず_三角形も増えすぎ
             }
             let list = points(&hud, (1920, 1080));
             assert!(list.iter().all(|p| p.pos.iter().all(|v| v.is_finite())));
-            assert!(list.len().is_multiple_of(3) && list.len() / 3 < 20_000);
+            assert!(
+                list.len().is_multiple_of(3) && list.len() / 3 < 20_000,
+                "{:?} paused={} triangles={}",
+                hud.scene,
+                hud.paused,
+                list.len() / 3
+            );
         }
     }
 }
@@ -130,4 +136,35 @@ fn 時計は_分と秒と千分の1秒に分かれる() {
     assert_eq!(text(57_384), "0:57.384");
     assert_eq!(text(299_999), "4:59.999");
     assert_eq!(text(600_000), "10:00.000");
+}
+
+#[test]
+fn 設定と結果の追加表示も縦横比と描画量の上限を守る() {
+    for size in [(900, 1600), (1280, 720), (1600, 900), (3440, 1440)] {
+        for assist_mode in 0..3 {
+            for gentle in [false, true] {
+                for scene in [Scene::Ready, Scene::Drive, Scene::Finish { warped: 31 }] {
+                    for new_best in [false, true] {
+                        let hud = Hud {
+                            scene,
+                            assist_mode,
+                            gentle,
+                            can_assist: scene == Scene::Ready,
+                            new_best,
+                            best_lap: Some(u32::MAX),
+                            paused: scene == Scene::Drive,
+                            ..Hud::default()
+                        };
+                        let list = points(&hud, size);
+                        assert!(
+                            list.iter()
+                                .all(|p| p.pos.iter().all(|v| v.is_finite() && v.abs() <= 1.0001)),
+                            "{size:?} {scene:?}"
+                        );
+                        assert!(list.len() / 3 < 20_000);
+                    }
+                }
+            }
+        }
+    }
 }

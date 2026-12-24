@@ -78,6 +78,10 @@ pub enum Scene {
 pub struct Hud {
     pub traffic: Traffic,
     pub gentle: bool,
+    pub assist_mode: u8,
+    pub can_assist: bool,
+    pub new_best: bool,
+    pub best_lap: Option<u32>,
     pub look: Look,
     pub scene: Scene,
     /// 速さ。小数を切り捨てた値。
@@ -130,8 +134,17 @@ impl Look {
 
 fn compose(ink: &mut Ink, hud: &Hud) {
     let colors = hud.look.palette();
+    if hud.paused {
+        // 真ん中の案内と屋根の印を隠し、止めたときの時計は残す。
+        meters::clock(ink, colors, hud);
+        notices::pause(ink, colors, hud);
+        return;
+    }
     match hud.scene {
-        Scene::Ready => notices::ready(ink, colors),
+        Scene::Ready => {
+            notices::ready(ink, colors);
+            notices::settings(ink, colors, hud, ink.size().y - 190.);
+        }
         Scene::Count { number, guide } => {
             meters::clock(ink, colors, hud);
             if guide {
@@ -167,9 +180,6 @@ fn compose(ink: &mut Ink, hud: &Hud) {
             meters::clock(ink, colors, hud);
         }
         Scene::Finish { warped } => notices::finish(ink, colors, hud, warped),
-    }
-    if hud.paused {
-        notices::pause(ink, colors);
     }
 }
 

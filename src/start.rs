@@ -12,8 +12,10 @@ pub struct Start {
     pub mute: bool,
     pub assist: Assist,
     pub first88: bool,
-    pub gentle: bool,
     pub measure_click: bool,
+    pub gentle: bool,
+    explicit_assist: bool,
+    explicit_first: bool,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
     pub pilot: Option<Skill>,
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
@@ -38,8 +40,10 @@ impl Start {
             mute: false,
             assist: Assist::Easy,
             first88: true,
-            gentle: false,
             measure_click: false,
+            gentle: false,
+            explicit_assist: false,
+            explicit_first: false,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             pilot: None,
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
@@ -47,6 +51,32 @@ impl Start {
             #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
             gate_entry: None,
         })
+    }
+
+    pub fn recorded(&self) -> bool {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
+        if self.pilot.is_some() || self.gate_entry.is_some() {
+            return false;
+        }
+        !self.adjusted && !self.measure_click && self.table.changes() == "{}"
+    }
+
+    pub(crate) fn restore(&mut self, book: &rally::save::Book) {
+        if !self.recorded() {
+            return;
+        }
+        if let Some(saved) = book.settings() {
+            if !self.explicit_assist {
+                self.assist = saved.assist;
+            }
+            if !self.explicit_first {
+                self.first88 = saved.first88;
+            }
+            self.gentle = saved.gentle;
+        }
+        if book.completed() && !self.explicit_first {
+            self.first88 = false;
+        }
     }
 
     pub fn race(&self) -> Result<rally::Race, String> {
@@ -74,8 +104,12 @@ impl Start {
             race.track(),
             include_bytes!("../data/guests/ancient.pr88run"),
         )?);
-        race.enable_arcade(guests, rally::Trial::default())?;
+        race.enable_arcade(guests, self.trial())?;
         Ok(race)
+    }
+
+    pub fn trial(&self) -> rally::Trial {
+        rally::Trial::default()
     }
 
     #[cfg(any(not(target_arch = "wasm32"), feature = "dev"))]
@@ -128,6 +162,7 @@ impl Start {
             "car" if value == "2" => {}
             "measure" if value == "click" => self.measure_click = true,
             "assist" => {
+                self.explicit_assist = true;
                 self.assist = match value {
                     "easy" => Assist::Easy,
                     "normal" => Assist::Normal,
@@ -136,6 +171,7 @@ impl Start {
                 }
             }
             "first88" => {
+                self.explicit_first = true;
                 self.first88 = match value {
                     "on" => true,
                     "off" => false,
