@@ -1,9 +1,20 @@
 // 音の時計と手動ポーズ。実際のタブ非表示は smoke-tabs.mjs で試す。
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { smoke } from './browser-fixture.mjs';
 import { serve } from './serve.mjs';
 
-const app = await serve({ folder: process.argv[2] });
+let lag = 0;
+let delayed = 0;
+const app = await serve({
+  folder: process.argv[2],
+  beforeSend(name) {
+    if (name === 'audio-worklet.js' && lag) {
+      delayed++;
+      return delay(lag);
+    }
+  },
+});
 try {
   await smoke(app.url, async ({ open, ready, shot, query }) => {
     const { page } = await open(query + '&measure=click&pilot=ideal&first88=off');
@@ -29,6 +40,7 @@ try {
       assert.equal(after.phase, 'paused');
       assert.equal(after.ticks, before.ticks, 'ポーズ中に走行の時計が動いた');
       assert.equal(after.taken, before.taken, '停止した音の位置が動いた');
+      assert.equal(after.heard, before.heard, '停止した音の位置を補間で進めた');
       return after;
     }
 
@@ -59,6 +71,32 @@ try {
 
     await shot(page, 'audio-resumed');
     console.log('音の結果', JSON.stringify(await read()));
+    await page.close();
+
+    // 音の用意に1秒掛かっても、1まで進んだカウントを3からやり直さない。
+    lag = 1000;
+    const slow = (await open(query)).page;
+    await ready(slow);
+    const report = slow.evaluate(() => new Promise(resolve => {
+      const started = performance.now();
+      const counts = [];
+      function check() {
+        const s = window.observePr88();
+        if (s.phase === 'countdown') counts.push(s.countTicks);
+        const elapsed = performance.now() - started;
+        if (s.phase === 'running' || elapsed > 3000) resolve({ counts, elapsed, phase: s.phase });
+        else requestAnimationFrame(check);
+      }
+      check();
+    }));
+    await slow.keyboard.press('Enter');
+    const { counts, elapsed, phase } = await report;
+    assert.equal(delayed, 1, 'Worklet の応答を遅らせていない');
+    assert.equal(phase, 'running');
+    assert.ok(counts.length > 4 && counts.every((v, i) => i === 0 || v <= counts[i - 1]), counts);
+    assert.ok(elapsed > 1200 && elapsed < 1850, '発進まで ' + elapsed + ' ms');
+    await slow.waitForFunction(() => window.observePr88().heard > 0 && window.observePr88().beat > 0);
+    console.log('音の準備を1秒遅らせた場合の発進と音の合流 合格', Math.round(elapsed), 'ms');
   });
 } finally {
   await app.close();

@@ -23,6 +23,8 @@ pub struct Conductor {
     generation: u32,
     playing: bool,
     waiting_start: bool,
+    count_started: Option<f64>,
+    resuming: bool,
     paused: bool,
     launch: Option<Cue>,
     exit: Option<Cue>,
@@ -43,6 +45,8 @@ impl Conductor {
             generation: 0,
             playing: false,
             waiting_start: false,
+            count_started: None,
+            resuming: false,
             paused: false,
             launch: None,
             exit: None,
@@ -76,11 +80,15 @@ impl Conductor {
     /// キーを受けた時点では、音のワーカーがまだ用意できていないこともある。
     pub fn begin(&mut self, resume: bool) {
         self.playing = true;
+        self.count_started = Some(self.time);
+        self.resuming = resume;
         if resume && self.paused && !self.waiting_start && self.pos.device != 0 {
             self.order(Command::Resume);
         } else {
             self.waiting_start = true;
-            self.beat = 0;
+            if !resume {
+                self.beat = 0;
+            }
             self.invalidate();
         }
         self.paused = false;
@@ -103,6 +111,7 @@ impl Conductor {
         }
         self.playing = false;
         self.waiting_start = false;
+        self.count_started = None;
         let generation = Some(self.invalidate());
         if self.pos.device != 0 {
             self.order(Command::Stop { generation });
@@ -120,28 +129,20 @@ impl Conductor {
             }
             return;
         };
-        if self.pos.update(clock, f64::from(dt)) {
+        // 自分で機器を止めたときは、次の取得までの時間を補間しない。
+        let elapsed = if self.paused { 0. } else { f64::from(dt) };
+        if self.pos.update(clock, elapsed) {
             self.invalidate();
             self.waiting_start = self.playing;
         }
-        if self.waiting_start && !self.paused {
+        if self.waiting_start && !self.paused && self.may_connect(counting) {
             self.waiting_start = false;
-            let generation = self.generation;
-            if counting {
-                self.order(Command::Start {
-                    generation: Some(generation),
-                });
-            } else {
-                // 走りながら機器を替えた。カウントをやり直さず、最後の拍から続ける。
-                self.order(Command::Continue {
-                    generation,
-                    beat: self.beat,
-                });
-                if race.phase() == Phase::Tunnel
-                    && let Some(p) = race.last_passage()
-                {
-                    self.gate(race, p, tunnel);
-                }
+            for command in self
+                .reconnect_commands(counting, race, tunnel)
+                .into_iter()
+                .flatten()
+            {
+                self.order(command);
             }
         }
         while let Some(mark) = self.output.pop_mark() {
@@ -217,7 +218,61 @@ impl Conductor {
     }
 
     pub fn count_left(&self) -> Option<f64> {
-        self.launch.map(|cue| cue.remaining(&self.pos, self.time))
+        // 準備を待つのは0.25秒まで。途中から音が来ても3へ巻き戻さない。
+        let fallback = self
+            .count_started
+            .map(|start| (COUNT_SECONDS + 0.25 - (self.time - start)).clamp(0., COUNT_SECONDS));
+        match (self.launch, fallback) {
+            (Some(cue), Some(limit)) => Some(cue.remaining(&self.pos, self.time).min(limit)),
+            (Some(cue), None) => Some(cue.remaining(&self.pos, self.time)),
+            (None, value) => value,
+        }
+    }
+
+    fn reconnect_commands(&self, counting: bool, race: &Race, tunnel: u16) -> [Option<Command>; 4] {
+        let generation = self.generation;
+        let count = counting
+            && self
+                .count_started
+                .is_some_and(|start| self.time - start <= 0.25);
+        if count && !self.resuming {
+            return [
+                Some(Command::Start {
+                    generation: Some(generation),
+                }),
+                None,
+                None,
+                None,
+            ];
+        }
+        let gate = (race.phase() == Phase::Tunnel)
+            .then(|| race.last_passage())
+            .flatten()
+            .map(|p| Command::Gate(self.gate_info(race, p, tunnel)));
+        [
+            Some(Command::Continue {
+                // Gate が先に出す印は、続く Pause より古い世代にする。
+                generation: if count {
+                    generation.wrapping_sub(1)
+                } else {
+                    generation
+                },
+                beat: self.beat,
+            }),
+            gate,
+            count.then_some(Command::Pause {
+                generation: Some(generation),
+            }),
+            count.then_some(Command::Resume),
+        ]
+    }
+
+    fn may_connect(&self, counting: bool) -> bool {
+        // 準備が間に合わなかった音は、無音で進めたカウントの後から合流する。
+        !counting
+            || self
+                .count_started
+                .is_some_and(|start| self.time - start <= 0.25)
     }
 
     pub fn tunnel_left(&self) -> Option<f64> {
@@ -225,20 +280,24 @@ impl Conductor {
     }
 
     fn gate(&mut self, race: &Race, p: Passage, already: u16) {
+        self.exit = None;
+        self.order(Command::Gate(self.gate_info(race, p, already)));
+    }
+
+    fn gate_info(&self, race: &Race, p: Passage, already: u16) -> GateInfo {
         let t = race.tuning();
         let ticks = if p.success {
             t.tunnel_ticks
         } else {
             t.miss_tunnel_ticks
         };
-        self.exit = None;
-        self.order(Command::Gate(GateInfo {
+        GateInfo {
             heard_frame: self.pos.heard,
             success: p.success,
             final_lap: p.last,
             wait: false,
             tunnel_secs: Some((f64::from(ticks.saturating_sub(already)) / t.hz) as f32),
-        }));
+        }
     }
 
     fn hit(&mut self, kind: HitKind, pan: f32) {

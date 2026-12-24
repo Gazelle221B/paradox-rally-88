@@ -20,6 +20,135 @@ fn ordered() -> Conductor {
 }
 
 #[test]
+fn 機器の準備が遅くてもカウントは増えず期限までに発進する() {
+    for delay in [0., 0.2, 1.] {
+        let race = crate::start::Start::load().unwrap().race().unwrap();
+        let mut c = Conductor::new(true, false);
+        c.begin(false);
+        let mut last = COUNT_SECONDS;
+        for tick in 0..110 {
+            c.time = f64::from(tick) / 60.;
+            if (c.time - delay).abs() < 0.001 {
+                c.pos.rate = 48000;
+                c.pos.device = 1;
+                let commands = c.reconnect_commands(true, &race, 0);
+                let starts = commands
+                    .into_iter()
+                    .flatten()
+                    .any(|v| matches!(v, Command::Start { .. }));
+                assert_eq!(starts, delay <= 0.25);
+                assert_eq!(c.may_connect(true), delay <= 0.25);
+                assert!(c.may_connect(false));
+                if starts {
+                    c.receive(
+                        Mark {
+                            generation: c.generation,
+                            frame: ((COUNT_SECONDS + delay) * 48000.) as u64,
+                            kind: MarkKind::Exit {
+                                kind: ExitKind::Start,
+                            },
+                        },
+                        true,
+                    );
+                }
+            }
+            c.pos.nearest = (c.time * 48000.) as u64;
+            c.pos.heard = c.pos.nearest;
+            let left = c.count_left().unwrap();
+            assert!(left <= last + 1e-9);
+            last = left;
+            if c.time >= COUNT_SECONDS + 0.25 {
+                assert_eq!(left, 0.);
+            }
+        }
+    }
+}
+
+#[test]
+fn 新しい機器で再開しても拍を保った三拍が出る() {
+    let race = crate::start::Start::load().unwrap().race().unwrap();
+    let mut c = ordered();
+    c.beat = 11;
+    c.pause();
+    c.waiting_start = true;
+    c.begin(true);
+    assert_eq!(c.beat, 11);
+    let commands = c.reconnect_commands(true, &race, 0);
+    for rate in [44100, 48000] {
+        let mut mixer = sound::Mixer::new(rate);
+        for command in commands.into_iter().flatten() {
+            mixer.push(When::Now, command);
+        }
+        let mut beats = Vec::new();
+        let mut exits = 0;
+        for _ in 0..((rate * 2) / 128) {
+            mixer.render(&mut [0.; 256]);
+            for m in mixer.take_marks() {
+                if let MarkKind::Beat { beat, .. } = m.kind {
+                    beats.push(beat);
+                }
+                if matches!(
+                    m.kind,
+                    MarkKind::Exit {
+                        kind: ExitKind::Resume
+                    }
+                ) {
+                    exits += 1;
+                }
+            }
+        }
+        assert_eq!(beats[0], 11);
+        assert_eq!(exits, 1);
+    }
+}
+
+#[test]
+fn トンネル中の機器交換後の再開は古い出口を無視する() {
+    let t = rally::tuning::Table::load().unwrap().tuning().unwrap();
+    let track = rally::track::Track::new(&t).unwrap();
+    let mut race = Race::at(t, Era::Y1980, track.length() - 0.1, 40.).unwrap();
+    race.release();
+    race.step(rally::Controls {
+        throttle: 1.,
+        ..Default::default()
+    });
+    assert_eq!(race.phase(), Phase::Tunnel);
+    let mut c = ordered();
+    c.beat = 11;
+    c.pause();
+    c.waiting_start = true;
+    c.begin(true);
+    for rate in [44100, 48000] {
+        let mut mixer = sound::Mixer::new(rate);
+        for command in c.reconnect_commands(true, &race, 40).into_iter().flatten() {
+            mixer.push(When::Now, command);
+        }
+        let mut exits = Vec::new();
+        let mut first_beat = None;
+        for _ in 0..((rate * 15) / 128) {
+            mixer.render(&mut [0.; 256]);
+            for mark in mixer.take_marks() {
+                if !mark.is_current(c.generation) {
+                    continue;
+                }
+                if let MarkKind::Beat { beat, .. } = mark.kind {
+                    first_beat.get_or_insert(beat);
+                }
+                if let MarkKind::Exit {
+                    kind: ExitKind::WarpSuccess,
+                } = mark.kind
+                {
+                    exits.push(mark.frame);
+                }
+            }
+        }
+        assert_eq!(first_beat, Some(11));
+        assert_eq!(exits.len(), 1);
+        assert!(exits[0] > (COUNT_SECONDS * f64::from(rate)) as u64);
+    }
+}
+
+#[test]
 fn 出口より後から届く手前の印も処理する() {
     let mut c = ordered();
     let generation = c.generation;
@@ -45,7 +174,7 @@ fn 出口より後から届く手前の印も処理する() {
     c.receive(exit, true);
     c.begin(true);
     c.receive(exit, true);
-    assert_eq!(c.count_left(), None);
+    assert_eq!(c.count_left(), Some(COUNT_SECONDS));
     c.receive(
         Mark {
             generation: c.generation,

@@ -122,8 +122,10 @@ impl Tap {
         }
     }
 
+    /// WASAPI の最初の取得は空の機器バッファ全体。以後の取得量は空きだけ。
+    /// 書いた末尾から聞こえる位置を戻す量は、その全長を保つ。
     pub fn set_delay(&self, frames: u32) {
-        self.ring.set_delay(frames);
+        self.ring.set_delay(frames.max(self.ring.gulp() as u32));
     }
 
     /// `out` を満たす。足りない所は無音にし、その間は取った数を進めない。
@@ -167,6 +169,18 @@ impl Tap {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn output_delay_keeps_the_whole_device_buffer() {
+        let ring = Arc::new(Ring::new());
+        let mut tap = Tap::new(ring.clone());
+        for frames in [970, 441, 441] {
+            ring.push(&steady(frames + 512));
+            tap.pour(&mut vec![0.; frames * 2], 2, |x| x);
+            tap.set_delay(frames as u32);
+            assert_eq!(ring.delay(), 970);
+        }
+    }
 
     fn steady(frames: usize) -> Vec<f32> {
         [0.5, -0.25].repeat(frames)
