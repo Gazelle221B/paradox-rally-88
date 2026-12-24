@@ -529,6 +529,20 @@ mod tests {
             g.sun = Vec3::new(-0.4, 0.7, -0.6).normalize().extend(0.);
             let mut light = vec![0f32; light_size as usize / 4];
             light[352 / 4 + 3] = 1.;
+            // 走行中と同じ強さの前照灯と看板。これが無いと、白飛びを見逃す。
+            light[416 / 4] = 3.;
+            for (i, (at, reach, color)) in [
+                (Vec3::new(-0.68, 0.59, -2.12), 29., [38., 31., 22., 1.]),
+                (Vec3::new(0.68, 0.59, -2.12), 29., [38., 31., 22., 1.]),
+                (Vec3::new(2.5, 2., -1.), 15., [11., 0.6, 5., 0.]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let lamp = &mut light[432 / 4 + i * 8..][..8];
+                lamp[..4].copy_from_slice(&at.extend(reach).to_array());
+                lamp[4..].copy_from_slice(&color);
+            }
             let make = |bytes: &[u8]| {
                 d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
@@ -609,7 +623,13 @@ mod tests {
             let bytes = read.slice(..).get_mapped_range().unwrap();
             let halves: &[u16] = bytemuck::cast_slice(&bytes);
             let mut ppm = format!("P6 {N} {N} 255\n").into_bytes();
+            let mut burnt = 0;
             for px in halves.as_chunks::<4>().0 {
+                assert!(
+                    px.iter().all(|h| h >> 10 & 31 != 31),
+                    "{name}: 数でない画素がある"
+                );
+                burnt += usize::from(px[..3].iter().all(|h| *h > 0x3e00));
                 for h in &px[..3] {
                     let exponent = i32::from(h >> 10 & 31);
                     let v = f32::from(h & 1023) / 1024. + if exponent > 0 { 1. } else { 0. };
@@ -617,6 +637,7 @@ mod tests {
                     ppm.push((v.min(1.).powf(1. / 2.2) * 255.) as u8);
                 }
             }
+            assert!(burnt < 600, "{name}: {burnt} 画素が白く飛んだ");
             std::fs::write(out.join(format!("{name}.ppm")), ppm).unwrap();
         };
         let around =

@@ -31,7 +31,9 @@ fn joint_point(j:Joint,p:vec4f)->vec3f{return vec3f(dot(j.a,p),dot(j.b,p),dot(j.
  }
  let world=skin.car*vec4f(pos,1.);
  var o:Output;o.position=g.vp*world;o.world=world.xyz;
- o.normal=normalize((skin.car*vec4f(normal,0.)).xyz);
+ // 向きを持たない頂点が少しある。0 のまま正規化すると、非数が光のにじみで広がる。
+ let turned=(skin.car*vec4f(normal,0.)).xyz;
+ o.normal=turned/max(length(turned),0.0001);
  o.uv=v.uv;o.material=min(v.material,127u);return o;
 }
 fn texel(v:Output)->vec4f{
@@ -44,8 +46,9 @@ fn texel(v:Output)->vec4f{
 @fragment fn buddy_depth(v:Output){let color=texel(v);}
 @fragment fn buddy_fs(v:Output,@builtin(front_facing) front:bool)->@location(0) vec4f{
  let m=materials.items[v.material];let base=texel(v);
- let n=select(-v.normal,v.normal,front);
  let view=normalize(g.eye.xyz-v.world);
+ let size=length(v.normal);
+ let n=select(view,select(-v.normal,v.normal,front)/max(size,0.0001),size>0.05);
  let light=normalize(g.sun.xyz);
  let diffuse=dot(n,light);
  let toon=smoothstep(-0.25,0.10,diffuse);
@@ -57,11 +60,18 @@ fn texel(v:Output)->vec4f{
  var color=base.rgb*shadow*fill;
  let rim=pow(1.-max(dot(n,view),0.),3.)*m.rim;
  color+=base.rgb*rim*vec3f(0.30,0.40,0.62);
+ var glow=vec3f(0.);
  for(var i=0u;i<min(u32(night.options.x),8u);i++){
-   let lamp=night.lamps[i];let delta=lamp.position.xyz-v.world;
-   let distance=length(delta);let influence=pow(max(1.-distance/max(lamp.position.w,0.01),0.),2.);
-   color+=base.rgb*lamp.color.rgb*influence*(0.20+0.30*max(dot(n,normalize(delta)),0.));
+   let lamp=night.lamps[i];
+   // 自車の前照灯は前だけを照らす。すぐ後ろに座る相棒には当てない。
+   if(lamp.color.w>0.5){continue;}
+   let delta=lamp.position.xyz-v.world;let squared=dot(delta,delta);
+   let weight=max(1.-squared/max(lamp.position.w*lamp.position.w,0.0001),0.);
+   let facing=max(dot(n,delta*inverseSqrt(max(squared,0.01))),0.);
+   glow+=lamp.color.rgb*weight*weight/(1.+0.074*squared)*(0.10+0.25*facing);
  }
+ // 看板の色は乗せるが、どれだけ近づいても白く飛ばさない。
+ color+=base.rgb*glow*0.45/(1.+max(glow.r,max(glow.g,glow.b)));
  let half=normalize(light+view);
  color+=pow(max(dot(n,half),0.),80.)*vec3f(0.16)*toon;
  color+=m.glow.rgb;
