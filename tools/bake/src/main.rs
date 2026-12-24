@@ -1,6 +1,7 @@
 //! 手元の素材をゲーム用に変換する。音源の変換には ffmpeg と ffprobe を使う。
 #![forbid(unsafe_code)]
 mod art;
+mod budget;
 mod course;
 mod geometry;
 mod surfaces;
@@ -16,7 +17,7 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, String>;
-const MAX_PAK: u64 = 48 * 1024 * 1024;
+const MAX_PAK: u64 = 48_000_000;
 const MAX_SONG: usize = 12_000_000;
 const MAX_FRAMES: u64 = 270 * 48_000;
 const MAX_META: u64 = 2 * 1024 * 1024;
@@ -36,9 +37,10 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<()> {
         [cmd, input] if cmd == "car" => art::bake(Path::new(input),pak::art::CAR),
         [cmd, input] if cmd == "era" => art::bake(Path::new(input),pak::art::ERA),
         [cmd, input] if cmd == "check" => check(Path::new(input)),
+        [cmd, input, web] if cmd == "check" => budget::check(Path::new(input),Some(Path::new(web))),
         [cmd, output] if cmd == "course" => course::write(Path::new(output)),
         [cmd, folder, output] if cmd == "voice" => voice::pack(Path::new(folder), Path::new(output)),
-        _ => Err("usage: bake car|era <recipe.json> | bake inspect <model.glb> | bake song <folder> [output-directory] | bake voice <folder> <companion.pak> | bake course <course.glb> | bake check <pak>".into()),
+        _ => Err("usage: bake car|era <recipe.json> | bake inspect <model.glb> | bake song <folder> [output-directory] | bake voice <folder> <companion.pak> | bake course <course.glb> | bake check <pak-or-assets> [web-dist]".into()),
     }
 }
 
@@ -264,7 +266,7 @@ fn song(folder: &Path, output: &Path) -> Result<()> {
 
 fn validate(bytes: &[u8]) -> Result<()> {
     if bytes.len() as u64 > MAX_PAK {
-        return Err("pak exceeds 48 MiB budget".into());
+        return Err("pak exceeds 48 MB budget".into());
     }
     let pak = pak::Pak::parse(bytes)?;
     if pak.find(pak::art::HEADER).is_some() {
@@ -294,14 +296,7 @@ fn validate(bytes: &[u8]) -> Result<()> {
 }
 
 fn check(path: &Path) -> Result<()> {
-    let bytes = bounded(path, MAX_PAK)?;
-    validate(&bytes)?;
-    let pak = pak::Pak::parse(&bytes)?;
-    for entry in pak.entries() {
-        println!("{}\t{} bytes", entry.name, entry.len());
-    }
-    println!("{}: {} bytes, valid", path.display(), bytes.len());
-    Ok(())
+    budget::check(path, None)
 }
 
 struct Scratch(PathBuf);
