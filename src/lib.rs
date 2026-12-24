@@ -1,4 +1,11 @@
 //! 本体。走りの計算と音をつなぎ、描き、ブラウザと Windows の入口を持つ。
+pub mod gpu;
+pub mod play;
+pub mod scene;
+pub mod screen;
+pub mod view;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 /// ブラウザのワーカーに、計算のスレッドを用意する口。
 #[cfg(target_arch = "wasm32")]
