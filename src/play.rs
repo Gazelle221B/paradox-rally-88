@@ -27,6 +27,15 @@ use rally::track::Era;
 /// 影を集める中心を、車から前へずらす長さ(m)。
 const SHADE_AHEAD: f32 = 22.;
 
+fn jukebox_start(era: Era) -> f64 {
+    match era {
+        Era::Y1980 | Era::NearFuture => 1285.0,
+        Era::Modern => 20.0,
+        Era::Ancient => 320.0,
+        _ => 400.0,
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct JukeboxState {
     active: bool,
@@ -64,6 +73,12 @@ pub struct Play {
     dom_menu: bool,
     jukebox: JukeboxState,
     jukebox_dt: f32,
+    jukebox_dist: f64,
+    jukebox_speed: f32,
+    jukebox_accel: f32,
+    jukebox_steer: f32,
+    jukebox_roll: f32,
+    jukebox_reset: bool,
     rider: Option<passenger::Rider>,
     basalt: Option<crate::scene::basalt::Field>,
     props: Vec<crate::scene::basalt::Prop>,
@@ -100,6 +115,12 @@ impl Play {
             dom_menu: false,
             jukebox: JukeboxState::default(),
             jukebox_dt: 0.,
+            jukebox_dist: 0.,
+            jukebox_speed: 0.,
+            jukebox_accel: 0.,
+            jukebox_steer: 0.,
+            jukebox_roll: 0.,
+            jukebox_reset: false,
             rider: None,
             basalt: None,
             props: Vec::new(),
@@ -156,6 +177,7 @@ impl Play {
             self.drive.show.clock += f64::from(step);
             self.drive.show.sheets.tick(step);
             self.jukebox_dt = step;
+            self.advance_jukebox_drive(step);
             return;
         }
         if self.drive.start.visual.photo.is_none() {
@@ -187,6 +209,7 @@ impl Play {
             _ => Era::Y1980,
         };
         let was_active = self.jukebox.active;
+        let prev_era = self.jukebox.era;
         self.jukebox = JukeboxState {
             active,
             era: mapped,
@@ -211,7 +234,63 @@ impl Play {
         };
         if active && !was_active {
             self.drive.blur();
+            self.jukebox_dist = 0.;
+            self.jukebox_speed = if playing { 24. } else { 10. };
+            self.jukebox_accel = 0.;
+            self.jukebox_steer = 0.;
+            self.jukebox_roll = 0.;
+            self.jukebox_reset = true;
+        } else if active && mapped != prev_era {
+            self.jukebox_dist = 0.;
+            self.jukebox_accel = 0.;
+            self.jukebox_steer = 0.;
+            self.jukebox_roll = 0.;
+            self.jukebox_reset = true;
+        } else if !active && was_active {
+            self.jukebox_reset = true;
         }
+    }
+
+    fn advance_jukebox_drive(&mut self, step: f32) {
+        if step <= 0. {
+            return;
+        }
+        let jb = self.jukebox;
+        let track = self.drive.race.track();
+        let s = track.wrap(jukebox_start(jb.era) + self.jukebox_dist);
+        let c0 = track.road(jb.era, s).curvature;
+        let c1 = track.road(jb.era, track.wrap(s + 10.)).curvature;
+        let c2 = track.road(jb.era, track.wrap(s + 24.)).curvature;
+        let curv = (c0 * 0.45 + c1 * 0.4 + c2 * 0.15) as f32;
+        let ahead_curv = c0.abs().max(c1.abs()).max(c2.abs()) as f32;
+        let curve_cap = if ahead_curv > 0.002 {
+            (13.5 / ahead_curv).sqrt().clamp(16.0, 39.5)
+        } else {
+            39.5
+        };
+        let desired = if self.drive.start.gentle {
+            18.0
+        } else if jb.playing {
+            27.5 + 12.0 * jb.energy
+        } else {
+            10.0
+        }
+        .min(curve_cap);
+        let prev_speed = self.jukebox_speed;
+        let speed_ease = 1. - (-step / 0.65).exp();
+        self.jukebox_speed = (prev_speed + (desired - prev_speed) * speed_ease).clamp(0., 39.5);
+        self.jukebox_accel = ((self.jukebox_speed - prev_speed) / step).clamp(-15., 15.);
+        self.jukebox_dist += f64::from(self.jukebox_speed) * f64::from(step);
+        let target_steer = (curv * 24.0).clamp(-0.65, 0.65);
+        let steer_ease = 1. - (-step / 0.16).exp();
+        self.jukebox_steer += (target_steer - self.jukebox_steer) * steer_ease;
+        let target_roll = if self.drive.start.gentle {
+            0.
+        } else {
+            (-curv * self.jukebox_speed * self.jukebox_speed * 0.0015).clamp(-0.028, 0.028)
+        };
+        let roll_ease = 1. - (-step / 0.18).exp();
+        self.jukebox_roll += (target_roll - self.jukebox_roll) * roll_ease;
     }
     pub fn enable_night(&mut self) {
         self.detailed = true;
@@ -454,7 +533,8 @@ impl Play {
             night,
             warp,
             rider: self.rider.as_ref().map(|r| &r.animation),
-            photo: self.drive.start.visual.photo.is_some(),
+            photo: self.drive.start.visual.photo.is_some()
+                || std::mem::take(&mut self.jukebox_reset),
             live,
             hud,
             camera,
@@ -469,16 +549,24 @@ impl Play {
         let jb = self.jukebox;
         let gentle = self.drive.start.gentle;
         let track = self.drive.race.track();
-        let s = match jb.era {
-            Era::Y1980 => 900.0,
-            Era::Modern => 80.0,
-            _ => 400.0,
-        };
+        let s = track.wrap(jukebox_start(jb.era) + self.jukebox_dist);
+        let car_n = 0.35 + (self.jukebox_dist * 0.015).sin() * 0.18;
         let ride = crate::scene::car::Ride {
             s,
-            ..Default::default()
+            n: car_n,
+            psi: f64::from(self.jukebox_steer * 0.04),
+            speed: f64::from(self.jukebox_speed),
+            nitro: 0.,
         };
-        let car = ride.pose(track);
+        let base_car = ride.pose(track);
+        let accel_pitch = if gentle {
+            0.
+        } else {
+            (self.jukebox_accel * 0.0012).clamp(-0.012, 0.014)
+        };
+        let car = base_car
+            * Mat4::from_rotation_z(self.jukebox_roll)
+            * Mat4::from_rotation_x(accel_pitch);
         let beat_angle = jb.beat_phase * std::f32::consts::TAU;
         let half_angle = ((jb.beat_index % 2) as f32 + jb.beat_phase) * std::f32::consts::PI;
         let active_motion = if jb.playing && !gentle {
@@ -489,10 +577,24 @@ impl Play {
         let sway_x = half_angle.sin() * 0.08 * active_motion;
         let sway_y = beat_angle.sin().abs() * 0.03 * active_motion;
         let beat_zoom = beat_angle.sin().abs() * 1.4 * active_motion;
-        let eye = car.transform_point3(Vec3::new(2.15 + sway_x, 1.42 + sway_y, -2.35));
-        let aim = car.transform_point3(Vec3::new(1.22, 1.05, 0.08));
-        let up = car.transform_vector3(Vec3::Y).normalize();
-        let camera = Camera::new(eye, aim, up, 40. - beat_zoom, aspect);
+        let road_cam = track.road(jb.era, track.wrap(s + 2.5));
+        let max_eye_x = (road_cam.half_width as f32 + car_n as f32 - 0.55).max(1.35);
+        let speed_ratio = (self.jukebox_speed / 36.0).clamp(0., 1.15);
+        let heave = if gentle {
+            0.
+        } else {
+            (self.jukebox_dist as f32 * 0.55).sin() * 0.008 * speed_ratio
+        };
+        let eye_x = (2.15 + sway_x).min(max_eye_x);
+        let eye = base_car.transform_point3(Vec3::new(eye_x, 1.42 + sway_y + heave, -2.35));
+        let aim = base_car.transform_point3(Vec3::new(1.22, 1.05, 0.08));
+        let up = base_car.transform_vector3(Vec3::Y).normalize();
+        let speed_fov = if gentle {
+            0.
+        } else {
+            (speed_ratio - 0.3).max(0.) * 3.5
+        };
+        let camera = Camera::new(eye, aim, up, 40. + speed_fov - beat_zoom, aspect);
         let pose = crate::buddy::Pose {
             lean: 1.0,
             links: 4,
@@ -500,7 +602,7 @@ impl Play {
             beat_index: jb.beat_index,
             dance: if jb.playing { 1.0 } else { 0.25 },
             energy: jb.energy,
-            turn: 0.,
+            turn: (self.jukebox_steer * 0.35).clamp(-0.3, 0.3),
             mouth: jb.mouth,
             viseme: jb.viseme,
             startled: false,
@@ -508,6 +610,8 @@ impl Play {
             ancient: jb.era == Era::Ancient,
             compact: false,
         };
+        let lateral_accel =
+            (track.road(jb.era, s).curvature as f32) * self.jukebox_speed * self.jukebox_speed;
         self.props.clear();
         if jb.era == Era::Ancient
             && let Some(field) = &self.basalt
@@ -520,12 +624,20 @@ impl Play {
             );
         }
         if let Some(rider) = &mut self.rider {
-            rider.apply_jukebox(self.jukebox_dt, pose, self.drive.elapsed);
+            rider.apply_jukebox(
+                self.jukebox_dt,
+                pose,
+                self.drive.elapsed,
+                self.jukebox_speed,
+                lateral_accel,
+            );
         }
         let night = self.detailed.then(|| {
             let mut frame = self
                 .street
                 .frame(track, s, car, self.drive.race.car(), true, jb.era);
+            frame.spin = (self.jukebox_dist / 0.295).rem_euclid(std::f64::consts::TAU) as f32;
+            frame.steer = self.jukebox_steer;
             frame.props = &self.props;
             frame.volcanic = self.basalt.is_some() && jb.era == Era::Ancient;
             if jb.era == Era::NearFuture {
@@ -572,13 +684,23 @@ impl Play {
             self.stage.place(self.cars[1], car);
             self.doll.place(&mut self.stage, car, pose);
         }
+        if jb.era == Era::Ancient && !gentle {
+            self.embers
+                .place(&camera, self.drive.elapsed, &mut self.stage);
+        }
+        let mph = (self.jukebox_speed / rally::tuning::MPH as f32)
+            .round()
+            .max(0.) as u32;
+        self.wake
+            .place(&mut self.stage, car, mph, self.drive.elapsed, gentle);
+        let reset_blur = std::mem::take(&mut self.jukebox_reset);
         let mut hud = self.drive.hud();
         hud.overlay_menu = true;
         Picture {
             night,
             warp: None,
             rider: self.rider.as_ref().map(|r| &r.animation),
-            photo: false,
+            photo: reset_blur,
             live: None,
             hud,
             camera,
@@ -709,5 +831,115 @@ mod tests {
             assert!(p.observe()["dist"].as_f64().unwrap() > 0.);
             assert!(p.picture(4. / 3.).camera.view.is_finite());
         }
+    }
+
+    #[test]
+    fn jukebox_cruises_around_track_with_spinning_wheels_and_safe_camera() {
+        let mut play = Play::new(&mut Models::default(), Start::load().unwrap()).unwrap();
+        play.enable_night();
+        let mut last_spin: Option<f32> = None;
+        let mut spin_changes = 0usize;
+        play.set_jukebox(true, "1980", 0., 0, 0., 5, 0.8, true);
+        let first = play.picture(16. / 9.);
+        assert!(first.photo, "first jukebox frame resets motion blur");
+        for i in 0..30 {
+            play.set_jukebox(
+                true,
+                "1980",
+                (i as f32 * 0.04).fract(),
+                i / 25,
+                0.2,
+                5,
+                0.8,
+                true,
+            );
+            play.advance(1. / 60.);
+            let pic = play.picture(16. / 9.);
+            assert!(!pic.photo);
+            let spin = pic.night.as_ref().unwrap().spin;
+            if let Some(prev) = last_spin
+                && (spin - prev).abs() > 1e-4
+            {
+                spin_changes += 1;
+            }
+            last_spin = Some(spin);
+        }
+        let dist_before_same_era = play.jukebox_dist;
+        assert!(dist_before_same_era > 10., "{dist_before_same_era}");
+        assert!(spin_changes > 20, "{spin_changes}");
+
+        // Switching songs within the same era keeps cruising without a reset.
+        play.set_jukebox(true, "1980", 0.2, 1, 0., 5, 0.9, true);
+        assert_eq!(play.jukebox_dist, dist_before_same_era);
+        assert!(!play.picture(16. / 9.).photo);
+
+        // Switching eras resets distance and flags a single motion-blur reset frame.
+        play.set_jukebox(true, "modern", 0., 0, 0., 5, 0.8, true);
+        assert_eq!(play.jukebox_dist, 0.);
+        assert!(play.picture(16. / 9.).photo);
+        assert!(!play.picture(16. / 9.).photo);
+
+        // Verify a full lap across every era stays finite, steers in corners, and keeps camera inside road bounds.
+        for era_name in ["1980", "ancient", "modern", "nearfut", "farfut"] {
+            play.set_jukebox(true, era_name, 0., 0, 0., 5, 0.8, true);
+            let mut max_abs_steer = 0.0f32;
+            let track_len = play.drive.race.track().length();
+            let mut steps = 0usize;
+            while play.jukebox_dist < track_len + 50. && steps < 6000 {
+                play.advance(1. / 60.);
+                let pic = play.picture(16. / 9.);
+                let night = pic.night.as_ref().unwrap();
+                let (view, eye, car, steer) =
+                    (pic.camera.view, pic.camera.eye, night.car, night.steer);
+                assert!(view.is_finite() && eye.is_finite());
+                assert!(car.is_finite());
+                max_abs_steer = max_abs_steer.max(steer.abs());
+                let s = play
+                    .drive
+                    .race
+                    .track()
+                    .wrap(jukebox_start(play.jukebox.era) + play.jukebox_dist);
+                let road = play.drive.race.track().road(play.jukebox.era, s);
+                let center_cam = play
+                    .drive
+                    .race
+                    .track()
+                    .place(play.drive.race.track().wrap(s + 2.5), 0.);
+                let eye_rel = eye - crate::scene::vec3(center_cam.position);
+                let lateral = eye_rel.dot(crate::scene::vec3(center_cam.left)).abs();
+                assert!(
+                    lateral <= road.half_width as f32,
+                    "camera outside road in {era_name} at s={s:.1}: lateral={lateral:.3} half={:.3}",
+                    road.half_width
+                );
+                steps += 1;
+            }
+            assert!(
+                play.jukebox_dist >= track_len,
+                "{era_name} did not finish lap"
+            );
+            assert!(
+                max_abs_steer > 0.1,
+                "{era_name} steer stayed flat: {max_abs_steer}"
+            );
+        }
+
+        // Pausing gently slows cruise speed while keeping it valid.
+        let fast = play.jukebox_speed;
+        play.set_jukebox(true, "farfut", 0., 0, 0., 5, 0.8, false);
+        for _ in 0..90 {
+            play.advance(1. / 60.);
+        }
+        assert!(play.jukebox_speed.is_finite());
+        assert!(
+            play.jukebox_speed >= 9.5 && play.jukebox_speed < fast,
+            "{}",
+            play.jukebox_speed
+        );
+
+        // Exiting Jukebox resets motion blur for the first regular frame only.
+        play.set_jukebox(false, "1980", 0., 0, 0., 5, 0., false);
+        assert!(play.picture(16. / 9.).photo);
+        assert!(!play.picture(16. / 9.).photo);
     }
 }
