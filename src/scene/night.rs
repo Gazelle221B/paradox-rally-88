@@ -8,6 +8,7 @@ pub(crate) struct Street {
     pub blocks: Vec<Mat4>,
     pub lights: Vec<(Vec3, Vec3, f32)>,
     start: f64,
+    lake: (glam::Vec2, f32, f32),
 }
 pub(crate) struct Frame<'a> {
     pub street: Option<&'a Street>,
@@ -27,6 +28,7 @@ pub(crate) struct Frame<'a> {
     pub rainbow: f32,
     pub plane: Vec4,
     pub sky: f32,
+    pub mirror_bounds: Option<(Vec3, f32)>,
 }
 impl Street {
     pub fn new(track: &Track, models: &mut Models) -> Self {
@@ -88,6 +90,7 @@ impl Street {
             blocks,
             lights: neon::lights(track),
             start,
+            lake: super::touge::lake_plane(track),
         }
     }
     pub fn place(&self, stage: &mut Stage) {
@@ -111,19 +114,34 @@ impl Street {
         let wet = night || era == Era::NearFuture;
         let distance = track.wrap(s - self.start);
         let straight = distance < track.length() - self.start;
-        let at = track.place(s + 6., 0.);
-        let up = vec3(at.up).normalize();
-        let plane = up.extend(-up.dot(vec3(at.position)));
-        // コーナーから入るときに環境画像から切り替え、下り坂では反射が急に消えないようにする。
-        let approach = if distance > track.length() * 0.5 {
-            distance - track.length()
-        } else {
-            distance
-        };
-        let entry = ((approach + 28.) / 28.).clamp(0., 1.) as f32;
-        let exit = ((340. - approach) / 30.).clamp(0., 1.) as f32;
-        let flat = ((up.y - 0.997) / 0.0025).clamp(0., 1.);
         let under = (1. - ((distance as f32 - 12.).abs() - 4.).max(0.) / 7.).clamp(0., 1.);
+        let (plane, mirror_weight, mirror_bounds) = if era == Era::Modern {
+            let car_xz = glam::Vec2::new(car.w_axis.x, car.w_axis.z);
+            let dist = car_xz.distance(self.lake.0);
+            let lake_weight = ((self.lake.1 + 185. - dist) / 75.).clamp(0., 1.);
+            (
+                Vec4::new(0., 1., 0., -self.lake.2),
+                lake_weight,
+                Some((
+                    Vec3::new(self.lake.0.x, self.lake.2, self.lake.0.y),
+                    self.lake.1 * 1.15,
+                )),
+            )
+        } else {
+            let at = track.place(s + 6., 0.);
+            let up = vec3(at.up).normalize();
+            let plane = up.extend(-up.dot(vec3(at.position)));
+            // コーナーから入るときに環境画像から切り替え、下り坂では反射が急に消えないようにする。
+            let approach = if distance > track.length() * 0.5 {
+                distance - track.length()
+            } else {
+                distance
+            };
+            let entry = ((approach + 28.) / 28.).clamp(0., 1.) as f32;
+            let exit = ((340. - approach) / 30.).clamp(0., 1.) as f32;
+            let flat = ((up.y - 0.997) / 0.0025).clamp(0., 1.);
+            (plane, if wet { entry * exit * flat } else { 0. }, None)
+        };
         Frame {
             street: night.then_some(self),
             era,
@@ -139,7 +157,8 @@ impl Street {
             straight: night && straight,
             plane,
             sky: if night { 1. - under * 0.66 } else { 1. },
-            mirror_weight: if wet { entry * exit * flat } else { 0. },
+            mirror_weight,
+            mirror_bounds,
         }
     }
 }
@@ -195,5 +214,44 @@ mod tests {
                 .mirror_weight
                 == 0.
         );
+    }
+    #[test]
+    fn modern_lake_enables_planar_reflection_near_lake() {
+        let track = Track::new(&rally::tuning::Table::load().unwrap().tuning().unwrap()).unwrap();
+        let street = Street::new(&track, &mut Models::default());
+        let race = crate::start::Start::load().unwrap().race().unwrap();
+        let (lake_at, lake_r, water_y) = street.lake;
+        let nearest = (0..200)
+            .map(|i| track.length() * i as f64 / 200.)
+            .min_by(|&a, &b| {
+                let pa = vec3(track.place(a, 0.).position);
+                let pb = vec3(track.place(b, 0.).position);
+                glam::Vec2::new(pa.x, pa.z)
+                    .distance(lake_at)
+                    .total_cmp(&glam::Vec2::new(pb.x, pb.z).distance(lake_at))
+            })
+            .unwrap();
+        let near_pos = vec3(track.place(nearest, 0.).position);
+        let car = Mat4::from_translation(near_pos);
+        let modern = street.frame(&track, nearest, car, race.car(), false, Era::Modern);
+        assert!(modern.mirror_weight > 0.5, "{}", modern.mirror_weight);
+        assert!(modern.mirror_bounds.is_some());
+        assert!(
+            modern
+                .plane
+                .dot(Vec4::new(lake_at.x, water_y, lake_at.y, 1.))
+                .abs()
+                < 0.001
+        );
+        let far_car = Mat4::from_translation(Vec3::new(
+            lake_at.x + lake_r + 300.,
+            water_y + 1.,
+            lake_at.y,
+        ));
+        let far = street.frame(&track, nearest, far_car, race.car(), false, Era::Modern);
+        assert_eq!(far.mirror_weight, 0.);
+        let ancient = street.frame(&track, nearest, car, race.car(), false, Era::Ancient);
+        assert_eq!(ancient.mirror_weight, 0.);
+        assert!(ancient.mirror_bounds.is_none());
     }
 }

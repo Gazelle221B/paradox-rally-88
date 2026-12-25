@@ -27,6 +27,31 @@ fn horizon(dir:vec3f)->vec3f{
 fn fog(color:vec3f,dir:vec3f,d:f32)->vec3f{
     return mix(color,horizon(dir),1.-exp(-max(d-15.,0.)*0.0022));
 }
+// Stephen Hill / BakingLab fitted ACES RRT+ODT (column-major matrices) with 1/0.6 exposure match.
+fn aces(color:vec3f)->vec3f{
+    let m_in=mat3x3f(
+        vec3f(0.59719,0.07600,0.02840),
+        vec3f(0.35458,0.90834,0.13383),
+        vec3f(0.04823,0.01566,0.83777)
+    );
+    let m_out=mat3x3f(
+        vec3f(1.60475,-0.10208,-0.00327),
+        vec3f(-0.53108,1.10813,-0.07276),
+        vec3f(-0.07367,-0.00605,1.07602)
+    );
+    let v=m_in*(max(color,vec3f(0.))/0.6);
+    let a=v*(v+0.0245786)-0.000090537;
+    let b=v*(0.983729*v+0.4329510)+0.238081;
+    return clamp(m_out*(a/b),vec3f(0.),vec3f(1.));
+}
+fn to_srgb(x:vec3f)->vec3f{
+    let c=clamp(x,vec3f(0.),vec3f(1.));
+    return select(1.055*pow(c,vec3f(1./2.4))-0.055,c*12.92,c<=vec3f(0.0031308));
+}
+fn from_srgb(x:vec3f)->vec3f{
+    let c=clamp(x,vec3f(0.),vec3f(1.));
+    return select(pow((c+0.055)/1.055,vec3f(2.4)),c/12.92,c<=vec3f(0.04045));
+}
 struct Quad{
     @builtin(position) pos:vec4f,
     @location(0) uv:vec2f,

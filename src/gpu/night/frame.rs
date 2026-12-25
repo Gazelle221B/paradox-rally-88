@@ -164,6 +164,7 @@ impl Uniform {
         look: &Look,
         frame: &Frame<'_>,
         settings: Settings,
+        mirror_active: bool,
         prev: Option<Mat4>,
     ) -> Self {
         let location = frame.car.w_axis.truncate();
@@ -235,7 +236,7 @@ impl Uniform {
             options: Vec4::new(
                 n as f32,
                 settings.cascades() as f32,
-                if settings.mirror {
+                if mirror_active {
                     frame.mirror_weight
                 } else {
                     0.
