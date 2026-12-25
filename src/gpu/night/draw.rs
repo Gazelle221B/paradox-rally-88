@@ -112,7 +112,14 @@ impl Draw<'_> {
         let d = self.camera.eye.distance(center) - radius;
         match self.pass {
             Pass::Shadow(index) => d < [19., 74., 260.][index as usize],
-            Pass::Mirror => d < 116. && self.camera.sees(center, radius + 9.),
+            Pass::Mirror => {
+                let reach = if self.frame.era == Era::Modern {
+                    260.
+                } else {
+                    116.
+                };
+                d < reach && self.camera.sees(center, radius + 9.)
+            }
             Pass::Live => false,
             // 霧の無い宇宙と、霧の薄い近未来では、道が途中で消えないようにする。
             Pass::Main => d < self.reach() && self.camera.sees(center, radius),
@@ -147,7 +154,10 @@ impl Draw<'_> {
             if self.pass == Pass::Live && kind != 1 {
                 continue;
             }
-            if self.pass == Pass::Mirror && !matches!(kind, 1 | 2) {
+            if self.pass == Pass::Mirror
+                && !(matches!(kind, 1 | 2)
+                    || (self.frame.era == Era::Modern && matches!(kind, 3 | 4)))
+            {
                 continue;
             }
             if matches!(kind, 2 | 3) && !self.near(part.center, part.radius) {

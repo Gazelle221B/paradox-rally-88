@@ -60,7 +60,11 @@ fn texel(v:Output)->vec4f{
  let fill=mix(vec3f(0.62,0.67,0.82),vec3f(0.83,0.84,0.85),day);
  var color=base.rgb*shadow*fill;
  let rim=pow(1.-max(dot(n,view),0.),3.)*m.rim;
- color+=base.rgb*rim*vec3f(0.30,0.40,0.62);
+ let rim_tint=mix(vec3f(0.32,0.46,0.72),vec3f(0.55,0.50,0.40),day);
+ color+=base.rgb*rim*rim_tint;
+ let sss_dir=normalize(light+n*0.45+vec3f(0.0001));
+ let sss=pow(max(dot(view,-sss_dir),0.),3.)*(1.-toon*0.55);
+ color+=base.rgb*sss*vec3f(0.14,0.07,0.05)*(0.45+0.55*day);
  var glow=vec3f(0.);
  for(var i=0u;i<min(u32(night.options.x),8u);i++){
    let lamp=night.lamps[i];

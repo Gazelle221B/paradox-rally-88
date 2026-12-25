@@ -3,21 +3,37 @@
 @group(1) @binding(1) var halo:texture_2d<f32>;
 fn sample_color(uv:vec2f)->vec3f{return textureSampleLevel(film,linear_sampler,uv,0.).rgb;}
 fn hot(uv:vec2f)->vec3f{
-    let col=sample_color(uv);
-    return col*smoothstep(0.9,2.4,dot(col,vec3f(0.3,0.6,0.1)));
+    let col=max(sample_color(uv),vec3f(0.));
+    let peak=max(col.r,max(col.g,col.b));
+    let threshold=1.0;
+    let knee=0.25;
+    let soft=clamp(peak-threshold+knee,0.,2.*knee);
+    let contrib=max(soft*soft/(4.*knee+0.0001),peak-threshold);
+    return col*(max(contrib,0.)/max(peak,0.0001));
 }
+fn karis(c:vec3f)->f32{return 1./(1.+dot(c,vec3f(0.2126,0.7152,0.0722)));}
 @fragment fn downsample(q:Quad)->@location(0) vec4f{
     let dx=g.size.zw;
     let uv=q.uv;
-    let col=hot(uv+dx)+hot(uv-dx)+hot(uv+vec2f(dx.x,-dx.y))+hot(uv+vec2f(-dx.x,dx.y));
-    return vec4f(col*0.25,1.);
+    let c0=hot(uv);
+    let c1=hot(uv+dx);
+    let c2=hot(uv-dx);
+    let c3=hot(uv+vec2f(dx.x,-dx.y));
+    let c4=hot(uv+vec2f(-dx.x,dx.y));
+    let w0=karis(c0)*0.25;
+    let w1=karis(c1)*0.1875;
+    let w2=karis(c2)*0.1875;
+    let w3=karis(c3)*0.1875;
+    let w4=karis(c4)*0.1875;
+    return vec4f((c0*w0+c1*w1+c2*w2+c3*w3+c4*w4)/max(w0+w1+w2+w3+w4,0.0001),1.);
 }
 fn wide(uv:vec2f,step:vec2f)->vec4f{
-    var c=sample_color(uv)*0.153;
-    c+=0.231*(sample_color(uv+step*1.43)+sample_color(uv-step*1.43));
-    c+=0.128*(sample_color(uv+step*3.35)+sample_color(uv-step*3.35));
-    c+=0.0502*(sample_color(uv+step*5.29)+sample_color(uv-step*5.29));
-    c+=0.0143*(sample_color(uv+step*7.21)+sample_color(uv-step*7.21));
+    var c=sample_color(uv)*0.156;
+    c+=0.172*(sample_color(uv+step*1.4)+sample_color(uv-step*1.4));
+    c+=0.122*(sample_color(uv+step*3.2)+sample_color(uv-step*3.2));
+    c+=0.072*(sample_color(uv+step*5.4)+sample_color(uv-step*5.4));
+    c+=0.036*(sample_color(uv+step*8.0)+sample_color(uv-step*8.0));
+    c+=0.020*(sample_color(uv+step*11.2)+sample_color(uv-step*11.2));
     return vec4f(c,1.);
 }
 @fragment fn blur_x(q:Quad)->@location(0) vec4f{return wide(q.uv,vec2f(4.*g.size.z,0.));}
@@ -42,9 +58,6 @@ fn antialias(uv:vec2f)->vec3f{
     let val=luma(fine);
     return mix(mid,select(fine,coarse,val<lo||val>hi),0.84);
 }
-fn aces(x:vec3f)->vec3f{
-    return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),vec3f(0.),vec3f(1.));
-}
 // 空のなだらかな色に、縞が出ないようにする細かい粒。
 fn grain(p:vec2f)->f32{return fract(52.982*fract(dot(p,vec2f(0.06711,0.00583))))-0.5;}
 @fragment fn film_fs(q:Quad)->@location(0) vec4f{
@@ -61,8 +74,8 @@ fn grain(p:vec2f)->f32{return fract(52.982*fract(dot(p,vec2f(0.06711,0.00583))))
     var c=(sharp+bloom*select(0.13,g.sun.w,g.sun.w>0.))*g.film.x*(1.-0.3*vignette);
     // 光の山は画面の縁に寄せ、路面と表示の明暗を保つ。
     c+=vec3f(0.32,0.69,0.95)*g.film.z*(0.15+vignette);
-    c=pow(aces(max(c,vec3f(0.))),vec3f(0.454545));
-    c=max(c+grain(q.pos.xy)/250.,vec3f(0.));
+    c=to_srgb(aces(max(c,vec3f(0.))));
+    c=clamp(c+grain(q.pos.xy)/250.,vec3f(0.),vec3f(1.));
     // 出力の形式が sRGB なら、書くときに GPU が変換するので、線形に戻して渡す。
-    return vec4f(select(c,pow(c,vec3f(2.2)),g.film.y>0.5),1.);
+    return vec4f(select(c,from_srgb(c),g.film.y>0.5),1.);
 }

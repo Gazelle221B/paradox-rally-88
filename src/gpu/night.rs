@@ -307,7 +307,10 @@ impl Night {
     ) -> Stats {
         let frame = picture.night.as_ref().unwrap();
         let t = &gpu.targets;
-        let mirror = frame.mirror_weight > 0. && self.settings.mirror;
+        let mirror_visible = frame
+            .mirror_bounds
+            .is_none_or(|(center, radius)| picture.camera.sees(center, radius));
+        let mirror = frame.mirror_weight > 0. && self.settings.mirror && mirror_visible;
         let blur = self.settings.blur;
         let (tex, geo) = self.extra_bytes();
         let mut stats = Stats {
@@ -364,6 +367,7 @@ impl Night {
             &self.look,
             frame,
             self.settings,
+            mirror,
             self.previous.filter(|_| !picture.photo).map(|(vp, _)| vp),
         );
         self.previous = Some((globals.vp, world));

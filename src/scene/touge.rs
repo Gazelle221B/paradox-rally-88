@@ -56,6 +56,15 @@ fn lake_site(track: &Track, spots: &[Spot]) -> (Vec2, f32) {
     (best.1, radius)
 }
 
+const LAKE_Y: f32 = GROUND - 0.12;
+
+/// 山の湖の中心、半径、水面高さ。平面反射に使う。
+pub(super) fn lake_plane(track: &Track) -> (Vec2, f32, f32) {
+    let spots = spots(track, ERA);
+    let (at, radius) = lake_site(track, &spots);
+    (at, radius, LAKE_Y)
+}
+
 /// 外を向く4角錐・角柱の側面(上下のふた無し)を足す。
 fn frustum(mesh: &mut Mesh, base: Vec3, low: f32, high: f32, tall: f32, paint: Paint) {
     let p = |k: usize, r: f32, y: f32| {
@@ -197,7 +206,7 @@ pub(super) fn land(track: &Track) -> Mesh {
 
     // 湖畔の直線の脇に広がる山の湖。
     const RING: usize = 32;
-    let water_y = GROUND - 0.12;
+    let water_y = LAKE_Y;
     let lake_paint = water([44, 112, 146]);
     for k in 0..RING {
         let edge = |idx: usize, r: f32| {
