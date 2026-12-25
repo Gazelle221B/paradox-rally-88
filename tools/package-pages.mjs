@@ -50,13 +50,13 @@ export function pathsOverlap(a, b) {
 }
 
 export async function packagePages({ dist = join(root, 'dist'), assets = join(root, 'local/pak'),
-  release = join(root, 'data/release.json'), output } = {}) {
+  release = join(root, 'data/release.json'), bgm, output } = {}) {
   if (!output) throw Error('新しい出力先を指定してください');
   dist = resolve(dist); assets = resolve(assets); output = resolve(output);
   await regular(dist, true);
   await regular(dirname(output), true);
   if (await lstat(output).catch(e => { if (e.code !== 'ENOENT') throw e; })) throw Error('出力先は既にあります');
-  for (const input of [dist, assets]) {
+  for (const input of [dist, assets, ...(bgm ? [resolve(bgm)] : [])]) {
     if (pathsOverlap(input, output)) throw Error('入力と出力が重なっています');
   }
   await regular(release);
@@ -128,14 +128,33 @@ export async function packagePages({ dist = join(root, 'dist'), assets = join(ro
   await emit('pages-start.js', true);
   await emit('pr88-sw.js', true, true);
   await emit('notices.txt', false, true);
-  const manifest = { v: 1, files: records, runtime };
+  const extra = [];
+  if (bgm) {
+    const bgmPath = resolve(bgm);
+    if (!bgmPath.toLowerCase().endsWith('.ogg')) throw Error('BGM は .ogg ファイルにしてください');
+    const approvedExtra = Array.isArray(rules.extra) ? rules.extra.find(row => row.name === 'bgm.ogg') : null;
+    if (!approvedExtra || !/^[a-f0-9]{64}$/.test(approvedExtra.sha256) ||
+        !Number.isSafeInteger(approvedExtra.bytes) || approvedExtra.bytes <= 0 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(approvedExtra.checked) || !/^#[1-9]\d*$/.test(approvedExtra.issue)) {
+      throw Error('data/release.json の extra で bgm.ogg の権利確認が必要です');
+    }
+    const stat = await regular(bgmPath);
+    if (stat.size <= 0 || stat.size > 6 * MB) throw Error('BGM の大きさが予算を超えました');
+    const bgmBytes = await readFile(bgmPath);
+    if (bgmBytes.length !== approvedExtra.bytes || hash(bgmBytes) !== approvedExtra.sha256) {
+      throw Error('bgm.ogg のハッシュか大きさが一致しません');
+    }
+    extra.push(add('bgm.ogg', bgmBytes, true));
+  }
+  const manifest = { v: 1, files: records, runtime, ...(extra.length ? { extra } : {}) };
   const manifestRecord = add('manifest.json', Buffer.from(JSON.stringify(manifest) + '\n'));
   let html = (await bytesAt(dist, 'index.html', 7 * MB)).toString('utf8');
   if (!html.includes('</head>')) throw Error('HTML の head がありません');
   for (const [old,next] of names) html = html.replaceAll('./' + old, './' + next);
   html = html.replace('</head>', '<meta name="pr88-manifest" content="./' + manifestRecord.file + '">\n</head>');
   add('index.html', Buffer.from(html), true);
-  const runtimeBytes = [...files].filter(([name]) => !name.startsWith('assets/')).reduce((sum,[,b]) => sum + b.length, 0);
+  const extraNames = new Set(extra.map(row => row.file));
+  const runtimeBytes = [...files].filter(([name]) => !name.startsWith('assets/') && !extraNames.has(name)).reduce((sum,[,b]) => sum + b.length, 0);
   const totalBytes = [...files.values()].reduce((sum,b) => sum + b.length, 0);
   const initialBytes = runtimeBytes + records.filter(r => r.initial).reduce((sum,r) => sum + r.bytes, 0);
   if (runtimeBytes > 7 * MB || initialBytes > 60 * MB || totalBytes > 700 * MB) throw Error('大きさの予算を超えました');
@@ -155,7 +174,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     const options = { output };
     while (args.length) {
       const key = args.shift();
-      if (!['--dist', '--assets', '--release'].includes(key) || !args.length) throw Error('不明な引数');
+      if (!['--dist', '--assets', '--release', '--bgm'].includes(key) || !args.length) throw Error('不明な引数');
       options[key.slice(2)] = args.shift();
     }
     const result = await packagePages(options);

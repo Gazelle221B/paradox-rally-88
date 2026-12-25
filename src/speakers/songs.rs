@@ -1,13 +1,18 @@
-//! Optional race songs. The first pair is ready before playback, and the others arrive later.
+//! Optional race songs. The first pair is ready before playback, and the others rotate within
+//! a bounded resident memory budget so WASM never exceeds its shared-memory cap.
 use rally::track::Era;
 use sound::{
     deck::Track,
     library::{LAPS, Library},
 };
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{
+    Arc, Mutex, OnceLock,
+    atomic::{AtomicU32, Ordering},
+};
 
 /// 先頭の5つは、時代ごとの1曲目。連結した過去車の印の楽器にも使う(`docs/features/music/design.md`)。
-const SONGS: [(&str, Era); 10] = [
+/// インデックス 0..10 の並びは既存と互換を保つ。10..27 は追加17曲。
+const SONGS: [(&str, Era); 27] = [
     ("eighties", Era::Y1980),
     ("ancient", Era::Ancient),
     ("nearfuture", Era::NearFuture),
@@ -18,11 +23,34 @@ const SONGS: [(&str, Era); 10] = [
     ("nearfuture-ja", Era::NearFuture),
     ("electroclash", Era::FarFuture),
     ("ukgarage", Era::Modern),
+    ("eighties-ja", Era::Y1980),
+    ("citypop", Era::Y1980),
+    ("citypop-ja", Era::Y1980),
+    ("aor", Era::Y1980),
+    ("aor-ja", Era::Y1980),
+    ("hinrg-ja", Era::Y1980),
+    ("synthwave", Era::NearFuture),
+    ("synthwave-ja", Era::NearFuture),
+    ("vaporwave", Era::NearFuture),
+    ("vaporwave-ja", Era::NearFuture),
+    ("eurobeat", Era::Modern),
+    ("futurefunk", Era::Modern),
+    ("jerseyclub", Era::Modern),
+    ("happyhardcore", Era::FarFuture),
+    ("ambientjungle", Era::FarFuture),
+    ("medieval", Era::Medieval),
+    ("earlymodern", Era::EarlyModern),
 ];
 /// 起動の前に読み終える曲の数。
+#[cfg(not(target_arch = "wasm32"))]
 const FIRST: usize = 2;
+/// メモリに同時に保持する復号済み曲数の上限(10曲で WASM 約 1.2 GB)。
+const MAX_RESIDENT: usize = 10;
+/// 常に保護する時代ごとの1曲目(スロット 0..5)。
+const CORE_PINNED: u32 = 0b1_1111;
 const MAX_BYTES: usize = 12_000_000;
 static LIBRARY: OnceLock<Arc<Library>> = OnceLock::new();
+static PROTECTED: AtomicU32 = AtomicU32::new(CORE_PINNED);
 static TROUBLE: Mutex<Option<String>> = Mutex::new(None);
 
 /// 過去車の時代の、印の楽器の番号。
@@ -39,6 +67,28 @@ pub(crate) fn motif(era: Era) -> usize {
 /// 読めた曲の印。曲が無ければ 0。
 pub(crate) fn loaded() -> u32 {
     LIBRARY.get().map_or(0, |songs| songs.loaded())
+}
+
+/// 復号が終わって常駐している曲数。
+pub(crate) fn loaded_count() -> u32 {
+    loaded().count_ones()
+}
+
+/// 現在のレースで使う5曲と時代代表5曲を LRU 退避から守る。
+pub(crate) fn protect(order: [u8; LAPS]) {
+    let mask = order.iter().fold(CORE_PINNED, |acc, &i| {
+        if usize::from(i) < 32 {
+            acc | (1u32 << i)
+        } else {
+            acc
+        }
+    });
+    PROTECTED.store(mask, Ordering::Release);
+}
+
+/// レース終了後は時代代表5曲だけを保護し、次レースの曲を退避できるようにする。
+pub(crate) fn unpin_race() {
+    PROTECTED.store(CORE_PINNED, Ordering::Release);
 }
 
 /// 5周ぶんの曲を選ぶ。`turn` は、何レース目か。同じ時代に戻った周は、別の曲にする。
@@ -80,7 +130,7 @@ fn failed(id: &str, reason: String) {
     trouble.get_or_insert(format!("{id}: {reason}"));
 }
 
-/// 実行ファイルの隣の `assets` から読む。残りの曲は、別のスレッドで読む。
+/// 実行ファイルの隣の `assets` から読む。残りの曲は、別のスレッドで上限数まで読む。
 #[cfg(not(target_arch = "wasm32"))]
 fn load() {
     use std::io::Read;
@@ -113,7 +163,7 @@ fn load() {
         }
     };
     if (0..FIRST).all(&read) {
-        std::thread::spawn(move || (FIRST..SONGS.len()).for_each(|i| _ = read(i)));
+        std::thread::spawn(move || (FIRST..MAX_RESIDENT).for_each(|i| _ = read(i)));
     }
 }
 
@@ -151,7 +201,7 @@ pub fn install(eighties: &[u8], ancient: &[u8]) -> Result<(), wasm_bindgen::JsEr
     Ok(())
 }
 
-/// 走っている間に届いた曲。計算のスレッドで展開するので、画面は止まらない。
+/// 走っている間に届いた曲。計算のスレッドで展開し、上限を超えたら古い曲から退避する。
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(js_name = speakersSong)]
 pub fn add(id: &str, bytes: Vec<u8>) -> Result<(), wasm_bindgen::JsError> {
@@ -163,11 +213,70 @@ pub fn add(id: &str, bytes: Vec<u8>) -> Result<(), wasm_bindgen::JsError> {
     rayon::spawn(move || {
         let _guard = DECODING.lock().unwrap_or_else(|e| e.into_inner());
         match decode(&bytes, SONGS[i].0) {
-            Ok(track) => _ = library().put(i, track),
+            Ok(track) => {
+                _ = library().put_lru(i, track, MAX_RESIDENT, || PROTECTED.load(Ordering::Acquire));
+            }
             Err(reason) => failed(SONGS[i].0, reason),
         }
     });
     Ok(())
+}
+
+/// ジュークボックス用。PCM に復号せず、メタ情報・口パク曲線・生の Ogg ステムだけを返す。
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(js_name = speakersUnpackJukebox)]
+pub fn unpack_jukebox(bytes: &[u8]) -> Result<js_sys::Object, wasm_bindgen::JsError> {
+    use js_sys::{Object, Reflect, Uint8Array};
+    use wasm_bindgen::JsValue;
+    let err = |e: String| wasm_bindgen::JsError::new(&e);
+    if bytes.len() > MAX_BYTES {
+        return Err(err("song pack exceeds its budget".into()));
+    }
+    let pak = pak::Pak::parse(bytes).map_err(err)?;
+    let meta_bytes = pak
+        .read(
+            pak.find("song.json")
+                .ok_or_else(|| err("missing song.json".into()))?,
+        )
+        .map_err(err)?;
+    let meta = sound::deck::SongMeta::parse(&meta_bytes).map_err(err)?;
+    let meta_str = std::str::from_utf8(&meta_bytes).map_err(|e| err(e.to_string()))?;
+    let level_bytes = pak
+        .read(
+            pak.find("vocal-level")
+                .ok_or_else(|| err("missing vocal-level".into()))?,
+        )
+        .map_err(err)?;
+    let levels: Vec<u8> = serde_json::from_slice(&level_bytes).map_err(|e| err(e.to_string()))?;
+    let stems = Object::new();
+    for role in meta.stems.keys() {
+        let name = format!("{role}.ogg");
+        let raw = pak
+            .read(
+                pak.find(&name)
+                    .ok_or_else(|| err(format!("missing {name}")))?,
+            )
+            .map_err(err)?;
+        let arr = Uint8Array::from(raw.as_slice());
+        Reflect::set(&stems, &JsValue::from_str(role), &arr)
+            .map_err(|_| err("failed to attach stem".into()))?;
+    }
+    let out = Object::new();
+    Reflect::set(
+        &out,
+        &JsValue::from_str("meta"),
+        &JsValue::from_str(meta_str),
+    )
+    .map_err(|_| err("failed to attach meta".into()))?;
+    Reflect::set(
+        &out,
+        &JsValue::from_str("vocalLevel"),
+        &Uint8Array::from(levels.as_slice()),
+    )
+    .map_err(|_| err("failed to attach vocalLevel".into()))?;
+    Reflect::set(&out, &JsValue::from_str("stems"), &stems)
+        .map_err(|_| err("failed to attach stems".into()))?;
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -193,6 +302,18 @@ mod tests {
             assert!([a, b].iter().all(|&i| SONGS[usize::from(i)].1 == era));
         }
         assert_eq!(plan(0x3ff, 2, TOUR), first);
+    }
+
+    #[test]
+    fn all_25_active_songs_are_selected_across_turns() {
+        let all_active = (1u32 << 25) - 1;
+        let mut seen = 0u32;
+        for turn in 0..8 {
+            for i in plan(all_active, turn, TOUR) {
+                seen |= 1u32 << i;
+            }
+        }
+        assert_eq!(seen, all_active);
     }
 
     #[test]

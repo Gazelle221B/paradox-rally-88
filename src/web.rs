@@ -252,4 +252,20 @@ impl Game {
         let v = serde_json::from_str(value).map_err(fail)?;
         self.play.menu_action(name, v).map_err(fail)
     }
+    #[allow(clippy::too_many_arguments)]
+    pub fn jukebox_state(
+        &mut self,
+        active: bool,
+        era: &str,
+        beat_phase: f32,
+        beat_index: u32,
+        mouth: f32,
+        viseme: u8,
+        energy: f32,
+        playing: bool,
+    ) {
+        self.play.set_jukebox(
+            active, era, beat_phase, beat_index, mouth, viseme, energy, playing,
+        );
+    }
 }

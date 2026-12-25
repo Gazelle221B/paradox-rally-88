@@ -150,25 +150,36 @@ struct Joints {
 
 fn joints(p: Pose) -> Joints {
     let lean = p.lean.clamp(0., 1.);
+    let d = p.dance.clamp(0., 1.);
+    let energy = 0.55 + 0.45 * p.energy.clamp(0., 1.);
     let wave = (p.beat * std::f32::consts::TAU).sin();
+    let sway = (((p.beat_index % 2) as f32 + p.beat) * std::f32::consts::PI).sin() * d * energy;
     let compact = if p.compact { 0.55 } else { 1. };
     let rise = ((lean - 0.48) / 0.52).max(0.);
-    let nod = if p.links == 0 { 0. } else { wave * 0.009 };
-    let root = at(Vec3::new(
-        0.36 + lean * 0.52 * compact,
-        0.78 + rise * 0.26 * compact + nod,
-        0.20,
-    )) * Mat4::from_rotation_z(-lean * 0.42);
-    let looking = match p.links {
-        0 => 0.12,
-        1 => -1.3,
-        _ => -1.9,
+    let nod = if p.links == 0 {
+        0.
+    } else {
+        wave * (0.009 + 0.025 * d * energy)
     };
-    let yaw = looking + (-2.65 - looking) * p.turn.clamp(0., 1.) * lean;
+    let root = at(Vec3::new(
+        0.36 + lean * 0.52 * compact + sway * 0.03,
+        0.78 + rise * 0.26 * compact + nod.abs() * (1. + 1.5 * d),
+        0.20,
+    )) * Mat4::from_rotation_z(-lean * 0.42 + sway * 0.14);
+    let looking = if d > 0.001 {
+        -2.55
+    } else {
+        match p.links {
+            0 => 0.12,
+            1 => -1.3,
+            _ => -1.9,
+        }
+    };
+    let yaw = looking + (-2.65 - looking) * p.turn.clamp(0., 1.) * lean + sway * 0.18;
     let pitch = if p.links == 0 {
         -0.38
     } else {
-        0.045 + nod * 6.
+        0.045 + nod * (6. + 8. * d)
     };
     let head = root
         * at(Vec3::new(0., 0.25 + rise * 0.035, 0.))
@@ -184,14 +195,14 @@ fn joints(p: Pose) -> Joints {
             local(Vec3::new(0.13, 0.08, 0.)),
         ],
         elbow: [
-            local(Vec3::new(-0.16, -0.08, -0.09)),
+            local(Vec3::new(-0.16, -0.08 + 0.12 * d, -0.09)),
             local(Vec3::new(0.20 + 0.07 * lift, -0.06 + 0.25 * lift, -0.045)),
         ],
         hand: [
-            local(Vec3::new(-0.09, -0.035, -0.22)),
+            local(Vec3::new(-0.09, -0.035 + (0.16 + sway * 0.08) * d, -0.22)),
             local(Vec3::new(
                 0.18 + 0.09 * lift,
-                -0.13 + (0.48 + wave * 0.045) * lift,
+                -0.13 + (0.48 + wave * (0.045 + 0.09 * d * energy)) * lift,
                 -0.13,
             )),
         ],
@@ -370,6 +381,9 @@ mod tests {
                         lean: step as f32 / 20.,
                         links,
                         beat: step as f32 / 20.,
+                        beat_index: step,
+                        dance: 0.,
+                        energy: 0.,
                         turn: step as f32 / 20.,
                         mouth: step as f32 / 20.,
                         viseme: 0,

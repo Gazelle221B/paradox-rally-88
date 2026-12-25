@@ -27,6 +27,33 @@ use rally::track::Era;
 /// 影を集める中心を、車から前へずらす長さ(m)。
 const SHADE_AHEAD: f32 = 22.;
 
+#[derive(Clone, Copy, Debug)]
+struct JukeboxState {
+    active: bool,
+    era: Era,
+    beat_phase: f32,
+    beat_index: u32,
+    mouth: f32,
+    viseme: u8,
+    energy: f32,
+    playing: bool,
+}
+
+impl Default for JukeboxState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            era: Era::Y1980,
+            beat_phase: 0.,
+            beat_index: 0,
+            mouth: 0.,
+            viseme: 5,
+            energy: 0.,
+            playing: false,
+        }
+    }
+}
+
 pub struct Play {
     drive: Drive,
     course: Course,
@@ -35,6 +62,8 @@ pub struct Play {
     rain: Rain,
     detailed: bool,
     dom_menu: bool,
+    jukebox: JukeboxState,
+    jukebox_dt: f32,
     rider: Option<passenger::Rider>,
     basalt: Option<crate::scene::basalt::Field>,
     props: Vec<crate::scene::basalt::Prop>,
@@ -69,6 +98,8 @@ impl Play {
             rain: Rain::new(models),
             detailed: false,
             dom_menu: false,
+            jukebox: JukeboxState::default(),
+            jukebox_dt: 0.,
             rider: None,
             basalt: None,
             props: Vec::new(),
@@ -115,10 +146,71 @@ impl Play {
     }
 
     pub fn advance(&mut self, dt: f32) {
+        if self.jukebox.active {
+            let step = if dt.is_finite() {
+                dt.clamp(0., 0.25)
+            } else {
+                0.
+            };
+            self.drive.elapsed += step;
+            self.drive.show.clock += f64::from(step);
+            self.drive.show.sheets.tick(step);
+            self.jukebox_dt = step;
+            return;
+        }
         if self.drive.start.visual.photo.is_none() {
             self.drive.advance(dt);
         } else {
             self.photo.advance(dt);
+        }
+    }
+    pub fn jukebox_active(&self) -> bool {
+        self.jukebox.active
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_jukebox(
+        &mut self,
+        active: bool,
+        era: &str,
+        beat_phase: f32,
+        beat_index: u32,
+        mouth: f32,
+        viseme: u8,
+        energy: f32,
+        playing: bool,
+    ) {
+        let mapped = match era {
+            "ancient" | "medieval" => Era::Ancient,
+            "nearfut" => Era::NearFuture,
+            "modern" | "earlymodern" => Era::Modern,
+            "farfut" => Era::FarFuture,
+            _ => Era::Y1980,
+        };
+        let was_active = self.jukebox.active;
+        self.jukebox = JukeboxState {
+            active,
+            era: mapped,
+            beat_phase: if beat_phase.is_finite() {
+                beat_phase.rem_euclid(1.)
+            } else {
+                0.
+            },
+            beat_index,
+            mouth: if mouth.is_finite() {
+                mouth.clamp(0., 1.)
+            } else {
+                0.
+            },
+            viseme: viseme.min(19),
+            energy: if energy.is_finite() {
+                energy.clamp(0., 1.)
+            } else {
+                0.
+            },
+            playing,
+        };
+        if active && !was_active {
+            self.drive.blur();
         }
     }
     pub fn enable_night(&mut self) {
@@ -202,6 +294,9 @@ impl Play {
     }
 
     pub fn picture(&mut self, aspect: f32) -> Picture<'_> {
+        if self.jukebox.active {
+            return self.jukebox_picture(aspect);
+        }
         let overlay_menu = self.dom_menu && self.menu_state() != 0;
         let track = self.drive.race.track();
         let mut ride = self.drive.ride();
@@ -366,6 +461,130 @@ impl Play {
             focus,
             time: self.drive.elapsed,
             flash: self.drive.flash.strength(self.drive.elapsed, hud.gentle),
+            stage: &self.stage,
+        }
+    }
+
+    fn jukebox_picture(&mut self, aspect: f32) -> Picture<'_> {
+        let jb = self.jukebox;
+        let gentle = self.drive.start.gentle;
+        let track = self.drive.race.track();
+        let s = match jb.era {
+            Era::Y1980 => 900.0,
+            Era::Modern => 80.0,
+            _ => 400.0,
+        };
+        let ride = crate::scene::car::Ride {
+            s,
+            ..Default::default()
+        };
+        let car = ride.pose(track);
+        let beat_angle = jb.beat_phase * std::f32::consts::TAU;
+        let half_angle = ((jb.beat_index % 2) as f32 + jb.beat_phase) * std::f32::consts::PI;
+        let active_motion = if jb.playing && !gentle {
+            0.5 + 0.5 * jb.energy
+        } else {
+            0.
+        };
+        let sway_x = half_angle.sin() * 0.08 * active_motion;
+        let sway_y = beat_angle.sin().abs() * 0.03 * active_motion;
+        let beat_zoom = beat_angle.sin().abs() * 1.4 * active_motion;
+        let eye = car.transform_point3(Vec3::new(2.15 + sway_x, 1.42 + sway_y, -2.35));
+        let aim = car.transform_point3(Vec3::new(1.22, 1.05, 0.08));
+        let up = car.transform_vector3(Vec3::Y).normalize();
+        let camera = Camera::new(eye, aim, up, 40. - beat_zoom, aspect);
+        let pose = crate::buddy::Pose {
+            lean: 1.0,
+            links: 4,
+            beat: jb.beat_phase,
+            beat_index: jb.beat_index,
+            dance: if jb.playing { 1.0 } else { 0.25 },
+            energy: jb.energy,
+            turn: 0.,
+            mouth: jb.mouth,
+            viseme: jb.viseme,
+            startled: false,
+            blink: (self.drive.show.clock + 0.4) % 3.7 < 0.10,
+            ancient: jb.era == Era::Ancient,
+            compact: false,
+        };
+        self.props.clear();
+        if jb.era == Era::Ancient
+            && let Some(field) = &self.basalt
+        {
+            field.visible(
+                &camera,
+                self.drive.elapsed,
+                self.drive.start.visual.light,
+                &mut self.props,
+            );
+        }
+        if let Some(rider) = &mut self.rider {
+            rider.apply_jukebox(self.jukebox_dt, pose, self.drive.elapsed);
+        }
+        let night = self.detailed.then(|| {
+            let mut frame = self
+                .street
+                .frame(track, s, car, self.drive.race.car(), true, jb.era);
+            frame.props = &self.props;
+            frame.volcanic = self.basalt.is_some() && jb.era == Era::Ancient;
+            if jb.era == Era::NearFuture {
+                frame.lights = &self.skyway.lights;
+            }
+            frame.rainbow = if jb.playing && !gentle {
+                0.55 * jb.energy
+            } else {
+                0.
+            };
+            frame
+        });
+        let focus = car.transform_point3(Vec3::NEG_Z * 4.);
+        self.stage.clear();
+        self.course.place(jb.era, &camera, focus, &mut self.stage);
+        if jb.era == Era::NearFuture {
+            self.skyway.place(&mut self.stage);
+            let ahead = -car.z_axis.truncate();
+            let drops = if self.drive.start.visual.light {
+                160
+            } else if gentle {
+                220
+            } else {
+                520
+            };
+            self.rain.place(
+                camera.eye,
+                ahead,
+                self.drive.elapsed,
+                drops,
+                &mut self.stage,
+            );
+        }
+        if let Some(frame) = &night {
+            if let Some(street) = frame.street {
+                street.place(&mut self.stage);
+            }
+            self.stage.kind = 1.;
+            if self.rider.is_none() {
+                self.doll.rider(&mut self.stage, car, pose);
+            }
+            self.stage.kind = 0.;
+        } else {
+            self.stage.place(self.cars[1], car);
+            self.doll.place(&mut self.stage, car, pose);
+        }
+        let mut hud = self.drive.hud();
+        hud.overlay_menu = true;
+        Picture {
+            night,
+            warp: None,
+            rider: self.rider.as_ref().map(|r| &r.animation),
+            photo: false,
+            live: None,
+            hud,
+            camera,
+            focus,
+            time: self.drive.elapsed,
+            flash: 0.,
             stage: &self.stage,
         }
     }

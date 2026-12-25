@@ -205,8 +205,13 @@ impl Animator {
         let ease = if reset { 1. } else { 1. - (-dt / 0.06).exp() };
         self.shock += (f32::from(u8::from(p.startled)) - self.shock) * ease;
         self.groove += (f32::from(p.links.min(4)) - self.groove) * ease;
-        self.root =
-            Mat4::from_translation(Vec3::new(lean * 0.26, lean * 0.22, 0.)) * self.placement;
+        let d = p.dance.clamp(0., 1.);
+        let energy = 0.55 + 0.45 * p.energy.clamp(0., 1.);
+        let beat_angle = p.beat * std::f32::consts::TAU;
+        let half_angle = ((p.beat_index % 2) as f32 + p.beat) * std::f32::consts::PI;
+        let bounce = beat_angle.sin().abs() * 0.032 * d * energy;
+        self.root = Mat4::from_translation(Vec3::new(lean * 0.26, lean * 0.22 + bounce, 0.))
+            * self.placement;
         self.local.copy_from_slice(&self.rest);
         worlds(&self.order, &b.rig, &self.local, &mut self.world, self.root);
         self.turn(b, "leftUpperLeg", Quat::from_rotation_x(2.2));
@@ -215,39 +220,55 @@ impl Animator {
         self.turn(b, "rightLowerLeg", Quat::from_rotation_x(-1.38));
         self.turn(b, "leftFoot", Quat::from_rotation_x(-0.82));
         self.turn(b, "rightFoot", Quat::from_rotation_x(-0.82));
-        let bob = (p.beat * std::f32::consts::TAU).sin() * 0.025 * self.groove;
+        let bob = beat_angle.sin() * 0.025 * self.groove;
+        let sway = half_angle.sin() * 0.16 * d * energy;
+        let nod = beat_angle.cos() * 0.07 * d * energy;
         self.turn(
             b,
             "spine",
-            Quat::from_rotation_z(-lean * 0.40 + bob) * Quat::from_rotation_x(0.10),
+            Quat::from_rotation_z(-lean * 0.40 + bob + sway) * Quat::from_rotation_x(0.10 + nod),
         );
         // 前は -Z、右は +X。座っている間は両手をひざへ。窓の外へ出切るころに、右手を振り上げる。
         let raise = ((lean - 0.45) / 0.55).clamp(0., 1.);
         let raise = raise * raise * (3. - 2. * raise);
-        let wave = (p.beat * std::f32::consts::TAU).sin() * raise;
+        let wave = beat_angle.sin() * raise;
+        let groove_wave = half_angle.sin() * d * energy;
         self.turn(
             b,
             "leftUpperArm",
-            Quat::from_rotation_x(0.38) * Quat::from_rotation_z(1.2),
+            Quat::from_rotation_x(0.32 + 0.22 * d * energy)
+                * Quat::from_rotation_z(1.18 - 0.16 * d + groove_wave * 0.14),
         );
         self.turn(
             b,
             "rightUpperArm",
-            Quat::from_rotation_x(0.38 * (1. - raise))
-                * Quat::from_rotation_z(-1.2 + raise * 2.1 + wave * 0.12),
+            Quat::from_rotation_x(0.38 * (1. - raise) + 0.14 * d * beat_angle.cos())
+                * Quat::from_rotation_z(-1.2 + raise * 2.1 + wave * (0.12 + 0.14 * d * energy)),
         );
-        self.turn(b, "leftLowerArm", Quat::from_rotation_x(1.15));
+        self.turn(
+            b,
+            "leftLowerArm",
+            Quat::from_rotation_x(1.15 + 0.28 * d) * Quat::from_rotation_z(-groove_wave * 0.24),
+        );
         self.turn(
             b,
             "rightLowerArm",
-            Quat::from_rotation_z(raise * 0.35 + wave * 0.28)
-                * Quat::from_rotation_x(1.15 * (1. - raise)),
+            Quat::from_rotation_z(raise * 0.35 + wave * (0.28 + 0.22 * d * energy))
+                * Quat::from_rotation_x(1.15 * (1. - raise) - 0.22 * d),
         );
+        let head_yaw = if d > 0.001 {
+            -0.52 * d - p.turn.clamp(-1., 1.) * 0.8 * (1. - d) + half_angle.sin() * 0.14 * d
+        } else {
+            -p.turn.clamp(-1., 1.) * 0.8
+        };
+        let head_pitch = 0.06 - 0.21 * self.shock + (-0.08 + beat_angle.sin() * 0.14 * energy) * d;
+        let head_roll = half_angle.sin() * 0.12 * d;
         self.turn(
             b,
             "head",
-            Quat::from_rotation_y(-p.turn.clamp(-1., 1.) * 0.8)
-                * Quat::from_rotation_x(0.06 - 0.21 * self.shock),
+            Quat::from_rotation_y(head_yaw)
+                * Quat::from_rotation_x(head_pitch)
+                * Quat::from_rotation_z(head_roll),
         );
         if reset {
             self.push = Vec3::ZERO;
@@ -282,6 +303,14 @@ impl Animator {
         };
         self.expression(b, "blink", lids);
         self.expression(b, "surprised", self.shock);
+        if d > 0.001 {
+            let smile = ["happy", "joy", "fun"]
+                .into_iter()
+                .find(|k| b.rig.expressions.contains_key(*k));
+            if let Some(name) = smile {
+                self.expression(b, name, 0.55 * d * (1. - lids));
+            }
+        }
         self.last = p;
     }
     fn expression(&mut self, b: &Buddy, name: &str, weight: f32) {

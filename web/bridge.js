@@ -2,11 +2,12 @@
 import init, { Boot, initThreadPool } from './pkg/pr88.js';
 import * as wasm from './pkg/pr88.js';
 import { audioSwitch } from './audio.js';
-import { loadMoreSongs, loadSongs } from './songs.js';
+import { loadMoreSongs, loadSongs, rotateRaceSongs } from './songs.js';
 import { loadNight, renderSize } from './night.js';
 import { readPad } from './pad.js';
 import { openSave } from './save.js';
 import { mountMenu } from './menu.js';
+import { mountJukebox } from './jukebox.js';
 import text from '../data/text/ja.json';
 import credits from '../data/credits.json';
 
@@ -63,18 +64,92 @@ export async function play(fail) {
   };
 
   let menu, menuPhase = -1, menuPadHeld = false;
+  let rotationWave = 1, racesFinished = 0, countedThisFinish = false, rotatedThisFinish = false, rotateTimer = null, moreRequested = false;
+  const held = new Set();
   const emptyPad = new Float32Array();
+  let jukebox;
+  const ensureMoreSongs = () => {
+    if (moreRequested || !songs.ids.length) return;
+    moreRequested = true;
+    void loadMoreSongs(wasm, { progress: more => { songs.more = more; } }).then(more => {
+      rotationWave = (more.rotation ?? 0) + 1;
+    });
+  };
+  const triggerRotation = () => {
+    if (!songs.ids.length || !moreRequested) return;
+    void rotateRaceSongs(wasm, rotationWave++).then(res => {
+      if (songs.more) songs.more.rotated = res;
+    });
+  };
   const updateMenu = () => {
     if (!menu) return;
+    if (jukebox?.active) return;
     const phase = game.menu_state();
-    if (phase !== menuPhase) { menuPhase = phase; menu.update(JSON.parse(game.menu_view())); }
+    if (phase !== menuPhase) {
+      const prev = menuPhase;
+      menuPhase = phase;
+      const view = JSON.parse(game.menu_view());
+      menu.update(view);
+      if (phase === 3 && !rotatedThisFinish) {
+        if (!countedThisFinish) {
+          countedThisFinish = true;
+          racesFinished++;
+        }
+        if (racesFinished % 2 === 0) {
+          clearTimeout(rotateTimer);
+          rotateTimer = setTimeout(() => {
+            rotateTimer = null;
+            if (!rotatedThisFinish && !jukebox?.active && game.menu_state() === 3) {
+              rotatedThisFinish = true;
+              triggerRotation();
+            }
+          }, 2500);
+        } else {
+          rotatedThisFinish = true;
+        }
+      } else if (phase === 1 && prev === 3 && !rotatedThisFinish) {
+        clearTimeout(rotateTimer);
+        rotateTimer = null;
+        rotatedThisFinish = true;
+        triggerRotation();
+      } else if (phase === 0) {
+        clearTimeout(rotateTimer);
+        rotateTimer = null;
+        countedThisFinish = false;
+        rotatedThisFinish = false;
+      }
+    }
   };
+  jukebox = mountJukebox({
+    wasm,
+    getGentle: () => {
+      try { return Boolean(JSON.parse(game.menu_view()).gentle); } catch { return false; }
+    },
+    onOpen: () => {
+      sound.rest();
+      for (const code of held) game.key(code, false);
+      held.clear();
+      game.jukebox_state(true, 'y1980', 0, 0, 0, 5, 0, false);
+      menuPhase = -1;
+      menu?.update({ phase: 'jukebox', paused: false });
+    },
+    onClose: () => {
+      game.jukebox_state(false, 'y1980', 0, 0, 0, 5, 0, false);
+      ensureMoreSongs();
+      menuPhase = -1;
+      updateMenu();
+    },
+  });
   // Photo views and instrumented trials keep their existing input surface.
   const menusEnabled = !photo && (params.get('menu') === '1' || (!params.has('instrument') && !params.has('dev') && !params.has('scene') && !params.has('pilot') && !params.has('measure')));
   if (menusEnabled) {
     game.use_menu();
     menu = mountMenu({ text, credits, initialSettings: JSON.parse(game.menu_view()), action: (name, value) => {
       try {
+        if (name === 'jukebox') {
+          jukebox.open(params.get('track') ?? undefined);
+          return;
+        }
         if (['begin', 'resume', 'retry'].includes(name)) wake();
         for (const code of held) game.key(code, false);
         held.clear();
@@ -85,12 +160,16 @@ export async function play(fail) {
     }});
     updateMenu();
   }
+  if (!photo && params.get('jukebox') === '1') {
+    jukebox.open(params.get('track') ?? undefined);
+  }
 
   // 起動を待つ間に窓の大きさが変わっていても、最初のフレームで合わせる。
   let resized = true;
   addEventListener('resize', () => { resized = true; });
 
   const key = (event, down) => {
+    if (jukebox?.active) return;
     // ほかの操作中に押したキーを奪わない。修飾キーが後から押された場合も、離した通知は通す。
     if (down && (event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
       (event.target.closest?.('input, textarea, select, button, [contenteditable]') && !(event.code === 'KeyW' && menu?.active && !document.getElementById('race-menu')?.dataset.sheet)))) return;
@@ -107,7 +186,6 @@ export async function play(fail) {
       event.preventDefault();
     }
   };
-  const held = new Set();
   addEventListener('keydown', event => key(event, true));
   addEventListener('keyup', event => key(event, false));
   if (__DEV__ && photo) {
@@ -134,7 +212,7 @@ export async function play(fail) {
       game.orbit(0, 0, -e.deltaY * scale);
     }, { passive: false });
   } else {
-    canvas.addEventListener('click', () => { wake(); game.begin(); });
+    canvas.addEventListener('click', () => { if (!jukebox?.active) { wake(); game.begin(); } });
   }
   let last;
   let connected = false, startHeld = false, waitForRelease = false;
@@ -148,7 +226,7 @@ export async function play(fail) {
   };
   addEventListener('blur', leave);
   addEventListener('pagehide', event => {
-    if (!event.persisted) { sound.close(); save.close(); }
+    if (!event.persisted) { jukebox?.destroy(); sound.close(); save.close(); }
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) leave();
@@ -160,6 +238,7 @@ export async function play(fail) {
     audioState: sound.state,
     audioFailure: sound.trouble,
     songs,
+    jukeboxActive: Boolean(jukebox?.active),
     visualLoad: night.state,
     ...sound.timing(),
     wasmBytes: memory.buffer.byteLength,
@@ -202,24 +281,31 @@ export async function play(fail) {
           if (menu?.active) pad.buttons[0] = 0;
         } else waitForRelease = false;
       }
-      const menuConsumed = menu?.poll(pad) ?? false;
-      if (menuConsumed && pad && [0, 1, 9].some(i => pad.buttons[i] > .5)) menuPadHeld = true;
-      if (menuPadHeld && (!pad || [0, 1, 9].every(i => !(pad.buttons[i] > .5)))) menuPadHeld = false;
-      if (menuConsumed || menuPadHeld) game.pad(emptyPad, emptyPad);
-      else if (pad) {
-        if (pad.buttons[9] > 0.5 && !startHeld) wake();
-        game.pad(pad.axes, pad.buttons);
+      if (jukebox?.active) {
+        jukebox.poll(pad);
+        const jb = jukebox.tick(now);
+        game.jukebox_state(jb.active, jb.era, jb.beatPhase, jb.beatIndex, jb.mouth, jb.viseme, jb.energy, jb.playing);
+        game.pad(emptyPad, emptyPad);
+      } else {
+        const menuConsumed = menu?.poll(pad) ?? false;
+        if (menuConsumed && pad && [0, 1, 9].some(i => pad.buttons[i] > .5)) menuPadHeld = true;
+        if (menuPadHeld && (!pad || [0, 1, 9].every(i => !(pad.buttons[i] > .5)))) menuPadHeld = false;
+        if (menuConsumed || menuPadHeld) game.pad(emptyPad, emptyPad);
+        else if (pad) {
+          if (pad.buttons[9] > 0.5 && !startHeld) wake();
+          game.pad(pad.axes, pad.buttons);
+        }
+        else if (connected) game.pad(new Float32Array(), new Float32Array());
+        startHeld = (pad?.buttons[9] ?? 0) > 0.5;
+        connected = pad !== null;
+        sound.sync();
       }
-      else if (connected) game.pad(new Float32Array(), new Float32Array());
-      startHeld = (pad?.buttons[9] ?? 0) > 0.5;
-      connected = pad !== null;
-      sound.sync();
       const flags = game.frame(Math.max(0, now - (last ?? now)) / 1000);
       if (shown && !requestedDetail) {
         requestedDetail = true;
         // 残りの曲は、詳細な絵のあとで1曲ずつ。最初の2曲が無ければ、拍の音のまま。
         void night.upgrade().catch(error => notify(String(error.message ?? error))).then(() => {
-          if (songs.ids.length) return loadMoreSongs(wasm, { progress: more => { songs.more = more; } });
+          if (!jukebox?.active) ensureMoreSongs();
         });
       }
       if (flags & 1) {

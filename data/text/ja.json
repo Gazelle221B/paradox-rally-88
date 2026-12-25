@@ -11,6 +11,7 @@
   },
   "menu": {
     "start": "スタート",
+    "jukebox": "ジュークボックス (全27曲)",
     "settings": "設定",
     "credits": "クレジット",
     "back": "戻る",
