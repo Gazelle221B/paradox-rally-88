@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { analyze, quantile } from './measure-m1.mjs';
 
-async function firstFile(directory) {
+// 測定した順に並べる。
+export async function reportFiles(directory) {
   let files;
   try {
     files = await readdir(directory);
   } catch (error) {
-    if (error.code === 'ENOENT') return null;
+    if (error.code === 'ENOENT') return [];
     throw error;
   }
   const reports = [];
@@ -22,7 +23,7 @@ async function firstFile(directory) {
     else if (file.endsWith('.json')) throw Error('計測ファイルの元の名前を確認してください ' + file);
   }
   reports.sort((a, b) => a.time === b.time ? a.serial - b.serial : a.time < b.time ? -1 : 1);
-  return reports[0]?.file ?? null;
+  return reports.map(r => r.file);
 }
 
 export async function study(root) {
@@ -30,7 +31,7 @@ export async function study(root) {
   const seen = new Set();
   for (let id = 1; id <= 5; id++) {
     const dir = join(root, String(id), 'reports');
-    const file = await firstFile(dir);
+    const [file] = await reportFiles(dir);
     if (!file) {
       players.push({ id, status: '未測定' });
       continue;
