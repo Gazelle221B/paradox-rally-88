@@ -155,13 +155,17 @@ pub fn install(eighties: &[u8], ancient: &[u8]) -> Result<(), wasm_bindgen::JsEr
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(js_name = speakersSong)]
 pub fn add(id: &str, bytes: Vec<u8>) -> Result<(), wasm_bindgen::JsError> {
+    static DECODING: Mutex<()> = Mutex::new(());
     let i = SONGS
         .iter()
         .position(|(name, _)| *name == id)
         .ok_or_else(|| wasm_bindgen::JsError::new("unknown song"))?;
-    rayon::spawn(move || match decode(&bytes, SONGS[i].0) {
-        Ok(track) => _ = library().put(i, track),
-        Err(reason) => failed(SONGS[i].0, reason),
+    rayon::spawn(move || {
+        let _guard = DECODING.lock().unwrap_or_else(|e| e.into_inner());
+        match decode(&bytes, SONGS[i].0) {
+            Ok(track) => _ = library().put(i, track),
+            Err(reason) => failed(SONGS[i].0, reason),
+        }
     });
     Ok(())
 }

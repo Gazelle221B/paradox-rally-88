@@ -302,7 +302,8 @@ impl Clip {
         }
         const MAX_VORBIS_PAD: u64 = 8192;
         let serial = reader.stream_serial();
-        let mut samples = Vec::new();
+        let cap = (final_frame as usize + MAX_VORBIS_PAD as usize) * channels;
+        let mut samples = Vec::with_capacity(cap);
         loop {
             let first_page = reader.get_last_absgp().is_none();
             let Some(mut packet) = reader.read_dec_packet_itl().map_err(|e| e.to_string())? else {
