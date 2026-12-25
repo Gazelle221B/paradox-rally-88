@@ -51,7 +51,14 @@ impl Rider {
         self.last = Some((now, pos, vel, phase));
     }
 
-    pub(super) fn apply_jukebox(&mut self, dt: f32, pose: Pose, now: f32) {
+    pub(super) fn apply_jukebox(
+        &mut self,
+        dt: f32,
+        pose: Pose,
+        now: f32,
+        speed: f32,
+        lateral_accel: f32,
+    ) {
         let reset = self.last.is_none();
         let step = if reset {
             0.
@@ -63,9 +70,15 @@ impl Rider {
         let half_angle = ((pose.beat_index % 2) as f32 + pose.beat) * std::f32::consts::PI;
         let d = pose.dance.clamp(0., 1.);
         let energy = 0.55 + 0.45 * pose.energy.clamp(0., 1.);
-        let sway =
+        let groove =
             Vec3::new(half_angle.cos() * 4.5, (beat_angle * 2.).sin() * 2.0, 1.5) * d * energy;
-        self.animation.update(&self.model, pose, step, sway, reset);
+        let drive = Vec3::new(
+            (-lateral_accel * 0.5).clamp(-10., 10.),
+            0.,
+            -(speed * 0.35).clamp(0., 14.),
+        );
+        self.animation
+            .update(&self.model, pose, step, groove + drive, reset);
         self.last = Some((now, Vec3::ZERO, Vec3::ZERO, rally::Phase::Countdown));
     }
 
