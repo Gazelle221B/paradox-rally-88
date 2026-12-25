@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash, webcrypto } from 'node:crypto';
-import { loadMoreSongs, loadSongs } from '../web/songs.js';
+import { ALL_SONG_IDS, loadMoreSongs, loadSongs, pickRotationIds, rotateRaceSongs, SESSION_CAP } from '../web/songs.js';
 
 const hash = data => createHash('sha256').update(data).digest('hex');
 function fixture({ local = false, corrupt = false, omit = false, duplicate = false } = {}) {
@@ -146,15 +146,78 @@ function withMore(f, options) {
 test('later songs are optional, listed only, and one failure does not stop the rest', async () => {
   const f = fixture({ local: true }), added = withMore(f, f.options);
   let progress;
-  const more = await loadMoreSongs(f.wasm, { ...f.options, progress: m => { progress = m; } });
+  const more = await loadMoreSongs(f.wasm, { ...f.options, rotation: 0, progress: m => { progress = m; } });
   assert.equal(progress, more);
-  assert.deepEqual(more, { ids: ['nearfuture', 'future'], bytes: 9, errors: [], done: true });
+  assert.deepEqual(more, { ids: ['nearfuture', 'future'], available: ['nearfuture', 'future'], rotation: 0, bytes: 9, errors: [], done: true });
   assert.deepEqual(added, [['nearfuture', 4], ['future', 5]]);
   assert.equal(f.calls.length, 2, '一覧に無い曲は取りに行かない');
   f.files.delete('assets/song-nearfuture.pak');
-  const rest = await loadMoreSongs(f.wasm, f.options);
+  const rest = await loadMoreSongs(f.wasm, { ...f.options, rotation: 0 });
   assert.deepEqual(rest.ids, ['future']);
   assert.equal(rest.errors.length, 1);
+});
+
+test('rotation caps resident songs at SESSION_CAP, skips resident tracks, and plays all 25 active songs', async () => {
+  assert.equal(ALL_SONG_IDS.length, 27);
+  const avail = ALL_SONG_IDS.slice(2);
+  assert.deepEqual(
+    pickRotationIds(avail, 0),
+    ['nearfuture', 'modern', 'future', 'hinrg', 'ancient2', 'nearfuture-ja', 'ukgarage', 'electroclash'],
+  );
+  const seen = new Set(['eighties', 'ancient']);
+  for (let wave = 0; wave < 7; wave++) {
+    const ids = pickRotationIds(avail, wave);
+    assert.equal(ids.length, SESSION_CAP - 2);
+    for (const id of ids) seen.add(id);
+  }
+  assert.equal(seen.size, 25);
+  assert.ok(!seen.has('medieval') && !seen.has('earlymodern'));
+
+  const eraOf = Object.fromEntries([
+    ['eighties', 'y1980'], ['ancient', 'ancient'], ['nearfuture', 'nearfut'], ['future', 'farfut'], ['modern', 'modern'],
+    ...['hinrg', 'eighties-ja', 'hinrg-ja', 'citypop', 'citypop-ja', 'aor', 'aor-ja'].map(id => [id, 'y1980']),
+    ['ancient2', 'ancient'],
+    ...['nearfuture-ja', 'synthwave', 'synthwave-ja', 'vaporwave', 'vaporwave-ja'].map(id => [id, 'nearfut']),
+    ...['ukgarage', 'eurobeat', 'futurefunk', 'jerseyclub'].map(id => [id, 'modern']),
+    ...['electroclash', 'happyhardcore', 'ambientjungle'].map(id => [id, 'farfut']),
+  ]);
+  const residentMap = new Map([['y1980', 'hinrg'], ['ancient', 'ancient2'], ['nearfut', 'nearfuture-ja'], ['modern', 'ukgarage'], ['farfut', 'electroclash']]);
+  const f = fixture({ local: true }), added = [];
+  f.wasm.speakersSong = (id, data) => added.push([id, data.length]);
+  const query = f.options.document.querySelector;
+  f.options.document.querySelector = s => s.includes('local-extra') ? { content: avail.join(',') } : query(s);
+  avail.forEach(id => f.files.set(`assets/song-${id}.pak`, Buffer.alloc(3)));
+
+  // Rotate wave 1: ancient2 is already resident so only 4 tracks are fetched.
+  const rotated = await rotateRaceSongs(f.wasm, 1, { ...f.options, resident: residentMap });
+  assert.deepEqual(rotated.ids, ['eighties-ja', 'synthwave', 'eurobeat', 'happyhardcore']);
+  assert.deepEqual(rotated.errors, []);
+  assert.equal(added.length, 4);
+
+  // Simulate 20 races advancing rotation once every 2 races (matching bridge.js + songs.rs::plan).
+  const loaded = new Set(['eighties', 'ancient', 'nearfuture', 'modern', 'future', 'hinrg', 'ancient2', 'nearfuture-ja', 'ukgarage', 'electroclash']);
+  const simResident = new Map([['y1980', 'hinrg'], ['ancient', 'ancient2'], ['nearfut', 'nearfuture-ja'], ['modern', 'ukgarage'], ['farfut', 'electroclash']]);
+  const played = new Set();
+  const tour = ['y1980', 'ancient', 'nearfut', 'modern', 'farfut'];
+  let wave = 1;
+  for (let turn = 0; turn < 20; turn++) {
+    assert.ok(loaded.size <= SESSION_CAP);
+    for (const era of tour) {
+      const pool = ALL_SONG_IDS.filter(id => eraOf[id] === era && loaded.has(id));
+      played.add(pool[turn % pool.length]);
+    }
+    if ((turn + 1) % 2 === 0) {
+      const stepWasm = { speakersSong: id => loaded.add(id) };
+      const r = await rotateRaceSongs(stepWasm, wave++, { ...f.options, resident: simResident });
+      for (const id of loaded) {
+        if (!['eighties', 'ancient', 'nearfuture', 'modern', 'future'].includes(id) && ![...simResident.values()].includes(id)) {
+          loaded.delete(id);
+        }
+      }
+      assert.ok(r.ids.every(id => id !== 'ancient2'), 'ancient2 stays resident without redundant reload');
+    }
+  }
+  assert.equal(played.size, 25, `missing: ${ALL_SONG_IDS.slice(0, 25).filter(id => !played.has(id))}`);
 });
 
 test('a release checks the later songs against its manifest', async () => {

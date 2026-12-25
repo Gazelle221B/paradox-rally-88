@@ -7,7 +7,7 @@ impl Play {
     }
 
     pub fn menu_state(&self) -> u8 {
-        if self.visual().photo.is_some() {
+        if self.visual().photo.is_some() || self.jukebox.active {
             return 0;
         }
         match self.drive.state() {

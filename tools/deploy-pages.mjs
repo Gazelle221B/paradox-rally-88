@@ -20,9 +20,9 @@ export async function checkSite(site, rules) {
   const digest = bytes => createHash('sha256').update(bytes).digest('hex');
   const raw = await readFile(join(site, name[1]));
   if (digest(raw) !== name[2]) throw Error('配布一覧が一致しません');
-  const { files, runtime } = JSON.parse(raw);
+  const { files, runtime, extra = [] } = JSON.parse(raw);
   const known = new Set(['index.html', '.nojekyll', name[1]]);
-  for (const row of [...files, ...runtime]) {
+  for (const row of [...files, ...runtime, ...extra]) {
     if (digest(await readFile(join(site, row.file))) !== row.sha256) throw Error('中身が配布一覧と一致しません ' + row.file);
     known.add(row.file);
   }
@@ -33,6 +33,12 @@ export async function checkSite(site, rules) {
   for (const row of files) {
     if (!rules.assets.some(ok => ok.name === row.source && ok.sha256 === row.sha256)) {
       throw Error('data/release.json で権利の確認が済んでいない pak ' + row.source);
+    }
+  }
+  const approvedExtra = Array.isArray(rules.extra) ? rules.extra : [];
+  for (const row of extra) {
+    if (row.file !== 'bgm.ogg' || !approvedExtra.some(ok => ok.name === row.file && ok.sha256 === row.sha256)) {
+      throw Error('data/release.json で権利の確認が済んでいない extra ' + row.file);
     }
   }
   return { files: known.size, assets: files.length };

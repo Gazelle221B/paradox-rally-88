@@ -106,6 +106,7 @@ export function mountMenu({ root = document.body, action, initialSettings = {}, 
       checkbox.onchange = () => set('gentle', checkbox.checked);
       row.append(checkbox, el('span', '', words('gentle', '光を弱める'))); panel.append(row);
       panel.append(button(words('start', 'スタート'), start, 'menu-primary'));
+      panel.append(button(words('jukebox', 'ジュークボックス (全27曲)'), () => emit('jukebox'), 'menu-jukebox'));
       const links = el('div', 'menu-links'); links.append(button(words('settings', '設定'), () => openSheet('settings')),button(words('credits', 'クレジット'), () => openSheet('credits'))); panel.append(links);
     } else if (phase === 'paused') {
       heading(panel, 'PAUSE', words('paused', 'ひと休み'), words('pausedHelp', '続きは、ここから。'));
@@ -117,7 +118,7 @@ export function mountMenu({ root = document.body, action, initialSettings = {}, 
       for (const [key, value] of [[words('warps', 'ワープ成功'), warpCount(snapshot.warped, snapshot.laps) + ' / ' + (snapshot.laps ?? 5)], [words('assist', '運転の補助'), { easy: 'やさしい', normal: 'ふつう', off: 'なし' }[snapshot.assist] ?? 'やさしい']]) stats.append(el('dt', '', key),el('dd', '', value));
       panel.append(stats);
       if (snapshot.practice || snapshot.reference) panel.append(el('p', 'menu-note', words('reference', '参考記録')));
-      panel.append(button(words('retry', 'もう一度走る'), start, 'menu-primary'), button(words('title', 'タイトルへ'), () => emit('title')),button(words('credits', 'クレジット'), () => openSheet('credits')));
+      panel.append(button(words('retry', 'もう一度走る'), start, 'menu-primary'), button(words('jukebox', 'ジュークボックス (全27曲)'), () => emit('jukebox'), 'menu-jukebox'), button(words('title', 'タイトルへ'), () => emit('title')),button(words('credits', 'クレジット'), () => openSheet('credits')));
     }
     if (!sheet) panel.append(el('p', 'menu-shortcuts', phase === 'ready' ? 'W / Enter　スタート　　↑↓ / D-pad　選択' : phase === 'paused' ? 'Esc　戻る　　R　最初から　　Q　タイトル' : 'Enter / R　もう一度　　Q　タイトル'));
     host.append(panel);

@@ -152,3 +152,32 @@ test('deployment accepts only a complete site whose packs are approved', async t
   await writeFile(join(f.output, manifest.files[0].file), 'other');
   await assert.rejects(checkSite(f.output, f.rules), /一致しません/);
 });
+
+test('optional --bgm requires explicit release.json approval and passes checkSite', async t => {
+  const f = await fixture(t);
+  const bgm = join(f.root, 'bgm.ogg');
+  const bytes = Buffer.from('OggS-fake-bgm');
+  await writeFile(bgm, bytes);
+  await assert.rejects(packagePages({ ...f, bgm }), /権利確認/);
+  await assert.rejects(lstat(f.output), { code: 'ENOENT' });
+
+  f.rules.extra = [{ name: 'bgm.ogg', sha256: '0'.repeat(64), bytes: bytes.length, checked: '2026-12-25', issue: '#10' }];
+  await f.save();
+  await assert.rejects(packagePages({ ...f, bgm }), /ハッシュ/);
+  await assert.rejects(lstat(f.output), { code: 'ENOENT' });
+
+  f.rules.extra = [{ name: 'bgm.ogg', sha256: digest(bytes), bytes: bytes.length, checked: '2026-12-25', issue: '#10' }];
+  await f.save();
+  const res = await packagePages({ ...f, bgm });
+  assert.equal(res.manifest.extra.length, 1);
+  assert.equal(res.manifest.extra[0].file, 'bgm.ogg');
+  assert.equal(res.manifest.extra[0].sha256, digest(bytes));
+  assert.equal((await checkSite(f.output, f.rules)).assets, 0);
+  await assert.rejects(checkSite(f.output, { ...f.rules, extra: [] }), /権利の確認/);
+  await writeFile(join(f.output, 'bgm.ogg'), 'tampered');
+  await assert.rejects(checkSite(f.output, f.rules), /一致しません/);
+  await rm(f.output, { recursive: true });
+  await truncate(bgm, 6_000_001);
+  await assert.rejects(packagePages({ ...f, bgm }), /予算/);
+  await assert.rejects(lstat(f.output), { code: 'ENOENT' });
+});

@@ -223,6 +223,7 @@ impl Conductor {
         self.turns += u32::from(!race.trial().fixed_ghosts);
         self.shelf = songs::loaded();
         self.songs = self.plan(race);
+        songs::protect(self.songs);
     }
     fn plan(&self, race: &Race) -> [u8; sound::library::LAPS] {
         let eras = std::array::from_fn(|i| race.era_at(i as u16 + 1));
@@ -248,6 +249,7 @@ impl Conductor {
         for (slot, song) in self.songs.iter_mut().zip(next).skip(kept) {
             *slot = song;
         }
+        songs::protect(self.songs);
         if self.playing && self.pos.device != 0 {
             self.order(Command::Songs(self.songs));
         }

@@ -46,9 +46,17 @@ export async function serve({ folder = dist, port = 0, path = '/', headers = iso
     if (songCount === 1) throw Error('曲は2曲とも指定してください');
     if (songCount === 2) {
       tags += '<meta name="pr88-local-songs" content="1">';
-      // 後から読む曲は、ある分だけ配る。
+      // 後から読む曲とジュークボックス用の全曲は、ある分だけ配る。
       const extra = [];
-      for (const id of ['nearfuture', 'modern', 'future', 'hinrg', 'ancient2', 'nearfuture-ja', 'ukgarage', 'electroclash']) {
+      for (const id of [
+        'nearfuture', 'modern', 'future',
+        'hinrg', 'eighties-ja', 'hinrg-ja', 'citypop', 'citypop-ja', 'aor', 'aor-ja',
+        'ancient2',
+        'nearfuture-ja', 'synthwave', 'synthwave-ja', 'vaporwave', 'vaporwave-ja',
+        'ukgarage', 'eurobeat', 'futurefunk', 'jerseyclub',
+        'electroclash', 'happyhardcore', 'ambientjungle',
+        'medieval', 'earlymodern',
+      ]) {
         const input = join(songs, `song-${id}.pak`);
         const stat = await lstat(input).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
         if (!stat) continue;

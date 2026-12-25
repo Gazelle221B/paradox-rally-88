@@ -50,8 +50,13 @@ try {
     });
     if (listed.length) {
       await page.waitForFunction(names => {
-        const s = window.observePr88(), more = names.filter(n => n.startsWith('song-')).length - s.songs.ids.length;
-        return (!names.includes('car-2-hi') || s.visualLoad.hi) && (more < 1 || s.songs.more?.done);
+        const s = window.observePr88();
+        const songTotal = names.filter(n => n.startsWith('song-')).length;
+        const more = songTotal - s.songs.ids.length;
+        const expectedLoaded = Math.min(songTotal, 10);
+        return (!names.includes('car-2-hi') || s.visualLoad.hi) &&
+          (more < 1 || s.songs.more?.done) &&
+          (songTotal === 0 || s.songsLoaded >= expectedLoaded);
       }, listed, { timeout: 120000 });
       const got = await page.evaluate(() => window.observePr88());
       assert.equal(got.visualLoad.loaded, listed.includes('car-2'), '車と街');
@@ -59,8 +64,12 @@ try {
       assert.equal(got.songs.calls.loaded, listed.includes('companion'), '相棒の声');
       assert.equal(got.songs.error, null);
       assert.deepEqual(got.songs.more?.errors ?? [], []);
-      assert.equal(got.songs.ids.length + (got.songs.more?.ids.length ?? 0), listed.filter(n => n.startsWith('song-')).length, '曲の数');
-      console.log('配布一覧の pak', listed.length, '個を確認', JSON.stringify(got.visualLoad));
+      const listedSongs = listed.filter(n => n.startsWith('song-')).length;
+      assert.equal(got.songs.ids.length + (got.songs.more?.ids.length ?? 0), Math.min(listedSongs, 10), '常駐曲数');
+      assert.equal(got.songsLoaded, Math.min(listedSongs, 10), '復号完了数');
+      assert.equal(got.songs.more?.available?.length ?? 0, Math.max(0, listedSongs - 2), '配布一覧の全曲');
+      assert.ok(got.wasmBytes < 1_750_000_000, `WASM メモリが上限に近すぎる: ${got.wasmBytes}`);
+      console.log('配布一覧の pak', listed.length, '個を確認', JSON.stringify(got.visualLoad), 'songsLoaded=', got.songsLoaded, 'wasmBytes=', got.wasmBytes);
     }
     return state;
   });

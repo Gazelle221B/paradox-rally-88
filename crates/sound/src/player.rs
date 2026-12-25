@@ -32,6 +32,11 @@ pub(crate) struct Player {
     rate: u32,
     step: f64,
     songs: Arc<Library>,
+    current: Option<Arc<Track>>,
+    current_side: Option<usize>,
+    incoming: Option<Arc<Track>>,
+    incoming_side: Option<usize>,
+    motif_tracks: [Option<Arc<Track>>; ERAS],
     order: [usize; LAPS],
     lap: u8,
     peak: usize,
@@ -65,19 +70,21 @@ pub(crate) struct Player {
 }
 
 /// Borrows only the songs, so the rest of the player stays free to change.
-fn find(songs: &Library, index: usize) -> &Arc<Track> {
-    songs
-        .get(index)
-        .or_else(|| songs.first())
-        .expect("a player starts with a loaded song")
+fn resolve(songs: &Library, index: usize) -> Option<Arc<Track>> {
+    songs.get(index).or_else(|| songs.first())
 }
 
 impl Player {
     pub fn new(rate: u32, songs: Arc<Library>) -> Self {
-        Self {
+        let mut player = Self {
             rate,
             step: 48_000. / f64::from(rate),
             songs,
+            current: None,
+            current_side: None,
+            incoming: None,
+            incoming_side: None,
+            motif_tracks: std::array::from_fn(|_| None),
             order: [0, 1, 0, 1, 0],
             lap: 0,
             peak: 0,
@@ -108,7 +115,44 @@ impl Player {
             waited: false,
             band: 0,
             band_mark: None,
+        };
+        player.refresh_current();
+        player.refresh_incoming();
+        player.refresh_motifs();
+        player
+    }
+
+    fn refresh_current(&mut self) {
+        let side = self.side();
+        self.current = resolve(&self.songs, side);
+        self.current_side = self.current.is_some().then_some(side);
+    }
+
+    fn refresh_incoming(&mut self) {
+        let side = self.next_side();
+        self.incoming = resolve(&self.songs, side);
+        self.incoming_side = self.incoming.is_some().then_some(side);
+    }
+
+    fn refresh_motifs(&mut self) {
+        for (i, slot) in self.motif_tracks.iter_mut().enumerate() {
+            if slot.is_none() {
+                *slot = self.songs.get(i);
+            }
         }
+    }
+
+    fn current_track(&self) -> &Arc<Track> {
+        self.current
+            .as_ref()
+            .expect("a player starts with a loaded song")
+    }
+
+    fn incoming_track(&self) -> &Arc<Track> {
+        self.incoming
+            .as_ref()
+            .or(self.current.as_ref())
+            .expect("a player starts with a loaded song")
     }
 
     fn side(&self) -> usize {
@@ -117,11 +161,6 @@ impl Player {
 
     fn next_side(&self) -> usize {
         self.order[usize::from(self.lap + 1).min(LAPS - 1)]
-    }
-
-    /// A song that has not loaded yet falls back to one that has.
-    fn track(&self, index: usize) -> &Arc<Track> {
-        find(&self.songs, index)
     }
 
     /// Each return to the same song starts from its next peak.
@@ -133,6 +172,8 @@ impl Player {
 
     pub fn set_order(&mut self, order: [u8; LAPS]) {
         self.order = order.map(usize::from);
+        self.refresh_current();
+        self.refresh_incoming();
     }
 
     /// Never touches the lap being played, or the next one after its blend has begun.
@@ -141,11 +182,18 @@ impl Player {
         for (slot, song) in self.order.iter_mut().zip(order).skip(kept) {
             *slot = usize::from(song);
         }
+        if self.transition.is_none() {
+            self.refresh_incoming();
+        }
+        self.refresh_motifs();
     }
     pub fn select(&mut self, clock: &mut BeatClock, lap: u8, beat: u64) {
         self.lap = lap;
         self.peak = self.peak_for(lap);
-        clock.select(self.track(self.side()).clone(), self.peak, beat);
+        self.refresh_current();
+        self.refresh_incoming();
+        self.refresh_motifs();
+        clock.select(self.current_track().clone(), self.peak, beat);
         self.voice.reset();
         self.transition = None;
         self.last_gate = None;
@@ -187,7 +235,7 @@ impl Player {
         self.transition
             .as_ref()
             .filter(|t| matches!(t.kind, BlendKind::Lab | BlendKind::Light))
-            .map(|_| self.track(self.next_side()).meta().bpm)
+            .map(|_| self.incoming_track().meta().bpm)
     }
 
     pub fn lighten(&mut self) {
@@ -207,7 +255,8 @@ impl Player {
         if kind == BlendKind::Lab && self.light {
             kind = BlendKind::Light;
         }
-        let next = self.track(self.next_side());
+        self.refresh_incoming();
+        let next = self.incoming_track();
         let meta = next.meta();
         let peak = self.peak_for(self.lap + 1) % meta.peaks.len();
         self.transition = Some(Transition {
@@ -272,7 +321,10 @@ impl Player {
     pub fn exit(&mut self, clock: &mut BeatClock, frame: u64, beat: u64, success: bool) {
         self.lap = (self.lap + 1).min(4);
         self.peak = self.peak_for(self.lap);
-        clock.select(self.track(self.side()).clone(), self.peak, beat);
+        self.refresh_current();
+        self.refresh_incoming();
+        self.refresh_motifs();
+        clock.select(self.current_track().clone(), self.peak, beat);
         clock.continue_at(frame, beat);
         self.transition = None;
         self.progress = 0.;
@@ -291,7 +343,7 @@ impl Player {
         match self.last_gate.take() {
             Some(true) => {
                 self.peak += 1;
-                clock.select(self.track(self.side()).clone(), self.peak, beat);
+                clock.select(self.current_track().clone(), self.peak, beat);
                 clock.continue_at(frame, beat);
                 self.voice.reset();
                 true
@@ -318,11 +370,27 @@ impl Player {
         self.span = next.saturating_sub(frame).max(1);
         (self.source, self.slope) = clock.read_head(beat);
         self.quiet = clock.quiet(beat);
+        let side = self.side();
+        if self.current_side != Some(side) {
+            self.refresh_current();
+        }
         let next_side = self.next_side();
+        if self.incoming_side != Some(next_side) {
+            self.refresh_incoming();
+        }
+        if self
+            .motifs
+            .iter()
+            .zip(&self.motif_tracks)
+            .any(|(&cars, slot)| cars > 0 && slot.is_none())
+        {
+            self.refresh_motifs();
+        }
+        let incoming_arc = self.incoming.as_ref().or(self.current.as_ref());
         let Some(t) = &mut self.transition else {
             return;
         };
-        let incoming = find(&self.songs, next_side);
+        let incoming = incoming_arc.expect("a player starts with a loaded song");
         let grid = incoming.grid();
         let n = grid.beats.len();
         match tunnel {
@@ -378,7 +446,7 @@ impl Player {
         }
         let mut sum = [0.; 2];
         for (i, &cars) in self.motifs.iter().enumerate() {
-            let Some(track) = self.songs.get(i).filter(|_| cars > 0) else {
+            let Some(track) = self.motif_tracks[i].as_ref().filter(|_| cars > 0) else {
                 continue;
             };
             let g = track.grid();
@@ -402,7 +470,7 @@ impl Player {
     pub fn viseme(&self, frame: u64) -> u8 {
         let position =
             self.source + frame.saturating_sub(self.at) as f64 * self.slope.unwrap_or(self.step);
-        self.track(self.side()).viseme(position)
+        self.current_track().viseme(position)
     }
 
     pub fn mouth(&self, frame: u64, weights: [f32; 4]) -> u8 {
@@ -411,7 +479,7 @@ impl Player {
         }
         let position =
             self.source + frame.saturating_sub(self.at) as f64 * self.slope.unwrap_or(self.step);
-        self.track(self.side()).vocal_level(position)
+        self.current_track().vocal_level(position)
     }
 
     pub fn sample(&mut self, frame: u64, weights: [f32; 4]) -> Frame {
@@ -419,9 +487,11 @@ impl Player {
         let phase = offset as f64 / self.span as f64;
         let beat = self.beat as f64 + phase;
         let pos = self.source + offset as f64 * self.slope.unwrap_or(self.step);
-        let side = self.side();
-        let current = find(&self.songs, side);
-        let stems = current.playback(pos);
+        let current_track = self
+            .current
+            .as_ref()
+            .expect("a player starts with a loaded song");
+        let stems = current_track.playback(pos);
         let vocals = if let Some(speed) = self.slope
             && let Some(t) = &self.transition
         {
@@ -430,7 +500,7 @@ impl Player {
                     frame as i64,
                     pos,
                     speed,
-                    current,
+                    current_track,
                     t.kind == BlendKind::Light,
                 );
             }
@@ -454,11 +524,14 @@ impl Player {
                 + accents[c]
         });
         let mut result = current;
-        let next_side = self.next_side();
         if let Some(t) = &mut self.transition
             && t.active
         {
-            let incoming = find(&self.songs, next_side);
+            let incoming = self
+                .incoming
+                .as_ref()
+                .or(self.current.as_ref())
+                .expect("a player starts with a loaded song");
             let grid = incoming.grid();
             let n = grid.beats.len();
             let elapsed = self.beat.saturating_sub(t.start_beat) as usize;
@@ -505,7 +578,10 @@ impl Player {
             if frame >= t.next_window {
                 self.ahead
                     .prepare(frame as i64, next_pos, slope, incoming, light);
-                let outgoing = find(&self.songs, side);
+                let outgoing = self
+                    .current
+                    .as_ref()
+                    .expect("a player starts with a loaded song");
                 self.blend.prepare_lab(t.half_step, |rel| {
                     let a = if self.slope.is_some() {
                         self.outgoing.read(frame as i64 + i64::from(rel))
@@ -537,7 +613,7 @@ impl Player {
             if self.beat >= end {
                 self.muffled_until = None;
             } else {
-                let length = f64::from(find(&self.songs, side).grid().meter) * 4.;
+                let length = f64::from(self.current_track().grid().meter) * 4.;
                 open = open.min((1. - (end as f64 - beat) / length).clamp(0., 1.) as f32);
             }
         }

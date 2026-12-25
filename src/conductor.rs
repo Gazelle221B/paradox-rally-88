@@ -137,6 +137,7 @@ impl Conductor {
     }
 
     pub fn stop(&mut self) {
+        crate::speakers::songs::unpin_race();
         if !self.playing {
             return;
         }
@@ -462,6 +463,7 @@ impl Conductor {
             "heard": p.heard, "gaps": p.gaps, "beat": self.beat,
             "warpExits": self.warp_exits,
             "launchFrame": self.launch.map(|c|c.frame), "exitFrame": self.exit.map(|c|c.frame),
+            "songsLoaded": crate::speakers::songs::loaded_count(),
             "clicksMs": self.clicks_ms, "audioDropped": self.dropped, "audioError": self.output.trouble()
         });
         if let (Value::Object(state), Value::Object(audio)) = (state, audio) {
